@@ -12,6 +12,7 @@ from aetheria_m0.memory_overview import METHOD as OVERVIEW, FIELDS as OVERVIEW_F
 from aetheria_m0.conversation import CONVERSATION_FIELDS, RESET, RESET_PREVIEW
 from aetheria_m0.social_companion import METHODS as COMPANION_METHODS
 from aetheria_m0.core import valid_id
+from aetheria_m0.store import retry_key
 from aetheria_m0.service_settings import METHODS as SERVICE_METHODS, INPUTS as SERVICE_INPUTS, document as service_document
 from aetheria_m0.identity import Rejected, profile_fields
 from aetheria_m0.wire import ProtocolError, RequestRejected
@@ -295,6 +296,26 @@ class QuickChat:
         archived = status["character_state"] != "active" or status["state"] != "active"
         if key != "chat_snapshot":
             self.require_active(status)
+        if key == "chat_submit" and "retry_of" in item:
+            original = item["retry_of"]
+            owner = status.get("owner_id")
+            if (not valid_id(original) or not owner or item.get("owner_id") != owner
+                    or item.get("binding_generation") != self.generation
+                    or item.get("context_generation") != status.get("context_generation", 1)):
+                return {"error": "stale_binding"}
+            receipt = await request(self.state, "get", **scope, operation=original,
+                                    owner_id=owner, projection="send_receipt")
+            if receipt["turn_state"] != "unknown":
+                return {"settled": receipt["turn_state"]}
+            operation = retry_key(original)
+            try:
+                row = await request(self.state, "submit", **scope, owner_id=owner,
+                                    operation=operation, retry_of=original)
+            except RequestRejected:
+                raise
+            except (ProtocolError, EOFError, OSError, TimeoutError):
+                return {"verify": operation}
+            return {"submitted": row["id"]}
         if key == "chat_submit":
             row = await request(self.state, "submit", **scope, operation=item["operation"], text=item["text"])
             return {"submitted": row["id"]}

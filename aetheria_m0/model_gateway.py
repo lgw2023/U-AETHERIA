@@ -134,13 +134,16 @@ class ModelGateway:
         if binding.get("discovery_rules") == batch_protocol.SCHEMA:
             from . import care_contract as care
             from . import chapters
-            if instruction == chapters.INSTRUCTION:
+            if instruction in (chapters.INSTRUCTION, chapters.REFLECTION):
                 from .memory import digest
                 approved = binding.get("chapter_approval")
                 base = {k: v for k, v in binding.items() if k != "chapter_approval"}
                 if approved != chapters.approval(digest(base)):
                     raise Rejected("authorization_changed")
-                params = batch_protocol.transport(base, batch_protocol.evolution_contract.INSTRUCTION)
+                # Check the full approved base too. Structured consolidation has its
+                # own reviewed mode so reasoning cannot exhaust the output window.
+                batch_protocol.transport(base, batch_protocol.evolution_contract.INSTRUCTION)
+                params = dict(thinking={"type": chapters.THINKING})
                 model = binding["evolution_model"]
             elif instruction in care.PURPOSES:
                 if (binding.get("care_authorization") != care.controls()

@@ -1,4 +1,5 @@
 """v26 owner review. All mutations run inside the caller's single writer transaction."""
+from datetime import date
 from hashlib import sha256
 import json
 
@@ -193,6 +194,7 @@ def detail(memory, scope, permission, row, *, candidate):
                 "SELECT 1 FROM memory_batch_items WHERE evidence_id=?", (eid,)).fetchone()):
             epoch = memory.suppression_epoch(scope)
     return dict(**({"plan_day": plan_day} if plan_day else {}),
+                **({k: stored[k] for k in ("spoken_date", "event_date") if k in stored} if not candidate else {}),
                 stamp=digest([protocol.SCHEMA, key, proof, data, mid, version, people, parents, epoch]),
                 confirm_distinct=bool(epoch),
                 payload=data, people=people, parents=parents, previous=previous, evidence=eid)
@@ -271,7 +273,14 @@ def write_payload(memory, scope, mid, version, eid, data, people, edges, plan_da
     kind = data["kind"]
     span = dict(evidence_id=eid, start=0, end=len(data["quote"]),
                 sha256=sha256(data["quote"].encode()).hexdigest())
-    stored = encode(dict(payload=data, people=people, span=span, **({"plan_day": plan_day} if plan_day else {})))
+    qualifiers = dict(payload=data, people=people, span=span)
+    if kind == "event":
+        received = memory.db.execute("""SELECT x.received_at FROM memory_evidence e
+            JOIN experience_sources x USING(source_event_id) WHERE e.id=?""", (eid,)).fetchone()[0]
+        qualifiers.update(spoken_date=date.fromtimestamp(received/1000).isoformat(), event_date=plan_day)
+    if plan_day:
+        qualifiers["plan_day"] = plan_day
+    stored = encode(qualifiers)
     check(len(stored) <= 4096, "invalid_request")
     cols = dict(owner_id=scope[0], character_id=scope[1], memory_id=mid, version=version,
                 supersedes_version=version-1 or None, valid_at=data.get("valid_at"), invalid_at=data.get("invalid_at"),

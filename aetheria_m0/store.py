@@ -3,6 +3,7 @@ import json
 from contextlib import nullcontext
 from pathlib import Path
 import sqlite3
+from uuid import NAMESPACE_URL, uuid5
 
 from .cognitive import CognitiveContextOrchestrator
 from .conversation import Conversations
@@ -18,9 +19,14 @@ from .social_companion import SocialCompanion
 from .social_evidence import SocialEvidence
 from .social_projection import LocalSocialProjection
 
-VERSION = 29
+VERSION = 30
 QUEUE_LIMIT = 32
 IN_FLIGHT = ("dispatching", "running", "cancelling")
+
+
+def retry_key(operation):
+    # Repeated clicks on a particular terminal row identify one new turn.
+    return uuid5(NAMESPACE_URL, "aetheria:manual-retry:" + operation).hex
 
 
 class Store:
@@ -79,7 +85,22 @@ class Store:
         if inserted.rowcount and kind in {"user", "assistant", "tool_result"}:
             self.conversations.record_experience(op, inserted.lastrowid, kind, occurred_at)
 
-    def submit(self, operation, content, fault=None, *, scope=LEGACY, interrupt=False, live=None, local_reply=None):
+    def retry_input(self, scope, original):
+        row = self.db.execute("""
+            SELECT o.input FROM operations o JOIN conversation_turns q ON q.operation=o.id
+            JOIN turns t ON t.operation=q.operation JOIN conversations c ON c.id=q.conversation_id
+            WHERE o.id=? AND (q.owner_id,q.character_id,q.conversation_id)=(?,?,?)
+              AND t.state='unknown' AND q.withdrawn_at IS NULL AND q.context_generation=c.context_generation
+              AND NOT EXISTS (SELECT 1 FROM messages WHERE operation=o.id)
+              AND NOT EXISTS (SELECT 1 FROM tool_executions WHERE operation=o.id)
+              AND NOT EXISTS (SELECT 1 FROM conversation_history WHERE operation=o.id AND kind='assistant')
+        """, (original, *scope)).fetchone()
+        if not row or not self.conversations.active(scope):
+            raise Rejected("stale_binding")
+        return row[0]
+
+    def submit(self, operation, content, fault=None, *, scope=LEGACY, interrupt=False, live=None, local_reply=None,
+               retry_of=None):
         point = fault["point"] if fault else None
         call = fault["callId"] if fault else None
         with self.db:
@@ -94,6 +115,8 @@ class Store:
                 if tuple(row) != (content, point, call, *scope, interrupt):
                     raise Rejected("id_conflict")
                 return False
+            if retry_of is not None and (operation != retry_key(retry_of) or self.retry_input(scope, retry_of) != content):
+                raise Rejected("stale_binding")
             if not self.conversations.active(scope):
                 raise Rejected("archived")
             if local_reply is None and self.queued() >= QUEUE_LIMIT:

@@ -372,6 +372,28 @@ class QuickChatTests(unittest.TestCase):
                                             "content": "工作日：周一", "sources": [{"conversation": 1, "message": 1}],
                                             "more_sources": False}])
 
+    def test_manual_retry_checks_original_receipt_and_never_replays_on_timeout(self):
+        from aetheria_m0.store import retry_key
+        chat = QuickChat(self.args, lambda _: None)
+        chat.scope = self.scope
+        status = dict(self.active, owner_id="owner", context_generation=2)
+        body = dict(self.scope, retry_of="lost", binding_generation=0, owner_id="owner", context_generation=2)
+        for state in ("completed", "running", "failed", "cancelled", None, "unknown"):
+            receipt = dict(turn_state=state) if state else TimeoutError()
+            with patch("quick_chat.request", AsyncMock(side_effect=[status, receipt, EOFError()])) as ipc:
+                result = chat.call("chat_submit", body)
+                self.assertEqual(ipc.await_args_list[1].kwargs, dict(self.scope, owner_id="owner",
+                                 operation="lost", projection="send_receipt"))
+                calls = [c for c in ipc.await_args_list if c.args[1] == "submit"]
+                self.assertEqual(len(calls), int(state == "unknown"))
+                if calls:
+                    self.assertEqual(result, {"verify": retry_key("lost")})
+                    self.assertEqual(calls[0].kwargs["operation"], retry_key("lost"))
+        for change in (dict(owner_id="peer"), dict(binding_generation=3), dict(context_generation=1)):
+            with patch("quick_chat.request", AsyncMock(return_value=status)) as ipc:
+                self.assertEqual(chat.call("chat_submit", dict(body, **change)), {"error": "stale_binding"})
+                self.assertEqual(ipc.await_count, 1)
+
     def test_unknown_survives_history_refresh_without_a_submit(self):
         chat = QuickChat(self.args, lambda _: None)
         chat.scope = self.scope

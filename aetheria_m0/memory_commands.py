@@ -131,7 +131,7 @@ def memory_receipts(store, scope, grant, generation, *, display=None):
                 receipt = "review"
             elif saved:
                 receipt = "saved"
-            elif status in ("pending", "running") and now < end and allowed:
+            elif status in ("pending", "running") and (not end or now < end) and allowed:
                 receipt = "queued"
                 if display is not None and op == operations[0]:
                     display["pending_receipt"] = op

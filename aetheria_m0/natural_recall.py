@@ -147,14 +147,16 @@ def rank(index, text, objects, encoder, now, deadline, validate):
             raise TimeoutError
         for i, entry in enumerate(entries):
             f, content = entry.fields, entry.item.content
-            if entry.names and (blocked.intersection(entry.names) or not mentioned.intersection(entry.names)):
+            indirect = bool(entry.names and not mentioned)
+            if entry.names and (blocked.intersection(entry.names) or
+                                (mentioned and not mentioned.intersection(entry.names))):
                 continue
             if objects and not all(o in content for o in objects):
                 continue
             if f.people and not entry.names:
                 continue
             preference = f.category == "preference" or f.topic.startswith("preference.")
-            explicit = bool(entry.names or objects or
+            explicit = not indirect and bool(entry.names or objects or
                             (f.plan and plans and (not days or f.day in days)) or
                             (preference and preferences))
             item = (offset + i, entry)
@@ -166,7 +168,7 @@ def rank(index, text, objects, encoder, now, deadline, validate):
             overlap = len(grams & features) + sum(len(w) for w in f.terms if w in text)
             if overlap or objects:
                 lexical.append((overlap, *item))
-            if index.count <= SMALL:
+            if index.count <= SMALL and not indirect:
                 other.append(entry)
     if count != index.count:
         raise ValueError("incomplete_index")

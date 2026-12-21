@@ -16,6 +16,8 @@ from .reflection_contract import FIELDS
 from .wire import FRAME, ProtocolError
 
 COMMANDS = {
+    "cognition_dialogue_review": (),
+    "cognition_dialogue_authorize": ("review",),
     "cognition_evolution_review": ("limit", "categories"),
     "cognition_evolution_authorize": ("limit", "categories", "review"),
     "cognition_continuity_review": ("limit", "categories"),
@@ -329,7 +331,8 @@ class ContinuousMemory(AssistedMemory):
             rules, instruction = RULES, assisted_claim.INSTRUCTION
         if evolution:
             from . import chapters
-            revision = [revision, chapters.approval(identity)]
+            cut = chapters.reviewed_cut(self.db, scope, identity) if renewing else None
+            revision = [revision, chapters.approval(identity), cut]
         review = digest([revision, *scope, identity, used, maximum, days, rules, instruction])
         if api:
             visible = {key:binding[key] for key in (
@@ -348,10 +351,11 @@ class ContinuousMemory(AssistedMemory):
                     if continuity:
                         visible["continuity"] = binding["continuity"]
                         if evolution:
-                            from .evolution_contract import controls as evolution_controls, INSTRUCTION
-                            visible.update(evolution_controls(), evolution_instruction=INSTRUCTION,
+                            from .evolution_contract import controls as evolution_controls, REFLECTION
+                            visible.update(evolution_controls(), evolution_instruction=REFLECTION,
                                            chapters=chapters.SCHEMA, chapter_instruction=chapters.INSTRUCTION,
                                            chapter_approval=chapters.approval(identity),
+                                           chapter_thinking=chapters.THINKING, chapter_after=cut,
                                            preserve_history=bool(binding.get("history_parent")))
             if rules == v3.SCHEMA:
                 visible.update(v3.controls(binding["max_tokens"]))
@@ -462,6 +466,9 @@ class ContinuousMemory(AssistedMemory):
             state["batch"] = self.batches.summary(grant)
             if json.loads(grant["binding"]).get("continuity") == "owner_history_v1":
                 state["batch"]["continuity"] = "owner_history_v1"
+                from .care import read
+                if read(self.db, scope, "dialogue").get("binding") == grant["binding_hash"]:
+                    state["batch"]["dialogue"] = "paired_history_v2"
                 bound = json.loads(grant["binding"])
                 if "evolution" in bound:
                     from . import chapters
@@ -585,6 +592,7 @@ class ContinuousMemory(AssistedMemory):
                         (new_id(), new["id"], identity, grant["binding"], grant["max_calls"],
                          grant["starts_at"], grant["expires_at"], new["after_seq"]))
         self.batches.move(moving, self.grant(new))
+        self.evolution.follow(scope, target, self.grant(new))
         engine = self.core.hybrid_recall
         if engine and binding.get("continuity"):
             asyncio.get_running_loop().call_soon(engine.episodes.idle, self.core, target)
@@ -612,6 +620,23 @@ class ContinuousMemory(AssistedMemory):
             setting = self.current(scope)
             if "revision" in req and req["revision"]!=self.revision(scope):
                 raise Rejected("version_conflict")
+            if method in ("cognition_dialogue_review", "cognition_dialogue_authorize"):
+                from .care import write
+                grant = self.grant(setting)
+                if (not grant or setting["mode"] != "local" or self.expired(grant, self.clock())
+                        or grant["starts_at"] > self.clock() or self.api_binding()[0] != grant["binding_hash"]
+                        or json.loads(grant["binding"]).get("continuity") != "owner_history_v1"):
+                    raise Rejected("stale_binding")
+                plan = dict(purpose="paired_history_v2", binding=grant["binding_hash"],
+                            permission=setting["permission_version"], through=self.boundary())
+                review = digest([scope, plan, self.api_review_epoch])
+                if method.endswith("_review"):
+                    return dict(plan, review=review)
+                if review != req["review"]:
+                    raise Rejected("authorization_changed")
+                write(self.db, scope, "dialogue", **plan)
+                self.invalidate_api_reviews()
+                return plan
             if method == "cognition_resolve":
                 from .batch_receipts import resolve
                 return resolve(self, scope, req, valid_id)
@@ -686,8 +711,9 @@ class ContinuousMemory(AssistedMemory):
                     if evolution:
                         from . import care, chapters
                         if not chapters.consent(self.db, scope, identity):
+                            cut = plan["chapter_after"]
                             care.write(self.db, scope, "chapters", approval=plan["chapter_approval"],
-                                       after=self.boundary())
+                                       after=self.boundary() if cut is None else cut)
                 else:
                     self.db.execute("UPDATE continuous_grants SET enabled=0 WHERE scope_id=? AND enabled=1",(setting["id"],))
                     self.db.execute("INSERT INTO continuous_grants VALUES (?,?,?,?,?,?,?,?,1)",
@@ -914,9 +940,9 @@ class ContinuousMemory(AssistedMemory):
                 self.preempt("clock_changed")
                 self.db.execute("UPDATE cognition_opportunities SET status='clock_changed' WHERE scope_id=? AND status='pending'",
                                 (setting["id"],))
-                self.db.execute("UPDATE cognition_scopes SET after_seq=? WHERE id=?",(self.boundary(),setting["id"]))
                 grant = self.grant(setting)
-                if grant and self.clock()<grant["starts_at"]:
+                # after_seq is an authorization cut, never a clock watermark.
+                if grant and not batch_memory.enabled(grant) and self.clock()<grant["starts_at"]:
                     self.db.execute("UPDATE continuous_grants SET enabled=0 WHERE id=?",(grant["id"],))
 
     def surface_changed(self):

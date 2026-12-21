@@ -585,6 +585,8 @@ class Proactive:
 
     def end(self, event, now, status, outcome):
         if event["reason"] == care.REASON:
+            if getattr(self, "care", None):
+                self.care.shown(event, outcome)
             self.db.execute("UPDATE proactive_events SET message=NULL WHERE event_id=?", (event["event_id"],))
         self.db.execute("UPDATE proactive_events SET status=?,outcome=?,settled_at=? WHERE event_id=?",
                         (status, outcome, now, event["event_id"]))
@@ -963,6 +965,8 @@ class Proactive:
                 self.db.execute("""
                     UPDATE proactive_events SET status='displayed', displayed_at=?, stages=? WHERE event_id=?
                 """, (now, json.dumps(STAGES), event["event_id"]))
+            if event["reason"] == care.REASON:
+                self.care.shown(event, "displayed")
             receipt = {"status": "displayed", "displayed_at": event["displayed_at"] or now}
             if visual is not None:
                 receipt.update(event_id=event["event_id"], visual=visual)

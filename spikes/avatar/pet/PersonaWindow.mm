@@ -37,6 +37,7 @@ static NSString *references(NSArray *rows) {
     return [lines componentsJoinedByString:@"\n"];
 }
 static BOOL writable(NSDictionary *schema) {
+    if (schema[@"pair"]) return YES;
     return [@[@"core",@"trait"] containsObject:schema[@"field_group"]] &&
         ![@[@"immutable",@"dynamic"] containsObject:schema[@"mutability"]];
 }
@@ -281,7 +282,8 @@ static BOOL writable(NSDictionary *schema) {
     BOOL candidate = self.candidatePane && [_selected[@"status"] isEqual:@"pending"];
     BOOL locked = [_selected[@"locked"] boolValue];
     BOOL inbox = _pane == ReflectionInbox;
-    BOOL editable = (field && writable(_selected)) || (!inbox && candidate && !locked);
+    BOOL entry = field && _selected[@"pair"];
+    BOOL editable = (field && writable(_selected) && !(entry && locked)) || (!inbox && candidate && !locked);
     [_sections setEnabled:self.inboxAvailable forSegment:3];
     [self show:@"reviewReflection" when:inbox && !candidate enabled:ready && _items.selectedItem.representedObject != nil];
     _buttons[@"accept"].title = inbox ? @"采纳" : @"接受";
@@ -322,8 +324,13 @@ static BOOL writable(NSDictionary *schema) {
     _buttons[@"lock"].title = locked ? @"解除字段锁" : @"锁定字段";
     _buttons[@"pause"].title = [_current[@"paused"] boolValue] ? @"恢复演化" : @"暂停演化";
     [self show:@"save" when:editable enabled:ready && !_conflict];
+    if (entry) {
+        _buttons[@"save"].title = @"保存条目";
+        _buttons[@"lock"].title = locked ? @"解锁条目" : @"锁定条目";
+    }
+    _buttons[@"clear"].title = entry ? @"回滚此条" : @"清除字段";
     [self show:@"clear" when:field && editable enabled:ready && !_conflict];
-    [self show:@"lock" when:field && editable enabled:ready];
+    [self show:@"lock" when:field && (entry || editable) enabled:ready];
     [self show:@"evaluate" when:_pane == Memories enabled:ready && _selected];
     [self show:@"sources" when:_sourceNext != nil enabled:ready];
     [self show:@"accept" when:candidate enabled:ready && !locked && _draftKey && !_drafts[_draftKey]];
@@ -367,7 +374,7 @@ static BOOL writable(NSDictionary *schema) {
     [self rpc:@"persona_get" fields:@{} done:^(NSDictionary *r) {
         if ([self failed:r] || ![r[@"character_id"] isEqual:self->_target]) return;
         self->_current = r;
-        if (self->_pane == Fields) [self populate:r[@"field_schema"] cursor:nil];
+        if (self->_pane == Fields) [self populate:[r[@"field_schema"] arrayByAddingObjectsFromArray:r[@"entries"] ?: @[]] cursor:nil];
         else [self loadPage:self->_pages[self.paneKey]];
     }];
 }
@@ -405,7 +412,9 @@ static BOOL writable(NSDictionary *schema) {
     NSInteger pick = 0;
     for (NSDictionary *r in rows) {
         NSString *title;
-        if (_pane == Fields) title = [NSString stringWithFormat:@"%@ · %@ · %@",label(r[@"field_group"]),label(r[@"id"]),
+        if (_pane == Fields && r[@"pair"]) title = [NSString stringWithFormat:@"%@ · %@ · %@%@",
+            label(r[@"field_id"]), r[@"title"], r[@"pair"][@"scene"], [r[@"locked"] boolValue] ? @" · 已锁定" : @""];
+        else if (_pane == Fields) title = [NSString stringWithFormat:@"%@ · %@ · %@",label(r[@"field_group"]),label(r[@"id"]),
             writable(r) ? ([r[@"locked"] boolValue] ? @"已锁定" : @"可编辑") : @"只读"];
         else if (_pane == Memories) title = [NSString stringWithFormat:@"角色本人 · v%@ · %@",r[@"version"],r[@"content"]];
         else if (_pane == ReflectionInbox) title = [NSString stringWithFormat:@"%@ · 建议 v%@ · %@",label(r[@"field_id"]),r[@"version"],valueText(r[@"after"])];
@@ -446,9 +455,12 @@ static BOOL writable(NSDictionary *schema) {
     _selections[self.paneKey] = [self rowKey:r];
     if (_pane == Fields) {
         _selected = r;
-        id pair = _current[@"fields"][r[@"id"]];
+        id pair = r[@"pair"] ?: _current[@"fields"][r[@"id"]];
         _detail.string = [NSString stringWithFormat:@"%@ · %@\n当前值　%@\n%@ · %@",label(r[@"field_group"]),label(r[@"id"]),
             valueText(pair),writable(r) ? @"允许手动编辑" : @"只读",[r[@"locked"] boolValue] ? @"建议已锁定" : @"未锁定"];
+        if (r[@"pair"]) _detail.string = [NSString stringWithFormat:@"%@ · %@ · v%@ · %@\n%@\n支持 %@ 条 · 反例 %@ 条 · %@",
+            label(r[@"field_id"]),r[@"target"],r[@"version"],[r[@"state"] isEqual:@"active"] ? @"生效" : @"已撤回",
+            valueText(pair),r[@"support"],r[@"contrary"],r[@"candidate_id"]];
         [self editPair:pair key:r[@"id"]];
         if ([_reflectionBinding[@"continuous_memory"] boolValue] && [_reflectionBinding[@"character_id"] isEqual:_target] &&
             [@[@"expression_style",@"interaction_preference"] containsObject:r[@"id"]]) {
@@ -740,13 +752,17 @@ static BOOL writable(NSDictionary *schema) {
         NSString *action = [key isEqual:@"save"] ? (self.candidatePane ? @"edit_candidate" : @"edit") :
             [key isEqual:@"clear"] ? @"edit" : key;
         NSMutableDictionary *change = [@{@"action":action, @"expected_persona_version":_current[@"version"]} mutableCopy];
-        if (_pane == Fields) change[@"field_id"] = _selected[@"id"];
+        BOOL entry = _pane == Fields && _selected[@"pair"];
+        if (_pane == Fields) change[entry ? @"entry_id" : @"field_id"] = _selected[@"id"];
         if (self.candidatePane) {
             change[@"candidate_id"] = _selected[@"id"];
             change[@"expected_candidate_version"] = _selected[@"version"];
         }
         if ([key isEqual:@"save"]) change[@"value"] = @{@"value":_value.stringValue,@"scene":_scene.stringValue};
-        if ([key isEqual:@"clear"]) change[@"value"] = NSNull.null;
+        if ([key isEqual:@"clear"]) {
+            if (entry) change[@"action"] = @"rollback";
+            else change[@"value"] = NSNull.null;
+        }
         if ([key isEqual:@"lock"]) change[@"locked"] = @(![_selected[@"locked"] boolValue]);
         if ([key isEqual:@"pause"]) change[@"paused"] = @(![_current[@"paused"] boolValue]);
         if ([key isEqual:@"rollback"]) change[@"target_version"] = _selected[@"version"];
@@ -777,7 +793,7 @@ static BOOL writable(NSDictionary *schema) {
         NSDictionary *change = body[@"change"];
         NSString *candidate = change[@"candidate_id"];
         if (!error && ([change[@"action"] isEqual:@"edit"] || candidate))
-            [self->_drafts removeObjectForKey:candidate ?: change[@"field_id"]];
+            [self->_drafts removeObjectForKey:candidate ?: change[@"entry_id"] ?: change[@"field_id"]];
         self->_notice.stringValue = error ? label(error) : r[@"status"] ? label(r[@"status"]) : @"Core 已确认";
         if (candidate && !error) {
             for (NSNumber *p in @[@(Candidates),@(AllCandidates)])

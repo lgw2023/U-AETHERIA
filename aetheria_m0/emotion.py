@@ -252,3 +252,48 @@ class Emotion:
     def audit(self, character, after, limit):
         key, _ = self.access(character)
         return self.evidence.audit("emotion_reviews", key[:2], after, limit)
+
+
+def layers(observations, now):
+    """Compute from event time, never from worker completion or a new read."""
+    moment = echo = None
+    for item in observations:
+        start = item["at"]
+        age = now - start
+        if age < 0:
+            continue
+        signal = item.get("signals", {})
+        if moment is None:
+            decay = 2 ** (-age / 1_800_000) if age < 7_200_000 else 0
+            moment = dict(valence=signal.get("valence", 0) * decay,
+                          arousal=signal.get("arousal", 0) * decay,
+                          confidence=signal.get("confidence", 1) * decay,
+                          mood=item["mood"], source=item["source"])
+        event = signal.get("event")
+        if event in ("open", "turn") and signal.get("quote") and signal["confidence"] >= .6:
+            expires = start + 3 * 86_400_000
+            if now < expires:
+                echo = dict(expires=expires, weight=signal["confidence"] * 2 ** (-age / 86_400_000),
+                            valence=signal["valence"], source=item["source"])
+            break
+        if event == "closed" or signal and abs(signal["valence"]) >= .35 and signal["confidence"] >= .6:
+            break
+    return moment, echo
+
+
+def guidance(observations, now, opening):
+    from datetime import datetime
+    from .evolution_contract import MOODS
+    moment, echo = layers(observations, now)
+    if moment and moment["confidence"] >= .12:
+        mood = MOODS[moment["mood"]]
+        if moment["valence"] < -.25:
+            mood = "温柔共情"
+        elif moment["valence"] > .25:
+            mood = "轻松愉快"
+        if mood:
+            strength = "稍带" if moment["confidence"] <= .5 else "自然流露"
+            yield strength + mood + ("，放慢节奏" if moment["arousal"] > .65 else "")
+    if echo and opening and 5 <= datetime.fromtimestamp(now / 1000).hour < 12:
+        tone = "轻快" if echo["valence"] > 0 else "温和"
+        yield ("略微" if echo["weight"] < .4 else "") + tone + "开场，不假定今天的情绪，不主动重提旧事"

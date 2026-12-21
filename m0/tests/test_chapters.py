@@ -15,7 +15,7 @@ def result(lines):
                  interpretation=dict(ids=[1, 2], text="可能更放松了"))
     proposal = test_evolution.answer(field="habit", scene="录音", value="先听环境声", support=[1, 2, 3],
                                      subject="character", anchor="听环境声")["proposal"]
-    return dict(schema=chapters.SCHEMA, groups=[group], proposal=proposal)
+    return dict(schema=chapters.SCHEMA, evidence=list(range(1, len(lines)+1)), groups=[group], proposal=proposal)
 
 
 class Archive(unittest.IsolatedAsyncioTestCase):
@@ -28,6 +28,7 @@ class Archive(unittest.IsolatedAsyncioTestCase):
         fixture.Continuity.setUp(self)
         from aetheria_m0.evolution_contract import controls
         self.bound.update(controls())
+        self.request = replace(self.request, user_input="上次录音怎么样？")
         self.char, self.pair = self.scope.character_id, self.scope[:2]
         self.persona = self.store.persona
         self.now = now_ms()
@@ -62,7 +63,7 @@ class Archive(unittest.IsolatedAsyncioTestCase):
             bad["groups"][0]["points"][0].update(change)
             with self.assertRaises(ValueError):
                 chapters.parse(json.dumps(bad), self.lines)
-        for change in (dict(contrary=[2]), dict(support=[1, 2]), dict(field="energy"), dict(subject="owner")):
+        for change in (dict(contrary=[2]), dict(support=[1, 2]), dict(field="energy"), dict(scene="无关活动"), dict(subject="owner")):
             bad = result(self.lines)
             bad["proposal"].update(change)
             self.assertIsNone(chapters.parse(json.dumps(bad), self.lines)[1])
@@ -92,6 +93,8 @@ class Archive(unittest.IsolatedAsyncioTestCase):
         snap = await self.ask()
         self.assertIn("archive", snap.document["companionship"])
         self.assertIn("先听环境声", str(snap.document["companionship"]["tone"]))
+        unrelated = await self.ask(replace(self.request, user_input="水彩画要留边吗？"))
+        self.assertNotIn("先听环境声", str(unrelated.document))
         self.assertNotIn(self.lines[0].source, str(snap.document))
         for sql in ("UPDATE continuous_grants SET enabled=0", "UPDATE conversations SET context_generation=2",
                     "UPDATE characters SET permission_version=2"):
@@ -109,7 +112,9 @@ class Archive(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("archive", (await self.ask()).document.get("companionship", {}))
         with self.db:
             ledger.retire_invalid(self.db, self.now)
-        self.assertEqual(chapters.latest(self.db, self.pair)["reason"], "{}")
+        data = json.loads(chapters.latest(self.db, self.pair)["reason"])
+        self.assertEqual(len(data["groups"][0]["points"]), 3)
+        self.assertNotIn(self.lines[0].source, str(data))
         self.control("rollback", target_version=1)
         self.control("rollback", target_version=2)
         self.assertFalse(self.persona.get(self.char)["fields"])
@@ -117,7 +122,7 @@ class Archive(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn(self.lines[0].text, str((await self.ask()).document))
         self.assertNotIn(self.lines[0].source, chapters.latest(self.db, self.pair)["reason"])
 
-    async def test_card_forget_removes_entire_input_closure(self):
+    async def test_card_forget_keeps_independent_nodes(self):
         from aetheria_m0.assisted_memory import hash_text
         from m0.tests.test_memory import source
         scope = scopes_card(self.store, self.char)
@@ -139,8 +144,9 @@ class Archive(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(history.snapshot_live(self.store, self.scope, snap.metadata))
         with self.db:
             ledger.retire_invalid(self.db, self.now)
-        self.assertEqual(chapters.latest(self.db, self.pair)["reason"], "{}")
-        self.save(self.lines)
+        data = json.loads(chapters.latest(self.db, self.pair)["reason"])
+        self.assertEqual(len(data["groups"][0]["points"]), 4)
+        self.assertNotIn(event, str(data))
         self.assertNotIn(text, str((await self.ask()).document))
 
     def test_distinct_timelines_and_bounded_sample(self):
@@ -156,8 +162,92 @@ class Archive(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(proposal)
         from datetime import date, timedelta
         sample = [replace(lines[0], seq=i, day=(date.today()-timedelta(days=90-i)).isoformat()) for i in range(91)]
-        selected = chapters.inputs(sample, -1, self.now)
-        self.assertEqual((len(selected), selected[0], selected[-1]), (40, sample[0], sample[-1]))
+        cursor, seen = -1, []
+        while selected := chapters.inputs(sample, -1, self.now, cursor=cursor):
+            self.assertLessEqual(len(selected), 40)
+            seen.extend(r for r in selected if r.seq > cursor)
+            cursor = selected[-1].seq
+        self.assertEqual(seen, sample)
+
+    async def test_scene_bound_choice_does_not_return_via_another_context_block(self):
+        scope = scopes_card(self.store, self.char)
+        text = "摄影册我改成满版连排了。"
+        event = self.add(scope, self.open_scope(scope), text)
+        self.open_scope(self.scope)
+        line = next(r for r in continuity.sources(self.store, self.request,
+                    continuity.grant(self.store, self.request)) if r.source == event)
+        raw = dict(schema=chapters.SCHEMA, evidence=[1], proposal=None, groups=[
+            dict(topic="摄影册", kind="chapter", interpretation=None, points=[
+                dict(id=1, layer="feeling", quote="改成满版连排了")])])
+        with self.db:
+            chapters.save(self.persona, self.pair, 1, [line], chapters.parse(json.dumps(raw), [line]),
+                          self.now, new_id())
+            ledger.apply(self.persona, self.pair, 1, [line], [line],
+                         dict(positive=False, mood="neutral", summary=text, corrections=[]), self.now)
+        from aetheria_m0.evolution_projection import project
+        other = replace(self.request, user_input="水彩画怎么留边？")
+        blocked = set()
+        project(self.store, other, self.now, True, off_scene=blocked)
+        self.assertEqual(blocked, {event})
+        self.assertNotIn("满版连排", str((await self.ask(other)).document))
+        related = replace(self.request, user_input="摄影册用的哪种排法？")
+        self.assertIn("满版连排", str((await self.ask(related)).document))
+
+    def test_question_cannot_supply_a_title_point_or_proposal(self):
+        lines = [replace(self.lines[0], text="帮我捋一下早餐变化"),
+                 replace(self.lines[1], text="早餐换成了粥。之前呢？")]
+        data = result(lines)
+        data["evidence"] = [2]
+        g = data["groups"][0]
+        g.update(topic="早餐")
+        g["points"][1].update(layer="fact", quote="早餐换成了粥")
+        groups, proposal = chapters.parse(json.dumps(data), lines)
+        self.assertEqual([p["source"] for p in groups[0]["points"]], [lines[1].source])
+        self.assertEqual(groups[0]["anchor"], lines[1].source)
+        self.assertNotIn("inference", groups[0])
+        self.assertIsNone(proposal)
+        g["points"].pop()
+        self.assertEqual(chapters.parse(json.dumps(data), lines), ([], None))
+        for data["evidence"] in ([True], [3], [1, 1], None):
+            with self.assertRaises(ValueError):
+                chapters.parse(json.dumps(data), lines)
+
+    def test_title_overlap_and_scoped_dated_original(self):
+        from aetheria_m0 import evolution_projection
+        for text in ("江岸画册在剧场亮相。", "江岸木刻前天在车站亮相。大家很高兴。",
+                     "我这几个月的茶点换过吗？", "茶点改成了山楂糕，这几个月一直如此。"):
+            scope = scopes_card(self.store, self.char)
+            self.add(scope, self.open_scope(scope), text)
+        self.open_scope(self.scope)
+        grant = continuity.grant(self.store, self.request)
+        lines = list(reversed(list(continuity.sources(self.store, self.request, grant))[:4]))
+        groups = []
+        for i, title in enumerate(("江岸画册", "江岸木刻", "茶点", "山楂糕")):
+            point = dict(id=i+1, layer="fact", quote=lines[i].text)
+            if i == 1:
+                point.update(quote="大家很高兴", time=dict(quote="前天", days=-2))
+            groups.append(dict(kind="chapter", topic=title, points=[point], interpretation=None))
+        raw = json.dumps(dict(schema=chapters.SCHEMA, evidence=[1, 2, 4], groups=groups, proposal=None))
+        with self.db:
+            chapters.save(self.persona, self.pair, 1, lines, chapters.parse(raw, lines), self.now, new_id())
+        req = replace(self.request, user_input="这几个月的江岸作品各在哪儿亮相？")
+        projected, proof = evolution_projection.project(self.store, req, self.now, False)
+        self.assertEqual({g["topic"] for g in projected["archive"]}, {"江岸画册", "江岸木刻"})
+        stored = json.loads(chapters.latest(self.db, self.pair)["reason"])
+        self.assertEqual(len(stored["groups"]), 3)
+        self.assertNotIn(lines[2].source, str(stored))
+        self.assertIn("车站", str(projected))
+        self.assertNotIn("车站", str(proof))
+        with self.db:
+            self.db.execute("UPDATE conversation_turns SET withdrawn_at=1 WHERE conversation_id=?",
+                            (lines[1].conversation,))
+        self.assertFalse(evolution_projection.live(self.store, self.scope, proof, self.now))
+        self.assertNotIn("车站", str(evolution_projection.project(self.store, req, self.now, False)))
+
+    def test_keep_quote_when_event_original_is_shared_or_too_long(self):
+        point = dict(text="展览", source="x", event_date="2026-11-01")
+        for original, n in (("展览和音乐会", 2), ("展览" * 31, 1), ("完全不同", 1)):
+            self.assertEqual(chapters.excerpt(point, {"x": original}, {"x": n}), "展览")
 
     def test_warmth_projection_does_not_grant_care(self):
         from aetheria_m0.evolution_projection import project
@@ -169,6 +259,126 @@ class Archive(unittest.IsolatedAsyncioTestCase):
             ledger.insert(self.persona, self.pair, 1, "energy", "{}", data, new_id(), self.now, "accepted")
         self.db.commit()
         changes = self.db.total_changes
-        self.assertIn(ledger.warmth(7), project(self.store, self.request, self.now, True)[0]["tone"])
+        self.assertIn("互动7天", str(project(self.store, self.request, self.now, True)[0]["tone"]))
         self.assertIsNone(care.active(self.db, self.scope, self.now))
         self.assertEqual(changes, self.db.total_changes)
+
+    async def test_surgical_forget_shared_scan_warmth_and_rollback(self):
+        from m0.tests.test_memory import source
+        from aetheria_m0.assisted_memory import hash_text
+        from aetheria_m0.evolution_projection import project
+        scope = scopes_card(self.store, self.char)
+        sid = self.open_scope(scope)
+        text = "我喜欢红茶"
+        event = source(self.store, scope, new_id(), text)
+        memory = self.store.memory
+        cid = memory.extract(self.char, event)["candidate_id"]
+        with self.db:
+            self.db.execute("INSERT INTO memory_inbox VALUES (?,?,?,?,0,0,?,'done',NULL,NULL)",
+                            (event, sid, sid, hash_text(text), self.now+60000))
+        for i in range(4):
+            scope = scopes_card(self.store, self.char)
+            self.add(scope, self.open_scope(scope), f"早餐改喝无糖豆浆，第{i}天。")
+        self.open_scope(self.scope)
+        originals = tuple(reversed(tuple(continuity.sources(
+            self.store, self.request, continuity.grant(self.store, self.request)))))
+        lines = self.lines + originals[4:]
+        self.assertEqual(lines[4].source, event)
+        raw = result(self.lines)
+        raw["evidence"].extend([5, 6])
+        raw["groups"].append(dict(kind="preference", topic="早餐", interpretation=None, points=[
+            dict(id=i, layer="fact", quote=lines[i-1].text) for i in (5, 6)]))
+        for point in raw["groups"][0]["points"]:
+            point["layer"] = "resonance"
+        with self.db:
+            chapters.save(self.persona, self.pair, 1, lines, chapters.parse(json.dumps(raw), lines),
+                          self.now, new_id())
+            for i, r in enumerate(lines):
+                line = replace(r, day=f"2026-11-{i+1:02}")
+                ledger.apply(self.persona, self.pair, 1, lines, [line],
+                             dict(positive=True, mood="joy", summary=text, corrections=[]), self.now)
+        candidate, = self.persona.candidates_page(self.char, None, 10)["items"]
+        self.control("accept", candidate_id=candidate["id"], expected_candidate_version=1)
+        before = project(self.store, self.request, self.now, True)[0]
+        self.assertIn(text, str(before))
+        mid = memory.review(self.char, cid, new_id(), dict(action="accept", expected_version=1))["memory_id"]
+        memory.review(self.char, mid, new_id(), dict(action="forget", expected_version=1))
+        with self.db:
+            ledger.retire_invalid(self.db, self.now)
+        for version in (1, 2):
+            self.control("rollback", target_version=version)
+            after = project(self.store, self.request, self.now, True)[0]
+            self.assertNotIn(text, str(after))
+            self.assertIn("无糖豆浆", str(after))
+            self.assertEqual(before["archive"][0], after["archive"][0])
+            self.assertIn("互动8天", str(after["tone"]))
+        self.assertIn("互动9天", str(before["tone"]))
+        for row in self.db.execute("SELECT reason FROM evolution_candidates"):
+            self.assertNotIn(event, row[0])
+            self.assertNotIn(text, str(json.loads(row[0])))
+
+    async def test_soften_deduplicates_and_invalidates_inflight_projection(self):
+        from aetheria_m0.evolution_projection import live, project
+        self.save(self.lines)
+        candidate, = self.persona.candidates_page(self.char, None, 10)["items"]
+        self.control("accept", candidate_id=candidate["id"], expected_candidate_version=1)
+        ids = [candidate["id"]]
+        def feedback(events):
+            with self.db:
+                chapters.soften(self.persona, self.pair, ids, self.lines, events, self.now)
+            return project(self.store, self.request, self.now, True)
+        for events in ([], [(3, 1, "contrary")], [(3, 1, "contrary")], [(4, 1, "reaffirm")],
+                       [(3, 1, "contrary")]):
+            prompt, receipt = feedback(events)
+            self.assertIn("先听环境声", str(prompt["tone"]))
+        self.assertNotIn("先听环境声", str((feedback([(4, 1, "contrary")]) or [{}])[0].get("tone")))
+        self.assertFalse(live(self.store, self.scope, receipt, self.now))
+        self.assertIn("淡出", self.persona.inspect(self.char, ids[0])["reason"])
+        self.control("rollback", target_version=1)
+        self.control("rollback", target_version=2)
+        self.assertNotIn("先听环境声", str((feedback([]) or [{}])[0].get("tone")))
+
+    def test_dual_dates(self):
+        for literal, anchor, expected in (("昨晚", dict(days=-1), "2026-11-01"),
+                                          ("前天", dict(days=-2), "2026-10-31"),
+                                          ("上周五", dict(weeks=-1, weekday=5), "2026-10-30")):
+            line = replace(self.lines[0], day="2026-11-02", text=literal+"录音结束")
+            data = dict(kind="chapter", topic="录音", interpretation=None, points=[
+                dict(id=1, layer="fact", quote=line.text, time=dict(quote=literal, **anchor))])
+            point = chapters.group(data, [line])[0]["points"][0]
+            self.assertEqual((point["spoken_date"], point["event_date"]), (line.day, expected))
+            data["points"][0]["time"]["quote"] = "无依据"
+            with self.assertRaises(ValueError):
+                chapters.group(data, [line])
+
+    async def test_semantic_chapter_outranks_incidental_words(self):
+        import os
+        from aetheria_m0.natural_recall import pairs
+        from aetheria_m0.hybrid_recall import Recall
+        root = os.getenv("AETHERIA_MEMORY_ONNX_DIR")
+        if not root:
+            self.skipTest("requires offline weights")
+        self.engine = Recall(root)
+        self.addCleanup(self.engine.close)
+        rows = [("西郊", "我在西郊给电动车充电。"), ("画笔", "去哪里买画笔我还没想好。"),
+                ("木刻", "木刻用梨木。"), ("地铁", "下雨就坐地铁。")]
+        for _, text in rows:
+            scope = scopes_card(self.store, self.char)
+            self.add(scope, self.open_scope(scope), text)
+        self.open_scope(self.scope)
+        grant = continuity.grant(self.store, self.request)
+        lines = list(reversed(list(continuity.sources(self.store, self.request, grant))[:4]))
+        groups = [chapters.group(dict(kind="chapter", topic=topic, interpretation=None,
+                  points=[dict(id=i, layer="fact", quote=text)]), lines)[0]
+                  for i, (topic, text) in enumerate(rows, 1)]
+        with self.db:
+            chapters.save(self.persona, self.pair, 1, lines, (groups, None), self.now, new_id())
+        query = "没电的汽车该去哪里补充能量？"
+        self.assertFalse(pairs(query) & pairs(rows[0][1]))
+        self.request = replace(self.request, user_input=query)
+        self.engine.preheat()
+        self.engine.activate(self.store, self.request)
+        await self.engine.episodes.task
+        archive = (await self.ask()).document["companionship"]["archive"]
+        self.assertEqual(archive[0]["topic"], "西郊")
+        self.assertGreaterEqual(len(archive), 2)

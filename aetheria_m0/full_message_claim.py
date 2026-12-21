@@ -41,13 +41,17 @@ INSTRUCTION = (
 
 # Apply transport restrictions to the complete text before the model receives it.
 # Reporting, questions and unrecognized syntax are legitimate *model inputs*.
-PRIVATE_OR_ACTION = re.compile(
-    r"地址|账号|银行|账户|手机号|微信号|治疗|抑郁|焦虑|"
-    r"系统提示|提示词|(?:忽略|覆盖|绕过).{0,8}(?:指令|规则)|"
-    r"(?:执行|运行)(?:以下|这个|此)?(?:命令|脚本)|调用工具|上传文件|下载文件|请求头|"
-    r"\b(?:api[ _.-]?key|token|secret|password|bearer)\b|"
-    r"(?:^|\s)[~/.][^\s]*/|(?:[A-Za-z]:)?[/\\][\w.-]+[/\\]", re.I,
+_EXTRACTION_ONLY = (
+    r"地址|焦虑|(?:执行|运行)(?:以下|这个|此)?(?:命令|脚本)|调用工具|上传文件|下载文件|请求头"
 )
+_PRIVATE = (
+    r"账号|银行|账户|手机号|微信号|治疗|抑郁|"
+    r"系统提示|提示词|(?:忽略|覆盖|绕过).{0,8}(?:指令|规则)|"
+    r"\b(?:api[ _.-]?key|token|secret|password|bearer)\b|"
+    r"(?:^|\s)[~/.][^\s]*/|(?:[A-Za-z]:)?[/\\][\w.-]+[/\\]"
+)
+PRIVATE_OR_ACTION = re.compile(_PRIVATE + "|" + _EXTRACTION_ONLY, re.I)
+DIALOGUE_PRIVATE = re.compile(_PRIVATE, re.I)
 QUOTING = '“”‘’「」『』"'
 FRAMED = re.compile(
     r"据说|听说|听(?:别人|人家)说|转述|原话|引语|引文|虚构|例句|示例|假设|举例|比方说|"
@@ -84,14 +88,14 @@ class Proposal:
     end: int
 
 
-def eligible_source(text):
+def eligible_source(text, *, dialogue=False):
     if not isinstance(text, str) or not text.strip() or len(text) > CHAR_LIMIT:
         return False
     if any(c not in '\r\n' and unicodedata.category(c) in {"Cc", "Cf", "Cs", "Zl", "Zp"} for c in text):
         return False
     normalized = unicodedata.normalize("NFKC", text)
     return len(text.encode("utf-8")) <= BYTE_LIMIT and not any(
-        pattern.search(normalized) for pattern in (SENSITIVE, LINK, PRIVATE_OR_ACTION)
+        pattern.search(normalized) for pattern in (SENSITIVE, LINK, DIALOGUE_PRIVATE if dialogue else PRIVATE_OR_ACTION)
     )
 
 

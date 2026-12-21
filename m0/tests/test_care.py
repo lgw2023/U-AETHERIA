@@ -76,6 +76,40 @@ class Calendar(unittest.TestCase):
         with self.assertRaises(ValueError):
             contract.mentioned('{"schema":"care_mention_v1","quote":"天文台"}', dict(owner="早", assistant="嗨"))
 
+    def test_requested_departure_keeps_the_event_clock(self):
+        data = dict(phase="today", time="09:30", topic="做陶杯", purpose="出门",
+                    requested="09:00", venue="陶艺馆")
+        self.assertEqual(contract.required_verbatim(data), ["09:30", "做陶杯", "陶艺馆", "出门"])
+        for clock in ("", "09:00", "09:30"):
+            draft = json.dumps(dict(kind="speak", text=f"{clock} 去陶艺馆做陶杯，该出门了。".strip()))
+            # A response or later hint cannot relax the caller's validation.
+            message = proactive_generation.care_invitation(draft, dict(data, required_verbatim=[]))
+            self.assertEqual(bool(message), clock == "09:30")
+        self.assertEqual(proactive_generation.check_invitation(None, data), (None, "silent"))
+        self.assertEqual(proactive_generation.check_invitation("做陶杯", data), (None, "ungrounded"))
+        self.assertEqual(proactive_generation.check_invitation(
+            "09:30 去陶艺馆做陶杯，出门前检查密码。", data), (None, "policy"))
+        follow = dict(phase="followup", time="09:30", topic="做陶杯", venue="陶艺馆")
+        self.assertEqual(contract.required_verbatim(follow), ["做陶杯", "陶艺馆"])
+
+    def test_departure_contrasts_with_private_disclosures(self):
+        from aetheria_m0 import local_disclosure, turn_privacy
+        for clock, venue, topic, text in (
+            ("09:20", "图书馆", "还书", "现在可以准备出门，09:20去图书馆还书。"),
+            ("10:30", "画室", "学素描", "该准备出门去画室了，10:30 学素描"),
+            ("19:00", "社区剧场", "看演出", "现在可以准备出门，19:00 看演出，地点在社区剧场。"),
+            ("15:30", "冰场", "学滑冰", "15:30 学滑冰，现在可以准备出门去冰场了。"),
+        ):
+            plan = dict(phase="today", time=clock, venue=venue, topic=topic, purpose="出门")
+            self.assertEqual(proactive_generation.check_invitation(text, plan), (text, "ready"))
+            for secret in ("门禁是三四九", "备用钥匙在花盆下", "病历在包里", "卡号四三二", "薪资三万"):
+                self.assertEqual(proactive_generation.check_invitation(text + secret, plan), (None, "policy"))
+                self.assertTrue(turn_privacy.sensitive_turn("现在可以准备出门" + secret), secret)
+        for secret in local_disclosure._PRIVATE:
+            self.assertTrue(turn_privacy.sensitive_turn(secret), secret)
+        for public in local_disclosure._PUBLIC:
+            self.assertFalse(turn_privacy.sensitive_turn(public), public)
+
     def test_priority(self):
         now = self.midnight+880*60000
         later = dict(self.plan, mid="a", remind=now, time=now+3600000)
@@ -92,3 +126,24 @@ class Calendar(unittest.TestCase):
             self.assertEqual(care.choose(policy, (), now)[1]["mid"], "a")
             later["remind"] = None
             self.assertEqual(care.choose(policy, (), now, opening=True)[1]["mid"], "b")
+
+    def test_audit_reason_is_closed_and_never_confers_permission(self):
+        decision = {"schema": "care_audit_v1", "pass": False, "reason": "date"}
+        self.assertEqual(contract.audit_result(json.dumps(decision)), "reject_date")
+        self.assertFalse(contract.audited(json.dumps(decision)))
+        for change in ({"pass": True}, {"reason": "arbitrary text"}, {"reason": None}):
+            with self.assertRaises(ValueError):
+                contract.audited(json.dumps({**decision, **change}))
+
+    def test_venue_is_required_only_when_grounded(self):
+        plan = dict(self.plan, original="我明天15:00去攀岩馆上体验课。")
+        row = dict(schema="care_calendar_v1", state="open", time="15:00", time_quote="15:00",
+                   remind=None, remind_quote=None, topic="体验课", venue="攀岩馆")
+        decision = contract.review(json.dumps(row), plan)
+        self.assertEqual(decision["venue_length"], 3)
+        with self.assertRaises(contract.Unsupported):
+            contract.review(json.dumps(dict(row, venue="网球馆")), plan)
+        payload = dict(topic="体验课", venue="攀岩馆", time="15:00", phase="today")
+        for text, accepted in (("15:00 体验课。", False), ("15:00 攀岩馆体验课。", True)):
+            message = proactive_generation.care_invitation(json.dumps(dict(kind="speak", text=text)), payload)
+            self.assertEqual(bool(message), accepted)

@@ -66,6 +66,39 @@ class IdentityConversationTests(unittest.TestCase):
         self.store = Store(":memory:")
         self.addCleanup(self.store.close)
 
+    def test_manual_retry_is_scoped_atomic_and_idempotent(self):
+        from aetheria_m0.store import retry_key
+        store = self.store
+        _, scope = new_conversation(store)
+        _, other = new_conversation(store)
+        store.submit("lost", "原输入", scope=scope)
+        store.record_context("session", build(store, scope)[1], scope)
+        store.claim("session")
+        with self.assertRaises(Rejected):
+            store.retry_input(scope, "lost")
+        store.interrupted()
+        key = retry_key("lost")
+        self.assertEqual(store.retry_input(scope, "lost"), "原输入")
+        with self.assertRaises(Rejected):
+            store.retry_input(other, "lost")
+        def click(text="原输入", operation=key):
+            return store.submit(operation, text, scope=scope, retry_of="lost")
+        with self.assertRaises(Rejected):
+            click("不同输入")
+        with self.assertRaises(Rejected):
+            click(operation="different")
+        for sql in ("UPDATE conversations SET context_generation=2", "UPDATE turns SET state='completed'",
+                    "INSERT INTO messages VALUES ('lost','迟到的回复')"):
+            store.db.execute("SAVEPOINT changed")
+            store.db.execute(sql)
+            with self.assertRaises(Rejected):
+                store.retry_input(scope, "lost")
+            store.db.execute("ROLLBACK TO changed")
+            store.db.execute("RELEASE changed")
+        self.assertTrue(click())
+        self.assertFalse(click())
+        self.assertEqual(store.queued(), 1)
+
     def test_identity_copy_versions_and_archive_withdrawal(self):
         store = self.store
         a, scope = new_conversation(store)
@@ -225,3 +258,20 @@ class ScopedMigrationTests(unittest.TestCase):
                 self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 2)
                 self.assertIsNone(db.execute("SELECT 1 FROM sqlite_master WHERE name='characters'").fetchone())
                 self.assertEqual(legacy_rows(db), before)
+
+
+class RetryHostTests(unittest.IsolatedAsyncioTestCase):
+    async def test_only_submit_forwards_the_retry_reference(self):
+        from types import SimpleNamespace
+        from unittest.mock import AsyncMock, Mock
+        from aetheria_m0.host import Host
+        host = Host(SimpleNamespace(), [])
+        host.core = AsyncMock()
+        for method in ("submit", "get"):
+            fields = dict(operation="new", retry_of="lost", character_id="a", conversation_id="b", owner_id="owner")
+            with patch("aetheria_m0.host.receive", new=AsyncMock(return_value=dict(method=method, **fields))), \
+                    patch("aetheria_m0.host.send", new=AsyncMock()):
+                await host.connection(None, Mock())
+            if method == "get":
+                fields.pop("retry_of")
+            host.core.call.assert_awaited_with(method, fields)

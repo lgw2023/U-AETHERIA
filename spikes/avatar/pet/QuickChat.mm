@@ -145,6 +145,7 @@ static NSString *failure(NSString *code) {
     NSUInteger _committedLength;
     NSString *_replyToRead;
     NSString *_operation, *_epoch, *_turnState, *_sendID, *_sendText;
+    NSString *_acceptedID, *_verifyID;
     id _attempt;
     NSNumber *_seq, *_offset;
     NSUInteger _revision;
@@ -697,6 +698,29 @@ static NSString *failure(NSString *code) {
 - (void)openProfile:(id)sender {
     [_profile openForOwner:_ownerID character:sender == _editProfile ? _characters.selectedItem.representedObject : nil];
 }
+- (void)retryUnknown:(NSString *)original {
+    if (_busy || !_online || _archived || !_boundOwner || !_contextGeneration || !_bindingGeneration ||
+        _sendID || _verifyID || _operation || [self quotaExhausted]) {
+        _notice.stringValue = @"请先核对连接、当前发送和可用额度，尚未重发。";
+        return;
+    }
+    NSMutableDictionary *body = [_scope mutableCopy];
+    [body addEntriesFromDictionary:@{@"retry_of":original, @"owner_id":_boundOwner,
+        @"binding_generation":_bindingGeneration, @"context_generation":_contextGeneration}];
+    _busy = YES;
+    NSUInteger revision = ++_revision;
+    [self controls];
+    [self rpc:@"chat_submit" body:body done:^(NSDictionary *r) {
+        self->_busy = NO;
+        if (revision != self->_revision || !self->_window.visible) { [self controls]; return; }
+        self->_verifyID = r[@"verify"] ?: r[@"submitted"];
+        self->_notice.stringValue = self->_verifyID ? @"正在核对重发结果…" :
+            ([r[@"settled"] isEqual:@"completed"] ? @"原回复已送达，无需重发。" : @"未能确认可以重发，请重新连接核对。");
+        [self controls];
+        [self refresh];
+    }];
+}
+
 - (BOOL)textView:(NSTextView *)view clickedOnLink:(id)link atIndex:(NSUInteger)index {
     // Only links installed on a local receipt are actionable. Never open chat text as a URL.
     if (view != _history || index >= view.string.length) return YES;
@@ -704,6 +728,10 @@ static NSString *failure(NSString *code) {
     id token = [view.textStorage attribute:NSLinkAttributeName atIndex:index effectiveRange:&range];
     NSDictionary *action = _receiptLinks[[NSValue valueWithRange:range]];
     if (!action || ![token isEqual:link] || !_memoryButton.enabled) return YES;
+    if (action[@"retry"]) {
+        [self retryUnknown:action[@"operation"]];
+        return YES;
+    }
     id current = _memoryReceipts[action[@"operation"]];
     NSDictionary *receipt = action[@"receipt"];
     if ([current isKindOfClass:NSArray.class] ? ![current containsObject:receipt] : ![current isEqual:receipt]) return YES;
@@ -982,6 +1010,7 @@ static NSString *failure(NSString *code) {
     [self setMode:nil];
     [_memory clearSources];
     ++_revision;
+    _acceptedID = _verifyID = nil;
     _operation = _epoch = _turnState = nil;
     _attempt = nil;
     _seq = _offset = @0;
@@ -1319,6 +1348,9 @@ static NSString *failure(NSString *code) {
     if (_sendID && !_receiptChecked && (_sendOwner || _ownerID)) {
         body[@"pending_operation"] = _sendID;
         body[@"pending_owner"] = _sendOwner ?: _ownerID;
+    } else if (_verifyID && _boundOwner) {
+        body[@"pending_operation"] = _verifyID;
+        body[@"pending_owner"] = _boundOwner;
     }
 #ifdef PET_INSTRUMENTATION
     NSTimeInterval started = NSProcessInfo.processInfo.systemUptime;
@@ -1336,6 +1368,9 @@ static NSString *failure(NSString *code) {
         BOOL entering = !self->_online && !self->_locateTarget;
         self->_online = r[@"error"] == nil;
         if (!self->_online) {
+            self->_receiptChecked = NO;
+            if (!self->_verifyID) self->_verifyID = self->_acceptedID ?: self->_operation;
+            if (self->_sendID || self->_verifyID) self->_notice.stringValue = @"连接中断，恢复后将核对原发送，不会自动重发。";
             [self clearBasis];
             [self invalidateReplyProjection];
             [self setMode:nil];
@@ -1398,16 +1433,24 @@ static NSString *failure(NSString *code) {
         if (!rotatedWindow && !archived && [receipt isKindOfClass:NSDictionary.class] &&
             [self->_sendID isEqual:receipt[@"operation"]]) {
             NSString *state = receipt[@"state"];
-            self->_receiptChecked = YES;
+            self->_receiptChecked = ![state isEqual:@"pending"];
             if ([state isEqual:@"pending"] || [state isEqual:@"not_found"]) {
-                self->_notice.stringValue = [state isEqual:@"pending"] ? @"发送结果待核对，请重新连接" : @"未找到原发送记录，草稿已保留";
+                self->_notice.stringValue = [state isEqual:@"pending"] ? @"发送结果待核对，连接恢复后自动查询" : @"未找到原发送记录，草稿已保留";
             } else {
                 if (!self->_editedSinceSend && [self->_input.string isEqual:self->_sendText]) self->_input.string = @"";
                 self->_sendID = self->_sendText = self->_sendOwner = nil;
-                self->_notice.stringValue = [@[@"completed",@"cancelled",@"failed",@"unknown"] containsObject:state] ?
-                    [NSString stringWithFormat:@"原发送已结束（%@）",state] : @"Core 已受理原发送";
+                self->_verifyID = receipt[@"operation"];
                 [self persistInput];
             }
+        }
+        if (!rotatedWindow && !archived && [receipt isKindOfClass:NSDictionary.class] &&
+            [self->_verifyID isEqual:receipt[@"operation"]]) {
+            NSString *state = receipt[@"state"];
+            NSDictionary *labels = @{@"completed":@"原发送已结束 · 回复已保存", @"failed":@"原发送已结束 · 回复失败",
+                @"cancelled":@"原发送已结束 · 已取消", @"unknown":@"原发送已结束 · 未确认回复，可在记录中手动重发。",
+                @"not_found":@"未找到原发送记录，未自动重发。"};
+            self->_notice.stringValue = labels[state] ?: ([state isEqual:@"pending"] ? @"发送结果待核对…" : @"原消息已受理，正在等待回复。");
+            if (labels[state]) self->_verifyID = nil;
         }
         BOOL follow = [self render:r];
 #ifdef PET_INSTRUMENTATION
@@ -1650,12 +1693,12 @@ static NSString *failure(NSString *code) {
                     }
                 }
                 [added appendString:@"\n"];
-            } else if ([kind isEqual:@"terminal"] && ![row[@"state"] isEqual:@"completed"])
+            } else if ([kind isEqual:@"terminal"] && ![row[@"state"] isEqual:@"completed"]) {
                 [added appendFormat:@"〔%@〕\n", [row[@"state"] isEqual:@"cancelled"] ? @"已取消回复" :
                     [row[@"state"] isEqual:@"unknown"] ?
                     (@{@"response_size_limit":@"回复数据超过限制，未确认送达。如需继续，请手动新发。",
                        @"raw_input_limit":@"接收数据超过限制，未确认送达。如需继续，请手动新发。",
-                       @"http_error_body_limit":@"服务错误信息超过限制，未确认送达。如需继续，请手动新发。"}[content ?: @""] ?: @"回复结果未知") :
+                       @"http_error_body_limit":@"服务错误信息超过限制，未确认送达。如需继续，请手动新发。"}[content ?: @""] ?: @"未确认收到回复，不会自动重发。") :
                     (@{@"authentication":@"回复失败 · 请核对密钥后重试", @"model_unavailable":@"回复失败 · 模型不可用",
                        @"rate_limit":@"回复失败 · 服务限流", @"timeout":@"回复失败 · 超时",
                        @"disconnected":@"回复失败 · 请检查网络后重试", @"connection_failed":@"回复失败 · 连接失败",
@@ -1664,6 +1707,14 @@ static NSString *failure(NSString *code) {
                        @"empty_reply":@"没有收到回复内容，可重新发送",
                        @"output_exhausted":@"回复生成达到上限，可重新发送",
                        @"unknown_service_error":@"回复失败 · 原因未知，可重新发送"}[content ?: @""] ?: @"回复失败")];
+                if ([row[@"state"] isEqual:@"unknown"] && row[@"operation"] && !_archived) {
+                    NSString *title = @"核对并重发原消息";
+                    NSRange range = NSMakeRange(added.length, title.length);
+                    [added appendFormat:@"%@\n", title];
+                    links[[NSValue valueWithRange:range]] = @{@"operation":row[@"operation"], @"retry":@YES};
+                }
+            }
+            if ([kind isEqual:@"terminal"] && [_acceptedID isEqual:row[@"operation"]]) _acceptedID = nil;
             if (added.length > start) ranges[row[@"seq"]] = [NSValue valueWithRange:NSMakeRange(start,added.length-start)];
         }
         _ranges = ranges;
@@ -1833,12 +1884,13 @@ static NSString *failure(NSString *code) {
         if (revision != self->_revision || !self->_window.visible) { [self controls]; return; }
         if ([r[@"submitted"] isEqual:self->_sendID]) {
             if (!self->_editedSinceSend && [self->_input.string isEqual:self->_sendText]) self->_input.string = @"";
+            self->_acceptedID = self->_sendID;
             self->_sendText = self->_sendID = nil;
             self->_notice.stringValue = @"";
             [self persistInput];
         } else {
             self->_replyToRead = nil;
-            self->_notice.stringValue = [failure(r[@"error"] ?: @"unavailable") stringByAppendingString:@"。草稿已保留，可再次发送。"];
+            self->_notice.stringValue = [failure(r[@"error"] ?: @"unavailable") stringByAppendingString:@"。草稿已保留，正在核对原发送。"];
         }
         [self controls];
         [self refresh];

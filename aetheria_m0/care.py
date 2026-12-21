@@ -1,5 +1,6 @@
 """Purpose-scoped, at-most-once care. Receipts contain no message or schedule text."""
 import json
+from datetime import date
 
 from . import care_contract as contract, typed_memory
 from .evolution_contract import SCHEMA, MODEL, safe
@@ -94,7 +95,7 @@ def plans(store, scope, now):
     if not bound:
         return
     rows = db.execute("""
-        SELECT e.memory_id,e.version,e.valid_at,e.time_zone,x.history_seq,x.source_event_id,r.receipt
+        SELECT e.memory_id,e.version,e.valid_at,e.time_zone,x.history_seq,x.source_event_id,r.receipt,x.received_at
         FROM memory_events e JOIN memory_versions v USING(owner_id,character_id,memory_id,version)
         JOIN memory_evidence l ON l.id=e.source_evidence_id JOIN experience_sources x USING(source_event_id)
         JOIN memory_version_policy p ON (p.memory_id,p.version)=(e.memory_id,e.version)
@@ -110,7 +111,7 @@ def plans(store, scope, now):
         ORDER BY e.valid_at,e.memory_id LIMIT 64
     """, (*scope[:2], store.memory.owner_actor(), bound["chat_recipient"], bound["chat_binding"],
           permission["permission_version"], now - 2 * 86400000)).fetchall()
-    for mid, ver, midnight, zone, seq, source, receipt in rows:
+    for mid, ver, midnight, zone, seq, source, receipt, received in rows:
         try:
             group = typed_memory.closure(store.memory, scope[:2], permission["permission_version"], mid, ver, at=now)
             item = group[mid, ver]
@@ -121,7 +122,8 @@ def plans(store, scope, now):
                     or not zone or not safe(data["content"], 160) or not safe(data["quote"], 1200)):
                 continue
             yield dict(mid=mid, version=ver, seq=seq, source=source, receipt=receipt,
-                       proof=item["stamp"], day=day, zone=zone, midnight=midnight,
+                       proof=item["stamp"], day=day, event_date=day,
+                       spoken_date=item.get("spoken_date") or date.fromtimestamp(received/1000).isoformat(), zone=zone, midnight=midnight,
                        original=data["quote"], plan=data["content"])
         except (Rejected, ValueError):
             continue
@@ -145,7 +147,8 @@ def materialize(db, scope, plan, cutoff):
     topic = plan["original"][row["start"]:row["start"]+row["length"]]
     start = row.get("purpose_start", 0)
     purpose = plan["original"][start:start+row.get("purpose_length", 0)]
-    return dict(plan, topic=topic, purpose=purpose, time=row["time"], remind=row["remind"])
+    venue = plan["original"][row["venue_start"]:row["venue_start"]+row["venue_length"]] if "venue_start" in row else ""
+    return dict(plan, venue=venue, topic=topic, purpose=purpose, time=row["time"], remind=row["remind"])
 
 
 def identity(plan):
@@ -188,6 +191,17 @@ def choose(policy, scope, now, opening=False, reserved=None):
         due = plan["time"]
         payload = dict(phase=phase, day=plan["day"], topic=plan["topic"],
                        time=policy.calendar(due).strftime("%H:%M") if due else None)
+        if "spoken_date" in plan:
+            payload.update(event_date=plan["day"], spoken_date=plan["spoken_date"])
+            if not opening:
+                # phase() already checked this local day and time zone. Give
+                # both independent calls the same civil clock, including rechecks.
+                ago = (local.date() - date.fromisoformat(plan["spoken_date"])).days
+                payload.update(local_date=local.date().isoformat(),
+                               event_relation="昨天的计划" if phase == "followup" else "今天尚未开始",
+                               spoken_days_ago=ago, spoken_relation={0: "今天", 1: "昨天", 2: "前天"}.get(ago))
+        if plan.get("venue"):
+            payload["venue"] = plan["venue"]
         if phase == "today" and not opening and plan["remind"] and plan.get("purpose"):
             payload.update(purpose=plan["purpose"], requested=policy.calendar(plan["remind"]).strftime("%H:%M"))
         proof = dict(token=token, mid=plan["mid"], version=plan["version"], source=plan["source"],

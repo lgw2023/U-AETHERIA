@@ -6,7 +6,7 @@ import sqlite3
 from . import chapters, continuity, evolution_ledger as ledger
 from .batch_memory import day
 from .cognitive import LiveMemoryContextRequest
-from .evolution_contract import INSTRUCTION, MODEL, SCHEMA, SURFACE, parse, safe
+from .evolution_contract import REFLECTION, MODEL, SCHEMA, SURFACE, corrections, parse
 from .hybrid_recall import epoch
 from .identity import Rejected
 from .memory import digest
@@ -27,24 +27,6 @@ def select(lines, conversation, mode):
         sessions.setdefault(line.conversation, line)
     recent = list(sessions.values())[:8]
     return tuple(dict.fromkeys((*focus, *related, *recent))), focus
-
-
-def memories(db, lines, now):
-    # Only standalone approved owner facts. Never cross a parent identity or a second source.
-    refs = [r.source for r in lines]
-    rows = db.execute("""
-        SELECT e.source_event_id,v.content FROM memory_evidence e
-        JOIN memory_source_links l ON l.evidence_id=e.id JOIN memory_versions v USING(memory_id,version)
-        JOIN eligible_assisted_recall a USING(memory_id,version) JOIN memory_items i ON i.id=v.memory_id
-        JOIN memory_subjects s ON s.id=i.subject_actor_id AND s.character_id=i.character_id
-        JOIN memory_version_policy p USING(memory_id,version)
-        WHERE e.source_event_id IN (SELECT value FROM json_each(?)) AND s.kind='owner'
-        AND p.category='preference' AND p.denied=0 AND a.receipt=p.chat_receipt
-        AND v.valid_from<=? AND (v.valid_until IS NULL OR v.valid_until>?)
-        AND NOT EXISTS (SELECT 1 FROM memory_source_links k WHERE k.memory_id=v.memory_id
-                        AND k.version=v.version AND k.evidence_id<>l.evidence_id) LIMIT 6
-    """, (json.dumps(refs), now, now))
-    return [dict(id=refs.index(event)+1, owner_fact=text) for event, text in rows if safe(text, 160)]
 
 
 def stamp(db, scope):
@@ -77,14 +59,30 @@ class Worker:
         setting = d.current(scope)
         current = d.grant(setting)
         now = d.clock()
-        if self.key.startswith("chapter_") and not chapters.consent(d.db, scope, digest(binding)):
+        sent = d.db.execute(
+            "SELECT 1 FROM memory_batches WHERE attempt_id=? AND sent_at IS NOT NULL", (self.key,)
+        ).fetchone()
+        current_stamp = stamp(d.db, scope)
+        changed = current_stamp[2:4] != before[2:4] if sent else current_stamp != before
+        if not chapters.consent(d.db, scope, digest(binding)):
             raise Rejected("authorization_changed")
         if (not current or current["id"] != grant_id or setting["mode"] != "local"
-                or d.core.active or d.core.store.queued() or not d.batches.available(scope, now)
-                or d.core.store.persona.paused(scope[:2]) or stamp(d.db, scope) != before
+                or (not sent and (d.core.active or d.core.store.queued())) or not d.batches.available(scope, now)
+                or d.core.store.persona.paused(scope[:2]) or changed
                 or current["binding_hash"] != digest(binding) or d.api_binding(ready=False)[1] != binding
                 or not ledger.eligible(d.db, scope[:2], ledger.active(d.db, scope[:2]), refs, now)):
             raise Rejected("invalidated")
+
+    def follow(self, previous, target, grant):
+        """Only the atomic same-grant switch may move an already sent read."""
+        if not self.snapshot or self.snapshot[0] != previous:
+            return
+        scope, _, binding, before, refs = self.snapshot
+        if (scope[:2] == target[:2] and binding.get("follow_character") is True
+                and grant["binding_hash"] == digest(binding) and self.driver.db.execute(
+                    "SELECT 1 FROM memory_batches WHERE attempt_id=? AND sent_at IS NOT NULL AND state='running'",
+                    (self.key,)).fetchone()):
+            self.snapshot = (target, grant["id"], binding, before, refs)
 
     def invalidate(self):
         if self.snapshot and self.task and not self.task.done():
@@ -117,50 +115,53 @@ class Worker:
         persona = d.core.store.persona
         binding = json.loads(grant["binding"])
         if (binding.get("evolution") != SCHEMA or persona.paused(scope[:2])
+                or not chapters.consent(db, scope, grant["binding_hash"])
                 or d.batches.summary(grant)["used"] >= binding["batch_limit"]):
             return
         rows = db.execute("""
             SELECT n.source_event_id,n.quiet_since,x.conversation_id,n.state FROM memory_inbox n
             JOIN continuous_grants g ON g.id=n.grant_id JOIN experience_sources x USING(source_event_id)
-            WHERE g.binding_hash=? AND n.state IN ('done','pending') ORDER BY x.history_seq DESC LIMIT 48
+            WHERE g.binding_hash=? AND n.state IN ('done','pending','dialogue') ORDER BY x.history_seq DESC
         """, (grant["binding_hash"],)).fetchall()
-        sessions = set()
+        available = None
+        attempted = dict(db.execute("""SELECT attempt_id,sent_at FROM memory_batches
+            WHERE binding_hash=? AND attempt_id GLOB 'grow_*'""", (grant["binding_hash"],)))
         for event, quiet, conversation, state in rows:
-            if conversation in sessions:
-                continue
-            sessions.add(conversation)
             mode = "brake" if state == "pending" else "reflect"
             if mode == "reflect" and (brake_only or now < quiet + 45_000):
                 continue
             key = "grow_" + digest([mode, event])[:32]
-            if db.execute("SELECT 1 FROM memory_batches WHERE attempt_id=?", (key,)).fetchone():
+            if key in attempted and attempted[key] is None:
+                key += "_unsent"
+            if key in attempted:
                 continue
-            learned = {}
-            for field, (value, origin) in persona.values(scope[:2], setting["permission_version"],
-                                                         persona.current(scope[:2])).items():
-                row = ledger.origin(persona, scope[:2], origin)
-                if field in SURFACE and row and row["extractor"] == SCHEMA:
-                    learned[field] = json.loads(value)
+            learned = ledger.learned(persona, scope[:2], setting["permission_version"])
+            self.slots = [item["id"] for item in learned]
+            self.learned_refs = [ref for item in learned
+                                 for ref in json.loads(persona.candidate(scope[:2], item["candidate_id"])["reason"])["refs"]]
+            learned = [dict(slot=i, field=item["field_id"], target=item["target"], **item["pair"])
+                       for i, item in enumerate(learned, 1)]
             if mode == "brake" and not learned:
                 continue
             request = LiveMemoryContextRequest(scope, "", d.core.recipient, d.core.live.snapshot())
             permission = continuity.grant(d.core.store, request)
             if not permission or permission[1] != grant["binding_hash"]:
                 return
-            lines, focus = select(tuple(continuity.sources(d.core.store, request, permission, include_current=True)),
-                                  conversation, mode)
+            if available is None:
+                available = tuple(continuity.sources(d.core.store, request, permission, include_current=True))
+            target = next((r for r in available if r.source == event), None)
+            if not target:
+                continue
+            lines, focus = select(tuple(
+                r for r in available if r.conversation != conversation or r == target), conversation, mode)
             if not focus or focus[0].source != event:
                 continue
-            profile = persona.identity.get(scope[1])
-            description = profile["description"]
-            payload = dict(mode=mode, learned=learned, focus=list(range(1, len(focus)+1)),
-                           profile=description if mode == "reflect" and description and safe(description, 500) else "",
-                           memories=memories(db, lines, now) if mode == "reflect" else [],
-                           completed=[dict(id=i, session=r.conversation, day=r.day, owner=r.text)
-                                      for i, r in enumerate(lines, 1)])
-            aliases = {c: i for i, c in enumerate(dict.fromkeys(r.conversation for r in lines), 1)}
-            for item in payload["completed"]:
-                item["session"] = aliases[item["session"]]
+            aliases = {}
+            records = [dict(id=i, session=aliases.setdefault(r.conversation, len(aliases)+1),
+                            day=r.day, owner=r.text) for i, r in enumerate(lines, 1)]
+            # Keep the focus as a complete source. A bare numeric pointer was
+            # sometimes read as an empty message, or as an index into user facts.
+            payload = dict(mode=mode, learned=learned, completed=records[1:], focus=records[:1])
             return self.start(key, scope, grant, binding, payload, lines, focus, permission, now)
         if not brake_only:
             self.consolidate(scope, grant, binding, now)
@@ -171,8 +172,8 @@ class Worker:
         if not approved:
             return
         prior = chapters.latest(db, scope[:2])
-        if prior and prior["status"] == "accepted" and now < prior["created_at"] + chapters.WEEK:
-            return
+        previous = json.loads(prior["reason"]) if prior and prior["status"] == "accepted" else {}
+        cursor = max(previous.get("cursor", 0), approved["after"])
         if db.execute("""SELECT 1 FROM memory_inbox n JOIN continuous_grants g ON g.id=n.grant_id
                           WHERE g.binding_hash=? AND n.state IN ('pending','running')""",
                       (grant["binding_hash"],)).fetchone():
@@ -188,17 +189,25 @@ class Worker:
         if getattr(self, "scanned", None) == fingerprint:
             return
         self.scanned = fingerprint
-        originals = continuity.sources(d.core.store, request, permission, include_current=True)
-        lines = chapters.inputs(originals, approved["after"], now)
-        if len({r.conversation for r in lines}) < 2 or len({r.day for r in lines}) < 2:
+        reviews = dict(chapters.reviewing(d.core.store.persona, scope[:2], permission[0]))
+        witnesses = {source for ids in reviews.values() for source in ids}
+        # Retain the first and latest originals per lane for cross-week evidence.
+        context = set(witnesses)
+        for group in previous.get("groups", []):
+            points = group["points"]
+            context.update(p["source"] for p in points[:2] + points[-3:])
+        originals = continuity.sources(d.core.store, request, permission, include_current=True,
+                                       after=cursor, selected=context)
+        lines = chapters.inputs(originals, approved["after"], now, cursor=cursor, witnesses=witnesses)
+        if not lines or (not previous and len(lines) < 2):
             return
         refs = [r.ref() for r in lines]
-        if prior and prior["status"] == "accepted" and json.loads(prior["reason"])["refs"] == refs:
-            return
         key = "chapter_" + digest([approved, profile["version"], refs, prior["id"] if prior else None, day(now)])[:32]
         if db.execute("SELECT 1 FROM memory_batches WHERE attempt_id=?", (key,)).fetchone():
             return
-        self.start(key, scope, grant, binding, chapters.payload(lines, profile["description"]),
+        self.review_ids = list(reviews)
+        self.prior = chapters.prior_layers(previous, lines)
+        self.start(key, scope, grant, binding, chapters.payload(lines, profile["description"], cursor, reviews.values()),
                    lines, (), permission, now)
 
     def start(self, key, scope, grant, binding, payload, lines, focus, permission, now):
@@ -206,6 +215,12 @@ class Worker:
         db.execute("INSERT INTO memory_batches VALUES (?,?,?,?,?,?,NULL,'running')",
                    (key, grant["id"], grant["binding_hash"], MODEL, day(now), now))
         self.snapshot = (scope, grant["id"], binding, stamp(db, scope), [r.ref() for r in lines])
+        if focus:
+            seen = {r.source for r in lines}
+            for ref in self.learned_refs:
+                if ref["source"] not in seen:
+                    self.snapshot[4].append(ref)
+                    seen.add(ref["source"])
         self.key = key
         self.task = d.batches.task = asyncio.create_task(self.run(key, payload, lines, focus, permission))
         self.task.add_done_callback(lambda task: self.retire() if task is self.task else None)
@@ -217,18 +232,16 @@ class Worker:
         try:
             self.check()
             chapter = payload["mode"] == "chapters"
-            outbound = binding
-            if chapter:
-                approval = chapters.consent(d.db, scope, permission[1])
-                if not approval:
-                    raise Rejected("authorization_changed")
-                outbound = dict(binding, chapter_approval=approval["approval"])
+            approval = chapters.consent(d.db, scope, permission[1])
+            if not approval:
+                raise Rejected("authorization_changed")
+            outbound = dict(binding, chapter_approval=approval["approval"])
             guard = d.core.background_send("memory_batches", key, d.clock()+2000, self.check, d.clock)
-            async with asyncio.timeout(90):
+            async with asyncio.timeout(150 if chapter else 90):
                 raw = await d.core.gateway.messages(
-                    key, outbound, chapters.INSTRUCTION if chapter else INSTRUCTION,
+                    key, outbound, chapters.INSTRUCTION if chapter else REFLECTION,
                     json.dumps(payload, ensure_ascii=False), guard)
-            result = chapters.parse(raw, lines) if chapter else parse(raw, payload["mode"], len(lines))
+            result = chapters.parse(raw, lines, self.prior) if chapter else parse(raw, payload["mode"], len(lines))
             with d.db:
                 d.db.execute("BEGIN IMMEDIATE")
                 self.check()
@@ -236,20 +249,30 @@ class Worker:
                                         AND sent_at IS NOT NULL""", (key,)).fetchone():
                     return
                 if chapter:
+                    try:
+                        events = list(chapters.signals(raw, payload, lines))
+                    except (TypeError, ValueError, KeyError):
+                        # An unknown slot cannot change a trait, nor discard
+                        # separately verified original quotes and their cursor.
+                        events = []
+                        result = (result[0], None)
+                    chapters.soften(d.core.store.persona, scope[:2], self.review_ids, lines, events, d.clock())
                     chapters.save(d.core.store.persona, scope[:2], permission[0], lines, result, d.clock(), key)
                     d.batches.end(key, "consolidated")
                     return
-                if "summary" in result:
-                    from . import care, reply_status
-                    if care.active(d.db, scope, d.clock()):
-                        result["summary"] = reply_status.summary(focus[0].text, result["mood"])
                 if (result.get("proposal") and result["proposal"]["field"] not in SURFACE
                         and chapters.consent(d.db, scope, permission[1])):
                     result["proposal"] = None
+                try:
+                    result["resolved"] = [(self.slots[i-1], entire) for i, entire in
+                                          corrections(result.get("stops", []), self.slots, focus[0].text)]
+                except (ValueError, TypeError, KeyError):
+                    result["proposal"] = None  # no mutation from a fabricated or ambiguous slot
                 ledger.apply(d.core.store.persona, scope[:2], permission[0], lines, focus, result, d.clock())
                 d.batches.end(key, "reflected")
-        except Rejected:
-            pass
+        except Rejected as exc:
+            if exc.args in (("invalid_output",), ("response_size_limit",)):
+                state = "failed"
         except (TimeoutError, OSError, ProtocolError, sqlite3.Error, TypeError, ValueError, KeyError, RecursionError):
             state = "failed"
         finally:

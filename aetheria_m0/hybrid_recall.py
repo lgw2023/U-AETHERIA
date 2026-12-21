@@ -117,13 +117,15 @@ ORDER BY i.id LIMIT ?
 
 # Manual facts retain the existing route grant. Assisted versions additionally
 # need the exact active receipt. Do not touch content before the gate passes.
+# SQLite 3.51.0 can reject a row-value comparison on the nullable view
+# in this LEFT JOIN. Keep all three receipt predicates in ON.
 FACT_GATE = """
 SELECT w.memory_id,w.version,i.topic,v.valid_from,v.valid_until,ar.receipt
 FROM wanted w JOIN memory_versions v USING(owner_id,character_id,memory_id,version)
 JOIN memory_items i ON (i.owner_id,i.character_id,i.id)=(w.owner_id,w.character_id,w.memory_id)
 LEFT JOIN assisted_versions av USING(owner_id,character_id,memory_id,version)
 LEFT JOIN eligible_assisted_recall ar ON (ar.memory_id,ar.version)=(av.memory_id,av.version)
- AND (ar.recipient,ar.binding_hash,ar.permission_version)=(?,?,?)
+ AND ar.recipient=? AND ar.binding_hash=? AND ar.permission_version=?
 WHERE i.visibility_scope=? AND i.subject_actor_id=? AND i.memory_type='fact'
  AND i.topic NOT GLOB 'm2.*' AND i.topic NOT GLOB 'observation.*'
  AND v.status='active' AND v.sensitivity='ordinary' AND v.permission_version=?
@@ -658,10 +660,11 @@ class Recall:
                 index = await self.build(store, access, literal_deadline=deadline)
         if not index or not index.current(access, store.cognitive.clock()):
             return None
-        episodes = () if decision.recall else await self.episodes.lookup(self, store, request)
+        episodes, scores = ((), {}) if decision.recall else await self.episodes.lookup(self, store, request)
+        scores.update(await self.episodes.scenes(self, store, request))
         if not index.count:
-            if episodes:
-                return Prepared(index, Ranking((), (), (), (), ()), request.user_input, decision, deadline, episodes)
+            if episodes or scores:
+                return Prepared(index, Ranking((), (), (), (), ()), request.user_input, decision, deadline, episodes, scores)
             return None
         args = (index, request.user_input, decision.recall)
         now = store.cognitive.clock()
@@ -678,7 +681,7 @@ class Recall:
         if ranking is None:
             ranking = natural_rank(*args, None, now, deadline)
         if time.monotonic() < deadline and index.current(authority(store, request), store.cognitive.clock()):
-            return Prepared(index, ranking, request.user_input, decision, deadline, episodes)
+            return Prepared(index, ranking, request.user_input, decision, deadline, episodes, scores)
 
     async def prepare(self, store, request, decision):
         deadline = time.monotonic() + DEADLINE
@@ -697,6 +700,7 @@ class Prepared:
     decision: object
     deadline: float
     episodes: tuple = ()
+    episode_scores: dict | None = None
 
     def project(self, store, request, decision, now):
         if self.query != request.user_input or self.decision != decision or time.monotonic() >= self.deadline:

@@ -1,4 +1,4 @@
-"""Volatile, extractive episode notes. Only the user's own authorized words are evidence."""
+"""Volatile, role-tagged dialogue. Only the user's own authorized words are evidence."""
 import asyncio
 from dataclasses import asdict, dataclass
 from datetime import date
@@ -35,11 +35,68 @@ def ordinary(text, expected):
             and not sensitive_turn(text))
 
 
+def checksum(text):
+    return sha256(text.encode()).hexdigest()
+
+
+def allowed_pair(row):
+    from .full_message_claim import DIALOGUE_PRIVATE
+    from .turn_privacy import compact
+    return all(t and t.strip() and not current_only(t) and not sensitive_turn(t)
+               and not DIALOGUE_PRIVATE.search(compact(t)) for t in (row["content"], row["reply"]))
+
+
+def dependencies(store, scope, operation, now, legacy):
+    """Follow quotations without reactivating the old window or its grants."""
+    prior = store.context_for_turn(operation)
+    if not prior:
+        return None
+    origin, metadata = prior
+    manifest = metadata.get("cognitive_manifest")
+    if not manifest:
+        from .history import turn_snapshot_live
+        if not legacy and not metadata.get("experience_refs") and turn_snapshot_live(store, origin, metadata):
+            return ()
+        return None
+    if (not store.cognitive.check(origin, manifest).allows()
+            or not store.db.execute("SELECT 1 FROM conversations WHERE id=? AND context_generation=?",
+                                    (origin[2], manifest.get("context_generation"))).fetchone()):
+        return None
+    from .care import live as care_live
+    from .evolution_projection import live as growth_live
+    for ref in manifest.get("care_sources", ()):
+        if not care_live(store, scope, ref, now):
+            return None
+    for ref in manifest.get("growth_sources", ()):
+        moved = dict(ref, authority=[scope[2], *ref["authority"][1:]])
+        if not growth_live(store, scope, moved, now):
+            return None
+    return manifest.get("episode_sources", ())
+
+
 def valid(store, scope, version, refs, now):
-    for ref in refs:
-        row = store.db.execute(SQL + " AND c.id<>dst.id AND x.source_event_id=?",
+    pending = [(r, True) for r in refs]
+    seen = set()
+    while pending:
+        ref, direct = pending.pop()
+        key = (ref["source"], ref["binding"], ref["hash"], ref.get("reply_hash"), direct)
+        if key in seen:
+            continue
+        seen.add(key)
+        row = store.db.execute(SQL + " AND x.source_event_id=?",
                                (*scope, version, ref["binding"], now, now, ref["source"])).fetchone()
-        if not row or row["source_hash"] != ref["hash"] or not ordinary(row["content"], ref["hash"]):
+        if (not row or direct and row["conversation_id"] == scope[2]
+                or (row["source_hash"] or checksum(row["content"])) != ref["hash"]
+                or not ordinary(row["content"], ref["hash"])):
+            return False
+        if "reply_hash" in ref:
+            if not row["dialogue"] or not allowed_pair(row) or checksum(row["reply"]) != ref["reply_hash"]:
+                return False
+            quoted = dependencies(store, scope, row["operation"], now, not row["source_hash"])
+            if quoted is None:
+                return False
+            pending.extend((r, False) for r in quoted)
+        elif not row["source_hash"]:
             return False
     return True
 
@@ -69,20 +126,42 @@ class Line:
     text: str
     checksum: str
     binding: str
+    reply: str = ""
 
     def ref(self):
-        return {"source": self.source, "hash": self.checksum, "binding": self.binding}
+        ref = {"source": self.source, "hash": self.checksum, "binding": self.binding}
+        if self.reply:
+            ref["reply_hash"] = checksum(self.reply)
+        return ref
+
+    def excerpt(self, limit, terms=()):
+        def clip(text):
+            hits = terms and terms & pairs(text)
+            start = max(0, min((text.index(t) for t in hits), default=0) - 60)
+            return text[start:start+limit]
+        if not self.reply:
+            return clip(self.text)
+        return [{"role": "user", "text": clip(self.text)}, {"role": "assistant", "text": clip(self.reply)}]
 
 
-def sources(store, request, permission, *, include_current=False):
+def sources(store, request, permission, *, include_current=False, after=None, selected=()):
     now = store.cognitive.clock()
     sql = SQL + (" AND original.binding_hash=g.binding_hash" if include_current else " AND c.id<>dst.id")
-    for row in store.db.execute(sql + " ORDER BY x.history_seq DESC", (*request.scope, *permission, now, now)):
-        if (ordinary(row["content"], row["source_hash"])
+    args = (*request.scope, *permission, now, now)
+    if after is not None:
+        sql += " AND (x.history_seq>? OR x.source_event_id IN (SELECT value FROM json_each(?)))"
+        args += (after, json.dumps(list(selected)))
+    for row in store.db.execute(sql + " ORDER BY x.history_seq DESC", args):
+        if row["dialogue"] and not allowed_pair(row):
+            continue
+        if not row["source_hash"] and dependencies(store, request.scope, row["operation"], now, True) is None:
+            continue
+        if (ordinary(row["content"], row["source_hash"] or checksum(row["content"]))
                 and store.live_route(row["operation"]) == request.route):
             yield Line(row["source_event_id"], row["conversation_id"], row["history_seq"],
                        date.fromtimestamp(row["received_at"]/1000).isoformat(),
-                       row["content"], row["source_hash"], row["binding_hash"])
+                       row["content"], row["source_hash"] or checksum(row["content"]), row["binding_hash"],
+                       row["reply"] if row["dialogue"] and not include_current else "")
 
 
 def notes(lines, vectors, prompts):
@@ -103,26 +182,24 @@ def notes(lines, vectors, prompts):
     return summaries
 
 
-def select(lines, summaries, text, vectors, query):
+def select(lines, summaries, text, vectors, query, similarities=None):
     result = []
     for group in summaries:
         result.append((dict(kind="episode", day=group[-1].day,
-                            excerpts=[r.text[:96] for r in group]), [r.ref() for r in group]))
+                            excerpts=[r.excerpt(96) for r in group]), [r.ref() for r in group]))
     terms = pairs(text)
-    literal = sorted(((len(terms & pairs(r.text)), r.seq, r) for r in lines), reverse=True)
+    literal = sorted(((len(terms & (pairs(r.text) | pairs(r.reply))), r.seq, r) for r in lines), reverse=True)
     lexical = [r for score, _, r in literal if score][:12]
     semantic = []
     if query is not None:
         semantic = sorted((r for r in lines if r.source in vectors),
-                          key=lambda r: float(vectors[r.source] @ query), reverse=True)[:12]
+                          key=lambda r: similarities[r.source] if similarities is not None else float(vectors[r.source] @ query), reverse=True)[:12]
     scores = {}
     for lane in (lexical, semantic):
         for i, line in enumerate(lane):
             scores[line] = scores.get(line, 0) + 1 / (5 + i)
     for line in sorted(scores, key=scores.get, reverse=True)[:3]:
-        # Choose a literal window from a single original, never join disjoint spans.
-        start = max(0, min((line.text.index(t) for t in terms & pairs(line.text)), default=0) - 60)
-        result.append((dict(kind="excerpt", day=line.day, excerpts=[line.text[start:start+280]]), [line.ref()]))
+        result.append((dict(kind="excerpt", day=line.day, excerpts=[line.excerpt(280, terms)]), [line.ref()]))
     return result
 
 
@@ -130,7 +207,7 @@ class Episodes:
     """Per-engine background build. No persistent text, embeddings or detached model requests."""
     def __init__(self):
         self.task = self.stamp = None
-        self.vectors, self.summaries = {}, []
+        self.vectors, self.summaries, self.domains = {}, [], {}
         self.cache = None
 
     def close(self):
@@ -139,14 +216,15 @@ class Episodes:
         self.__init__()
 
     def schedule(self, engine, store, request, permission, lines):
-        stamp = (request.scope[:2], permission, tuple((r.source, r.checksum) for r in lines))
+        stamp = (request.scope[:2], permission, tuple((r.source, r.checksum, checksum(r.reply)) for r in lines))
         if stamp == self.stamp:
             return
         if self.task:
             self.task.cancel()
         prior = self.vectors if self.stamp and self.stamp[:2] == stamp[:2] else {}
+        unchanged = set(self.stamp[2]) if prior else set()
         self.stamp = stamp
-        self.vectors = {r.source: prior[r.source] for r in lines if r.source in prior}
+        self.vectors = {key[0]: prior[key[0]] for key in stamp[2] if key in unchanged and key[0] in prior}
         self.summaries = notes(lines, {}, ())
 
         async def build():
@@ -159,13 +237,16 @@ class Episodes:
             prompts = []
             for label in ("这次交流的心情和感受", "还没有谈完的事情和之后要做的选择"):
                 prompts.append(await loop.run_in_executor(engine.pool, encoder.embed, label, True))
-            for line in lines[:2048]:
+            # Index the newest exchanges first even when a caller supplies chronological rows.
+            for line in sorted(lines, key=lambda r: r.seq, reverse=True):
                 if line.source not in self.vectors:
-                    vector = await loop.run_in_executor(engine.pool, encoder.embed, line.text)
+                    vector = await loop.run_in_executor(engine.pool, encoder.embed, line.text + "\n" + line.reply)
                     if self.stamp != stamp:
                         return
                     self.vectors[line.source] = vector
-                if len(self.vectors) % 32 == 0:
+                else:
+                    continue
+                if len(self.vectors) in (4, 16, 64) or len(self.vectors) % 256 == 0:
                     self.summaries = notes(lines, self.vectors, prompts)
                     await asyncio.sleep(0)
             self.summaries = notes(lines, self.vectors, prompts)
@@ -183,7 +264,7 @@ class Episodes:
         try:
             permission = grant(core.store, request)
             if permission:
-                lines = tuple(sources(core.store, request, permission, include_current=True))
+                lines = tuple(sources(core.store, request, permission))
                 self.cache = None
                 self.schedule(core.hybrid_recall, core.store, request, permission, lines)
         except (sqlite3.Error, ValueError, KeyError):
@@ -198,7 +279,9 @@ class Episodes:
         # Within one authorization generation existing lines are immutable. Every
         # emitted reference is independently rechecked, including at the HTTP edge.
         key = (request.scope, permission, epoch(store.db), store.db.execute("PRAGMA data_version").fetchone()[0],
-               store.db.execute("SELECT max(rowid) FROM memory_inbox").fetchone()[0], digest(request.route))
+               store.db.execute("SELECT max(rowid) FROM memory_inbox").fetchone()[0], digest(request.route),
+               store.db.execute("SELECT result FROM proactive_receipts WHERE owner_id=? AND request_key=?",
+                                (request.scope[0], "m4/" + request.scope[1] + "/dialogue")).fetchone())
         if self.cache and self.cache[0] == key:
             return self.cache[1]
         lines = tuple(sources(store, request, permission))
@@ -206,10 +289,31 @@ class Episodes:
         self.schedule(engine, store, request, permission, lines)
         return lines
 
+    async def scenes(self, engine, store, request):
+        from .persona_entries import items
+        from .evolution_projection import scene_vectors
+        encoder = engine.worker.encoder
+        permission = grant(store, request)
+        scope = request.scope[:2]
+        if not permission or not encoder or not request.user_input or store.persona.paused(scope):
+            return {}
+        entries = [(("scene", item["id"], item["version"]), item["domain"])
+                   for item in items(store.persona, scope, permission[0]) if item["state"] == "active"]
+        if not entries:
+            self.domains = {}
+            return {}
+        self.domains = {key: self.domains[key] for key, _ in entries if key in self.domains}
+        try:
+            task = asyncio.get_running_loop().run_in_executor(
+                engine.pool, scene_vectors, encoder, entries, self.domains, request.user_input)
+            return await asyncio.wait_for(task, .035)
+        except (TimeoutError, ValueError, RuntimeError, OSError):
+            return {}
+
     async def lookup(self, engine, store, request):
         lines = self.refresh(engine, store, request)
         if not lines:
-            return ()
+            return (), {}
         query = None
         if self.vectors and engine.worker.encoder is not None:
             future = asyncio.get_running_loop().run_in_executor(
@@ -219,5 +323,6 @@ class Episodes:
             except (TimeoutError, ValueError, RuntimeError, OSError):
                 pass
         if not self.cache or self.cache[1] is not lines:
-            return ()
-        return tuple(select(lines, self.summaries, request.user_input, self.vectors, query))
+            return (), {}
+        scores = {k: float(v @ query) for k, v in self.vectors.items()} if query is not None else {}
+        return tuple(select(lines, self.summaries, request.user_input, self.vectors, query, scores)), scores
