@@ -82,6 +82,9 @@ class CareWorker:
                 continue
             if care.read(self.db, scope, "stop/" + plan["mid"]):
                 continue
+            # Keep initial review and imminent changes. For a distant open
+            # plan wait until the day before, or a full review page. A stale
+            # cutoff never authorizes an invitation.
             base = prior.get("through", plan["seq"])
             request = self.request(scope)
             permission = continuity.grant(self.core.store, request)
@@ -93,6 +96,8 @@ class CareWorker:
                 WHERE (q.owner_id,q.character_id)=(?,?) AND h.kind='user' AND t.state='completed'
                   AND t.session IS NOT 'local-control' AND h.seq>? ORDER BY h.seq LIMIT 9""",
                 (*scope[:2], base)).fetchall()
+            if prior and len(rows) < 8 and now < plan["midnight"] - 25 * 3600000:
+                continue
             lines = {}
             if rows and len(rows) <= 8:
                 for line in continuity.sources(self.core.store, request, permission, include_current=True):
@@ -144,22 +149,30 @@ class CareWorker:
         paired = care.read(self.db, scope, "dialogue")
         cross = (authority and paired.get("purpose") == "paired_history_v2"
                  and paired.get("binding") == authority[2] and paired.get("permission") == authority[1])
+        from .projection_gate import denied, permits
+        blocked = denied(self.db, scope)
         for cid, at, data in evolution_ledger.observations(self.db, scope[:2]):
             if at < since:
                 break
             if ((data["conversation"] != scope[2] and not cross) or data.get("responded_checked")
-                    or data["at"] < since
+                    or not permits(blocked, data["refs"]) or data["at"] < since
                     or not evolution_ledger.eligible(self.db, scope[:2], authority, data["refs"], now)):
                 continue
             if self.db.execute("SELECT 1 FROM memory_batches WHERE attempt_id=? AND state<>'running'",
                                ("care_" + digest([contract.PURPOSES[contract.STATUS], cid])[:36],)).fetchone():
                 continue
             source = data["source"]
+            owner = self.db.execute("""SELECT h.content FROM experience_sources x
+                JOIN conversation_history h ON h.seq=x.history_seq WHERE x.source_event_id=?""",
+                (source,)).fetchone()[0]
+            signal = data.get("signals")
+            if signal and signal.get("event") == "none" and not signal.get("cooperate") and data["mood"] == "neutral":
+                # A neutral aside has no open event to settle. Explicit
+                # questions still need a check against the actual answer.
+                if not set(owner).intersection("?？"):
+                    continue
             reply = reply_status.reference(self.core.store, source, self.core.recipient)
             if reply:
-                owner = self.db.execute("""SELECT h.content FROM experience_sources x
-                    JOIN conversation_history h ON h.seq=x.history_seq WHERE x.source_event_id=?""",
-                    (source,)).fetchone()[0]
                 return dict(cid=cid, data=data, owner=owner, assistant=reply)
 
     def bubble(self, scope, now):

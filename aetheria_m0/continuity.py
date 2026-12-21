@@ -8,6 +8,7 @@ import json
 from pathlib import Path
 import sqlite3
 
+from . import projection_gate
 from .memory import digest
 from .natural_recall import pairs
 from .turn_privacy import current_only, sensitive_turn
@@ -58,7 +59,8 @@ def dependencies(store, scope, operation, now, legacy):
         if not legacy and not metadata.get("experience_refs") and turn_snapshot_live(store, origin, metadata):
             return ()
         return None
-    if (not store.cognitive.check(origin, manifest).allows()
+    if (not projection_gate.live(projection_gate.denied(store.db, scope), manifest)
+            or not store.cognitive.check(origin, manifest).allows()
             or not store.db.execute("SELECT 1 FROM conversations WHERE id=? AND context_generation=?",
                                     (origin[2], manifest.get("context_generation"))).fetchone()):
         return None
@@ -75,10 +77,18 @@ def dependencies(store, scope, operation, now, legacy):
 
 
 def valid(store, scope, version, refs, now):
+    blocked = projection_gate.denied(store.db, scope) if refs else ()
+    return valid_at_snapshot(store, scope, version, refs, now, blocked)
+
+
+def valid_at_snapshot(store, scope, version, refs, now, blocked):
+    """Reuse one immutable exclusion set during synchronous assembly only."""
     pending = [(r, True) for r in refs]
     seen = set()
     while pending:
         ref, direct = pending.pop()
+        if ref["source"] in blocked:
+            return False
         key = (ref["source"], ref["binding"], ref["hash"], ref.get("reply_hash"), direct)
         if key in seen:
             continue
@@ -104,6 +114,8 @@ def valid(store, scope, version, refs, now):
 def live(store, scope, manifest):
     refs = manifest.get("episode_sources", ())
     try:
+        if not projection_gate.live(projection_gate.denied(store.db, scope), manifest):
+            return False
         if manifest.get("care_sources"):
             from .care import live as live_care
             if not all(live_care(store, scope, ref, store.cognitive.clock()) for ref in manifest["care_sources"]):
@@ -151,8 +163,9 @@ def sources(store, request, permission, *, include_current=False, after=None, se
     if after is not None:
         sql += " AND (x.history_seq>? OR x.source_event_id IN (SELECT value FROM json_each(?)))"
         args += (after, json.dumps(list(selected)))
+    blocked = projection_gate.denied(store.db, request.scope)
     for row in store.db.execute(sql + " ORDER BY x.history_seq DESC", args):
-        if row["dialogue"] and not allowed_pair(row):
+        if row["source_event_id"] in blocked or row["dialogue"] and not allowed_pair(row):
             continue
         if not row["source_hash"] and dependencies(store, request.scope, row["operation"], now, True) is None:
             continue

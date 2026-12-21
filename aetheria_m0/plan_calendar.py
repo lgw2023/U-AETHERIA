@@ -19,6 +19,10 @@ def local_clock(timestamp):
     return f"{moment.date()} {weekday_label(moment)} {period} {moment:%H:%M}"
 
 
+def has_calendar_hint(text):
+    return bool(_DAY.search(text) or _UNCLEAR.search(text))
+
+
 def resolve(text, received_at):
     """Return (literal, local midnight) using the system calendar including DST."""
     matches = list(_DAY.finditer(text))
@@ -86,6 +90,8 @@ def _day_key(word):
 
 def label_day(content, word, label):
     """Relabel all restatements, never a suffix such as 周五 in 下周五."""
+    if word.startswith("下下") and word in content:
+        return content.replace(word, label)
     target = _day_key(word)
 
     def render(match):
@@ -115,11 +121,54 @@ def move_literal(data, received_at):
     return day if pair and pair[1][0] == day else literal
 
 
+def longer_move(data, received_at):
+    """Two independently attested calendar tokens and an identical transition.
+
+    Use the existing day tokenizer. Its match for a two-week destination
+    starts at the second week modifier. Never promote an isolated suffix
+    or relax ordinary single-date resolution.
+    """
+    literal = data.get("time_quote")
+    if not literal or data.get("phase") != "planned" or "condition" in data:
+        return
+    summary = data["content"]
+    tokens = list(_DAY.finditer(summary))
+    if len(tokens) != 2:
+        return
+    a, b = tokens
+    if not b.group().startswith("下") or not summary[:b.start()].endswith("下"):
+        return
+    destination = "下" + b.group()
+    if not literal.startswith(destination):
+        return
+    span = summary[a.start():b.end()]
+    bridge = summary[a.end():b.start()-1].removesuffix("了")
+    if (not bridge.endswith(_MOVE) or sum(bridge.count(k) for k in _MOVE) != 1
+            or _CLAUSE.search(span) or summary.count(destination) != 1):
+        return
+    clauses = [c for c in _CLAUSE.split(data["quote"]) if span in c and literal in c]
+    if len(clauses) != 1 or len(_DAY.findall(clauses[0])) != 2:
+        return
+    for text in (summary, clauses[0]):
+        if _UNCLEAR.search(text.replace(destination, "").replace("改到", "")):
+            return
+    old = resolve(a.group(), received_at)
+    next_week = resolve(b.group(), received_at)
+    if old and next_week:
+        target = next_week[1].date() + timedelta(weeks=1)
+        midnight = datetime.combine(target, time.min).astimezone()
+        if midnight.date() == target and old[1] != midnight:
+            return old, (destination, midnight)
+
+
 def move_days(data, received_at):
     """Corroborate a direct move when the extractor quotes the old day or both."""
     literal = data.get("time_quote")
     if not literal or data.get("phase") != "planned" or "condition" in data:
         return None
+
+    if extended := longer_move(data, received_at):
+        return extended
 
     def transition(clause):
         tokens = list(_DAY.finditer(clause))

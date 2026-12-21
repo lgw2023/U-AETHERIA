@@ -160,6 +160,8 @@ class ModelGateway:
                 model = binding["review_model"]
             if instruction == batch_protocol.evolution_contract.INSTRUCTION:
                 model = binding["evolution_model"]
+            from . import flash_scope
+            instruction = flash_scope.select(instruction, text)
             typed = True
         reflection = binding.get("purpose") == "persona_reflection" and "instruction_hash" in binding
         if reflection:

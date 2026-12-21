@@ -99,7 +99,12 @@ class Contract(unittest.TestCase):
 
         self.assertEqual(parse([]), [])
         with self.assertRaises(Rejected):
-            parse([item] * 7)
+            parse([item] * 13)
+        self.assertEqual(len(parse([item] * 12)), 12)
+        self.assertEqual([p[0] for p in parse([item]*5+[dict(item, actor=3)]+[item]*4)], [1,2,3,4,5,7,8,9,10])
+        raw = json.dumps(dict(schema=batch_protocol.SCHEMA, items=[item]*9))
+        raw = raw.replace('"source": 1', '"source": 2,"source": 1', 1)
+        self.assertEqual([p[0] for p in batch_protocol.parse(raw, [dict(content=text)])], list(range(2,10)))
         with self.assertRaises(Rejected):
             parse([dict(item, source=True), dict(item, source=2), dict(item, start=2)])
         (proposal,) = parse([dict(item, source=0), item, dict(item, actor="character")])

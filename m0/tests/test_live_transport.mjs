@@ -395,3 +395,23 @@ test('paired excerpts retain speaker order and Flash uses a compact scheduling r
   pair.pop()
   assert.throws(() => validateArchive(archive, true, false, false, true))
 })
+
+test('a pause can end the exchange without limiting explicit multi-subject recall', async () => {
+  const { naturalInstructions } = await import('../../aetheria_m0/live_transport.mjs')
+  for (const turns of [[], [{entries: [{role: 'assistant', text: '要出门吗？'}]}]]) {
+    const prompt = naturalInstructions({ turns }, true)
+    assert.ok(prompt.includes('不回到旧话题'))
+    assert.ok(prompt.includes('跨窗回溯时不限一件'))
+    assert.ok(prompt.includes('上一轮实际说了什么'))
+    assert.equal(prompt.includes('我有点记不清啦'), false)
+  }
+})
+
+test('coverage binds only admitted positions to the current turn', async () => {
+  const { coverage } = await import('../../aetheria_m0/live_transport.mjs')
+  const archive = { turns: [], memory: [{content: '下周去取画框'}, {content: '喜欢浅烘咖啡'}],
+    episodes: [{excerpts: [[{role:'assistant', text:'我曾推荐过青石馆'}]]}] }
+  assert.deepEqual(coverage(archive, '青石馆取画框是哪天？'),
+    {status:'direct_span', direct:{memory:[1], episodes:[1], turns:[]}})
+  assert.equal(coverage(archive, '我的相机型号呢？').status, 'uncovered')
+})

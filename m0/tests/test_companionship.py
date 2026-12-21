@@ -232,6 +232,28 @@ class Entries(unittest.IsolatedAsyncioTestCase):
         self.assertIn("摄影", self.tone("摄影"))
         self.assertEqual(self.rules()["木刻"]["state"], "withdrawn")
 
+    async def test_unpromoted_withdrawal_survives_retirement_and_spares_unrelated_turns(self):
+        from aetheria_m0 import projection_gate
+        for text in ("咱们做陶器先揉泥再拉坯。", "旅行前带好地图。", "陶器还是先揉泥再拉坯。",
+                     "先揉泥再拉坯这个习惯不要了。"):
+            scope = scopes_card(self.store, self.char)
+            self.add(scope, self.open_scope(scope), text)
+        self.open_scope(self.scope)
+        lines = list(continuity.sources(self.store, self.request, continuity.grant(self.store, self.request)))[:4]
+        stop, recent, trip, early = lines
+        signal = dict(cooperate=False, humor=0, code="", event="none", boundary=stop.text, quote="",
+                      valence=0, arousal=.3, confidence=.9)
+        with self.db:
+            ledger.apply(self.persona, self.pair, 1, lines, [stop],
+                         dict(positive=False, summary=stop.text, mood="neutral", signals=signal,
+                              corrections=[]), self.now)
+            ledger.retire_invalid(self.db, self.now)
+        self.assertEqual(projection_gate.denied(self.db, self.pair), {early.source, recent.source, stop.source})
+        self.assertTrue(continuity.valid(self.store, self.scope, 1, [trip.ref()], self.now))
+        self.assertNotIn("揉泥", str((await self.ask(replace(self.request, user_input="陶器"))).document))
+        for result, in self.db.execute("SELECT result FROM proactive_receipts"):
+            self.assertNotIn("揉泥", result)
+
     def test_dated_opening_preserves_subject_when_status_has_only_the_request(self):
         scope = scopes_card(self.store, self.char)
         sid = self.open_scope(scope)
@@ -279,9 +301,47 @@ class Entries(unittest.IsolatedAsyncioTestCase):
         self.assertIn("星潮摄影展明天下午公布入围名单", opening)
         self.assertIn("栖光已回应", opening)
 
-    def test_local_and_global_brakes(self):
+    async def test_lock_invalidates_prepared_pair_counters_and_receipt_without_erasing_controls(self):
+        from aetheria_m0 import projection_gate, experience_window
+        rows = self.grow("木刻", field="habit")
+        with self.db:
+            for r in rows:
+                ledger.apply(self.persona, self.pair, 1, [r], [r],
+                             dict(positive=False, mood="joy", summary=r.text, corrections=[]), self.now)
+        key = self.rules()["木刻"]["id"]
+        request = replace(self.request, user_input="聊木刻")
+        doc, receipt = projection.project(self.store, request, self.now, True)
+        self.assertIn("木刻", str(doc))
+        self.assertTrue(projection.live(self.store, self.scope, receipt, self.now))
+        self.control("lock", entry_id=key, locked=True)
+        blocked = projection_gate.denied(self.db, self.scope)
+        self.assertEqual(blocked, {r.source for r in rows})
+        self.assertFalse(projection.live(self.store, self.scope, receipt, self.now))
+        self.assertFalse(continuity.valid(self.store, self.scope, 1, [rows[0].ref()], self.now))
+        self.assertNotIn("木刻", str((await self.ask(request)).document))
+        self.assertFalse(experience_window.window(self.store, self.pair, ledger.active(self.db, self.pair), self.now).dates)
+        for sources in ({"care_sources": [rows[1].ref()]},
+                        {"included_refs": {"memory": [{"evidence": [{"source_event_id": rows[1].source}]}]}},
+                        {"included_refs": {"conversation": [{"experience_refs": [rows[2].source]}]}}):
+            self.assertFalse(projection_gate.live(blocked, sources))
+        self.control("lock", entry_id=key, locked=False)
+        self.assertIn("木刻", self.tone("木刻"))
+
+    def test_shared_witness_cannot_bypass_lock_in_another_entry(self):
         self.surface("通勤", "上下班搭乘地铁公交", "brief")
         self.surface("方案讨论", "方案讨论", "detail")
+        self.control("lock", entry_id=self.rules()["通勤"]["id"], locked=True)
+        self.assertNotIn("多解释", self.tone("方案讨论"))
+
+    def test_local_and_global_brakes(self):
+        # Independent habits must use independent witnesses. A shared witness
+        # is tested separately above and cannot serve as a second read path.
+        first, second = self.lines[:2], self.lines[2:]
+        self.lines = first
+        self.surface("通勤", "上下班搭乘地铁公交", "brief")
+        self.lines = second
+        self.surface("方案讨论", "方案讨论", "detail")
+        self.lines = first
         self.assertIn("多解释", self.tone("方案讨论"))
         key = self.rules()["通勤"]["id"]
         with self.db:
@@ -380,7 +440,7 @@ class Entries(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(list(ledger.observations(self.db, self.pair)))
         self.assertFalse(self.tone("通勤"))
         self.assertEqual(self.db.execute("SELECT value FROM persona_entries").fetchone()[0], "{}")
-        self.db.executescript(DOWN.read_text())
+        self.db.executescript(DOWN.with_name("031.sql").read_text() + DOWN.read_text())
         self.assertEqual(self.db.execute("PRAGMA user_version").fetchone()[0], 29)
         self.assertFalse(self.persona.values(self.pair, 1, 2))
         self.assertFalse(self.db.execute("SELECT 1 FROM evolution_candidates WHERE reason LIKE ?",
@@ -447,7 +507,7 @@ class LongArc(unittest.TestCase):
                 with self.assertRaises(sqlite3.IntegrityError):
                     new.db.execute("UPDATE persona_versions SET version=1")
                 new.db.rollback()
-                new.db.executescript(DOWN.read_text())
+                new.db.executescript(DOWN.with_name("031.sql").read_text() + DOWN.read_text())
             with patch("aetheria_m0.store.VERSION", 29), closing(Store(path)) as old:
                 self.assertEqual(old.persona.get(scope.character_id)["fields"]["interest"]["value"], "徒步")
                 self.assertEqual(old.db.execute("PRAGMA integrity_check").fetchone()[0], "ok")

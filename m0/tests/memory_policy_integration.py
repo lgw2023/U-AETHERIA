@@ -58,6 +58,10 @@ async def scenario(s, realtime=False):
             data = json.loads(text)
             if "claim" in data[0]:
                 if "plans" in data[0]:
+                    if len(data[0]["plans"]) == 1:
+                        assert data[0]["operation"] in ("move", "cancel")
+                        return json.dumps(dict(schema="memory_fidelity_v2", reviews=[
+                            dict(id=data[0]["id"], reason="同一项", verdict=verdict, target=1)]))
                     assert set(data[0]["plans"]) == {"我明天去南门送花", "我明天去北门送书"}
                     assert len(data) == 1 and "memory_id" not in text
                     return json.dumps(dict(schema="memory_fidelity_v2", reviews=[
@@ -320,6 +324,54 @@ async def scenario(s, realtime=False):
     enable(s)
     print("named automatic relation, shared identity, nickname, duplicate, conflict and revocation OK")
 
+    # One damaged row in a dense envelope must not shift sibling ids or receipts.
+    enable(s, DEFAULT, 600)
+    objects = ("纸雕", "陶笛", "象棋", "毛笔字", "素描", "书法篆刻", "剪纸", "竖琴", "刺绣")
+    dense = [dict(choice, content="我每周练习"+word, action="练习", object=word, condition="每周")
+             for word in objects]
+    packed = await run("，".join(p["content"] for p in dense), *dense[:4],
+                       dict(dense[0], actor=7), *dense[4:])
+    assert [r["item_no"] for r in packed] == [1,2,3,4,6,7,8,9,10]
+    assert len({r["saved"] for r in packed if r["status"] == "accepted"}) == 9, list(map(dict, packed))
+    print("v31 dense batch, 9 independent facts saved around rejected item 5")
+    from aetheria_m0 import care
+    trip = dict(plan, content="我下周二下午三点去青石馆取画框", time_quote="下周二", action="取", object="画框")
+    first, = await run(trip["content"], trip)
+    mid = first["saved"]
+    def version(n):
+        return closure(driver.memory, s.scope[:2], 1, mid, n)[mid, n]
+    before = version(1)
+    with db:
+        care.write(db, s.scope, "plan/"+before["stamp"], state="open", through=999)
+    async def undo(event, n):
+        item, = await run(event["content"], event, live=True)
+        assert item["status"] == "accepted" and item["saved"] == mid, dict(item)
+        updated = version(n)
+        assert updated["payload"]["phase"] == event["phase"]
+        if event["phase"] == "planned":
+            assert (datetime.fromisoformat(updated["plan_day"])-datetime.fromisoformat(before["plan_day"])).days == 8
+            assert care.read(db, s.scope, "plan/"+before["stamp"])["state"] == "cancelled"
+        assert [r["version"] for r in active(mid)] == [n]
+        op, line = next((op, line) for op, group in (await receipt()).items() for line in group
+                        if line.get("candidate_id") == item["candidate_id"])
+        assert line["status"] == "plan_updated"
+        args = dict(operation=op, candidate_id=line["candidate_id"], token=line["token"], choice="restore")
+        cognition(s, "resolve", **args)
+        assert version(n+1)["plan_day"] == before["plan_day"]
+        assert version(n+1)["evidence"] == before["evidence"] and [r["version"] for r in active(mid)] == [n+1]
+        try:
+            cognition(s, "resolve", **args)
+        except Rejected:
+            pass
+        else:
+            raise AssertionError("repeated rollback")
+    await undo(dict(trip, content="我取画框从下周二下午三点改到下下周三下午四点，还是青石馆", time_quote="下下周三"), 2)
+    await undo(dict(trip, content="我取消下周二下午三点去青石馆取画框的计划", phase="cancelled"), 4)
+    assert db.execute("PRAGMA foreign_key_check").fetchone() is None
+    failed, = await run("我取消下周二下午三点去青石馆取画框的计划", dict(trip,
+        content="我取消下周二下午三点去青石馆取画框的计划", phase="cancelled"), verdict="ambiguous")
+    assert failed["status"] == "pending" and active(mid)[0]["version"] == 5
+    print("cross-week version and cancellation, stale offer, ambiguous verdict and repeated undo OK")
     original = s.core.gateway.messages
     now = datetime.now()
     midnight = int((now + timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0).timestamp()*1000)

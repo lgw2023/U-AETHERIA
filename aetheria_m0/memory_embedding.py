@@ -4,6 +4,7 @@ No hub, download, custom op, model path passed to ORT, or persistent query cache
 """
 
 from functools import lru_cache
+from . import recall_timing
 from hashlib import sha256
 from pathlib import Path
 
@@ -100,6 +101,7 @@ class Encoder:
                 raise ValueError("invalid_vector")
             yield (offsets[start][0], offsets[end - 1][1]), vector / norm
 
+    @recall_timing.measured("onnx")
     def embed(self, text, query=False):
         import numpy as np
 

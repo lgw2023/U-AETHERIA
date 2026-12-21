@@ -1,7 +1,7 @@
 """Minimal natural-chat guidance. A separate purpose receipt protects both direct and quoted use."""
 import json
 from time import perf_counter_ns
-from . import growth_metrics
+from . import growth_metrics, projection_gate
 
 from . import care, experience_window, reply_status, chapters, continuity, evolution_ledger as ledger
 from .evolution_contract import SURFACE, safe
@@ -33,6 +33,8 @@ def scene_hint(scene, value):
 
 
 def live(store, scope, receipt, now):
+    if not projection_gate.permits(projection_gate.denied(store.db, scope), receipt["sources"]):
+        return False
     auth = ledger.active(store.db, scope[:2])
     if "experience" in receipt and (receipt["experience"] != care.read(
             store.db, scope, "experience").get("revision", 0) or now >= receipt["until"]):
@@ -49,18 +51,20 @@ def live(store, scope, receipt, now):
                 and ledger.eligible(store.db, scope[:2], auth, receipt["sources"], now))
 
 
-def project(store, request, now, opening, *, off_scene=None, scores=None, conflicts=()):
+def project(store, request, now, opening, *, off_scene=None, scores=None, conflicts=(), incidental=False):
     excluded = set() if off_scene is None else off_scene
     start = perf_counter_ns()
     try:
-        return _project(store, request, now, opening, excluded, scores, conflicts)
+        return _project(store, request, now, opening, excluded, scores, conflicts, incidental)
     finally:
         growth_metrics.emit(lane="projection", us=(perf_counter_ns()-start)//1000, off_scene=len(excluded))
 
 
-def _project(store, request, now, opening, off_scene, scores, conflicts):
+def _project(store, request, now, opening, off_scene, scores, conflicts, incidental):
     db, persona = store.db, store.persona
     scope = request.scope[:2]
+    withdrawn = projection_gate.denied(db, scope)
+    off_scene.update(withdrawn)
     auth = ledger.active(db, scope)
     if (not auth or auth[0] != request.scope[2] or persona.paused(scope)
             or continuity.grant(store, request) != (auth[1], auth[2])):
@@ -75,6 +79,8 @@ def _project(store, request, now, opening, off_scene, scores, conflicts):
     originals = {}
 
     def include(data):
+        if not projection_gate.permits(withdrawn, data["refs"]):
+            return False
         missing = [r for r in data["refs"] if r["source"] not in refs]
         if data["binding"] != auth[2] or data["profile"] != auth[3]:
             return False
@@ -86,7 +92,7 @@ def _project(store, request, now, opening, off_scene, scores, conflicts):
         refs.update((r["source"], r) for r in missing)
         return True
 
-    on_scene, withdrawn = set(), set()
+    on_scene = set()
     from . import emotion, relationship
     deep = False
     traits = []
@@ -103,11 +109,7 @@ def _project(store, request, now, opening, off_scene, scores, conflicts):
         match = matches(entry, query, scores)
         candidate = persona.candidate(scope, entry["candidate_id"])
         meta = json.loads(candidate["reason"])
-        if entry["state"] == "withdrawn" and meta.get("suspended"):
-            # A refusal often repeats the exact method. Neither the earlier
-            # witnesses nor the correction itself should become an opener.
-            withdrawn.update(meta["support"])
-            withdrawn.update(r["source"] for r in meta.get("contrasts", ()))
+        if not projection_gate.permits(withdrawn, meta["refs"]):
             continue
         if entry["state"] != "active" or field in SURFACE and (field, item["scene"], entry["target"]) in blocked:
             continue
@@ -134,10 +136,10 @@ def _project(store, request, now, opening, off_scene, scores, conflicts):
             on_scene.update(meta["support"])
     topics = {}
     archive = chapters.project(db, scope, query, include, originals, off_scene, scores, conflicts,
-                               topics, withdrawn=withdrawn) if query else []
+                               topics, withdrawn=withdrawn, incidental=incidental) if query else []
     off_scene.difference_update(on_scene)
     off_scene.update(withdrawn)
-    cache = experience_window.window(store, scope, auth, now)
+    cache = experience_window.window(store, scope, auth, now, withdrawn)
     candidates = experience_window.selected(db, cache, auth[0], opening)
     available = ledger.live_originals(db, scope, auth, [r for d in candidates for r in d["refs"]], now)
     observations, grouped = [], {}
@@ -146,6 +148,8 @@ def _project(store, request, now, opening, off_scene, scores, conflicts):
             # Do not reuse counters when a selected source fails the final check.
             store._experience = None
             return
+        if incidental and data["source"] in off_scene and data["source"] not in topics:
+            continue
         observations.append(data)
         conversation = data["conversation"]
         if (not opening or conversation == auth[0] or data["source"] in withdrawn
