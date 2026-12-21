@@ -110,6 +110,14 @@ class Calendar(unittest.TestCase):
         for public in local_disclosure._PUBLIC:
             self.assertFalse(turn_privacy.sensitive_turn(public), public)
 
+    def test_public_art_with_and_without_private_disclosure(self):
+        from aetheria_m0 import local_disclosure, turn_privacy
+        caption = "是云本身，还是水面把云框住的那一下？"
+        self.assertFalse(turn_privacy.sensitive_turn(caption))
+        for secret in local_disclosure._PRIVATE:
+            for message in (caption + secret, secret + "。" + caption):
+                self.assertTrue(turn_privacy.sensitive_turn(message), secret)
+
     def test_priority(self):
         now = self.midnight+880*60000
         later = dict(self.plan, mid="a", remind=now, time=now+3600000)
