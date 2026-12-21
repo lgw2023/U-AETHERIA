@@ -117,13 +117,15 @@ ORDER BY i.id LIMIT ?
 
 # Manual facts retain the existing route grant. Assisted versions additionally
 # need the exact active receipt. Do not touch content before the gate passes.
+# SQLite 3.51.0 can reject a row-value comparison on the nullable view
+# in this LEFT JOIN. Keep all three receipt predicates in ON.
 FACT_GATE = """
 SELECT w.memory_id,w.version,i.topic,v.valid_from,v.valid_until,ar.receipt
 FROM wanted w JOIN memory_versions v USING(owner_id,character_id,memory_id,version)
 JOIN memory_items i ON (i.owner_id,i.character_id,i.id)=(w.owner_id,w.character_id,w.memory_id)
 LEFT JOIN assisted_versions av USING(owner_id,character_id,memory_id,version)
 LEFT JOIN eligible_assisted_recall ar ON (ar.memory_id,ar.version)=(av.memory_id,av.version)
- AND (ar.recipient,ar.binding_hash,ar.permission_version)=(?,?,?)
+ AND ar.recipient=? AND ar.binding_hash=? AND ar.permission_version=?
 WHERE i.visibility_scope=? AND i.subject_actor_id=? AND i.memory_type='fact'
  AND i.topic NOT GLOB 'm2.*' AND i.topic NOT GLOB 'observation.*'
  AND v.status='active' AND v.sensitivity='ordinary' AND v.permission_version=?
