@@ -1,0 +1,11 @@
+--- StageH6.swift
++++ StageH6.swift
+@@ -277 +277 @@
+-        let cache = painted && (affect.plate > 0 || affect == Affect())
++        let cache = painted && (affect.plate > 0 || affect == Affect() || pose.mouth > 0)
+@@ -344 +344 @@
+-                paint("s"+Painted.speech[slot],1,"mouth")
++                paint("s"+Painted.speech[slot],pose.mouth,"mouth")
+@@ -349 +349 @@
+-        if !cache && affect != Affect() {
++        if affect.plate == 0 && affect != Affect() {
