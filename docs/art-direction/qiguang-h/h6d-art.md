@@ -1,6 +1,6 @@
 # H6D 精绘单 · 一张横排双锚
 
-**已批准首轮精绘。待负责人肉眼签收，禁止切片及运行时接入。** [架构](h6d.md) · [历史复核](h6d-history.md)
+**首轮原件已签收。** 负责人逐像素审阅 02、04、05 后确认原生级零换脸。只用首轮，不采用退修版，完整短牌留给运行时侧发遮挡。下文保留第二阶段原始审图口径。 [架构](h6d.md) · [历史复核](h6d-history.md)
 
 ## 参考与交付
 
@@ -47,7 +47,7 @@
 
 返修只开放缺陷面。附件依序为 01 母版、02 同一批原始双联板、03 同尺寸局部编辑蒙版。冻结合格格和未开放区域，在归档前按原像素逐字节复核。若身份仍漂移，保留首轮并退回负责人审图。不得扩展成角度序列。出图通过后交两侧标点表、遮挡顺序、四底接缝图与需补绘露出面清单，再讨论切片。
 
-## 首轮视觉审阅 · 未签收
+## 首轮视觉审阅 · 签收前记录
 
 [公开审阅夹](https://drive.google.com/drive/folders/15THwm7KutiF7OP3sasCU_OYbSFkI9zNx) · [原件](https://drive.google.com/file/d/19zajqtj3jmzuTS3PePKB5J2LTzO_5qAi/view?usp=drivesdk) · [同机位三联](https://drive.google.com/file/d/1LMYvA_6m0fostGnzifzndZqzLhqkDqKC/view?usp=drivesdk) · [标点表](https://drive.google.com/file/d/1cDpHcm4HJhyV9yATPGP1N2mIx9bV1Gya/view?usp=drivesdk)
 
