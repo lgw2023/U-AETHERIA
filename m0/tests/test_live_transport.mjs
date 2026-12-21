@@ -70,7 +70,7 @@ test('bound Keychain target is checked again at the Messages send boundary', asy
       }
       const transport = await import('../../aetheria_m0/live_transport.mjs?session=' + randomUUID())
       if (!delta.owner_id) transport.installTextHandoff(send => send())
-      transport.admit('fixture', '\nAETHERIA_HISTORY_V1 ' + JSON.stringify({ ...doc, local_date: '2026-12-20 周日' }),
+      transport.admit('fixture', '\nAETHERIA_HISTORY_V1 ' + JSON.stringify({ ...doc, local_date: '2026-12-20 周日 上午 08:30' }),
         async () => true, undefined, { schema: config.reply_schema })
       if (Object.keys(delta).length) {
         await assert.rejects(fetch(address, options), /credential_target_mismatch/)
@@ -253,7 +253,9 @@ test('natural chat isolates read-only context and has no citation protocol', asy
   assert.match(mixed, /保留原有姓名/)
   assert.doesNotMatch(mixed, /全部属于第三方|我订票|小林/)
   assert.doesNotMatch(naturalInstructions({ ...doc, turns: [], memory: [own] }), /保留原有姓名|全部属于第三方/)
-  for (const prompt of [empty, system]) {
+  for (const prompt of [empty, system, mixed]) {
+    assert.match(prompt, /不得编造共同经历或第三方互动/)
+    assert.match(prompt, /不要断言用户从未提过/)
     assert.match(prompt, /只在开头写一次/)
     assert.match(prompt, /不要写结束标签/)
     for (const label of ['neutral','happy','surprised','shy','pout','annoyed','warm_laugh','serious','sad','comfort'])
@@ -291,5 +293,69 @@ test('ambiguous natural speech prefix is preserved when it is not a header', asy
     const raw = events.map(e => 'data: '+JSON.stringify(e)+'\n\n').join('')
     const filtered = new Response(raw).body.pipeThrough(publicEvents({}, assert.fail))
     assert.equal(await new Response(filtered).text(), raw)
+  }
+})
+
+test('isolated turns receive retention guidance only in the system message', async () => {
+  const { naturalInstructions, validateArchive } = await import('../../aetheria_m0/live_transport.mjs')
+  const isolated = {version: 1, turns: [], local_date: '2026-12-20 周日 上午 08:30',
+    identity: {display_name: 'Fixture', description: '', language: 'zh'}, no_retention: true}
+  validateArchive(isolated, true, false, false, true)
+  assert.match(naturalInstructions(isolated), /整条不写入长期记忆/)
+  for (const input of [isolated, {...isolated, no_retention: false}]) {
+    const system = naturalInstructions(input)
+    for (const rule of ['不邀请重述', '不复述编号', '你的搭档', '不编造数量', '异步回执'])
+      assert.ok(system.includes(rule))
+    assert.doesNotMatch(system, /单独再说一次/)
+  }
+  assert.throws(() => validateArchive({...isolated, memory: []}, true, false, false, true))
+  assert.throws(() => validateArchive({...isolated, no_retention: 'yes'}, true, false, false, true))
+})
+test('save settings select fixed instructions only on approved memory routes', async () => {
+  const { naturalInstructions } = await import('../../aetheria_m0/live_transport.mjs')
+  const base = { ...doc, local_date: '2026-12-20 周日 上午 08:30' }
+  assert.ok(naturalInstructions(base).includes('未授权读取长期记忆'))
+  assert.ok(naturalInstructions(base, true).includes('没有自动保存依据'))
+  for (const [save_mode, label] of [['conditional', '有条件的自动保存'], ['review', '候选需要审核']]) {
+    const archive = { ...base, save_mode }
+    validateArchive(archive, true, false, false, true)
+    assert.throws(() => validateArchive(archive, false, false, false, true))
+    assert.throws(() => validateArchive(archive, true, false))
+    const system = naturalInstructions(archive, true)
+    assert.ok(system.includes(label) && system.includes('尚无本轮写入回执'))
+  }
+  for (const save_mode of ['saved', true, {}, null])
+    assert.throws(() => validateArchive({ ...base, save_mode }, true, false, false, true))
+})
+
+test('strip repeated face controls across bytes, text blocks and intervening frames', async () => {
+  const { publicEvents } = await import('../../aetheria_m0/live_transport.mjs')
+  for (const [input, expected, expression] of [
+    ['<pout>甲<happy>乙</face:happy>', '甲乙', []],
+    ['<face:sad>甲<face:happy><face:unknown>乙</face>', '甲乙', ['sad']],
+    ['甲<face:happy>乙<3 <fax> <face', '甲乙<3 <fax> <face', []],
+    ['甲<face:unfinished', '甲', []],
+    ['<<happy>甲</happy><face:bad>末尾', '<甲末尾', []],
+  ]) {
+    for (let i = 0; i <= input.length; i++) {
+      const values = []
+      const events = [
+        { type:'content_block_start', content_block:{ type:'text', text:input.slice(0, i) } },
+        { type:'content_block_stop' }, { type:'ping' },
+        { type:'content_block_start', content_block:{ type:'text', text:'' } },
+        ...[...input.slice(i)].map(text => ({ type:'content_block_delta', delta:{ type:'text_delta', text } })),
+        { type:'message_stop' },
+      ]
+      const raw = events.map(e => 'data: '+JSON.stringify(e)+'\r\n\r\n').join('')
+      const source = new ReadableStream({start(c) {
+        for (const b of new TextEncoder().encode(raw)) c.enqueue(Uint8Array.of(b))
+        c.close()
+      }})
+      const out = await new Response(source.pipeThrough(publicEvents({}, v => values.push(v)))).text()
+      const frames = out.trim().split('\n\n').map(line => JSON.parse(line.slice(6)))
+      assert.deepEqual(frames.map(e => e.type), events.map(e => e.type))
+      assert.equal(frames.map(e => e.delta?.text ?? e.content_block?.text ?? '').join(''), expected)
+      assert.deepEqual(values, expression)
+    }
   }
 })

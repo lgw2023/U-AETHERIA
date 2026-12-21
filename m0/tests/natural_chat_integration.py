@@ -131,8 +131,9 @@ async def reviewed_plan(s):
     from datetime import datetime
     day = datetime.fromtimestamp(detail["payload"]["valid_at"] / 1000).date().isoformat()
     weekday = "一二三四五六日"[datetime.fromisoformat(day).weekday()]
-    today = datetime.now().date()
-    assert s.endpoint.archives[prompt]["local_date"] == f"{today} 周{'一二三四五六日'[today.weekday()]}"
+    from aetheria_m0.plan_calendar import local_clock
+    stamp = s.core.store.context_for_turn(op)[1]["cognitive_manifest"]["generated_at"]
+    assert s.endpoint.archives[prompt]["local_date"] == local_clock(stamp)
     assert memory == dict(type="summary", content=f"明天（{day} 周{weekday}） 我计划去西湖旅游。",
                           event=dict(actor="owner", phase="planned", follow_up=False)), memory
     print("review receipt and separately authorized plan recalled without local IDs", flush=True)

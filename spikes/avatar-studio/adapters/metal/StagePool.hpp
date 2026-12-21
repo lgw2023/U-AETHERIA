@@ -1,6 +1,7 @@
 #pragma once
 #include <atomic>
 #include "FloatRig.hpp"
+#include "Inset.hpp"
 #include "FaceBinding.hpp"
 #include <memory>
 #include <fcntl.h>
@@ -15,10 +16,20 @@ struct StagePool {
     NSFileHandle *file = nil;
     NSDictionary *floating = nil;
     NSDictionary *index, *images;
+    NSArray *insets = nil;
     uint64_t start, clock = 0, frame = 0;
     size_t resident = 0, peak = 0, misses = 0;
     double worstMS = 0;
-    map<string, Entry> cache;
+#ifdef METAL_PROFILE
+    // Per candidate. Decode includes archive reads and validation. Upload
+    // includes eviction, allocation and the shared texture copy.
+    struct Costs {
+        double decode=0, upload=0;
+        unsigned evictions=0, misses=0, atlases=0;
+    } costs;
+#endif
+    using CacheKey = pair<bool,string>; // inset page or original named plate
+    map<CacheKey, Entry> cache;
 
     static void verify(NSData *data, NSString *sha) {
         unsigned char digest[32];
@@ -46,7 +57,9 @@ struct StagePool {
                                          encoding:NSASCIIStringEncoding]);
         index = [NSJSONSerialization JSONObjectWithData:raw options:0 error:nil];
         check([index isKindOfClass:NSDictionary.class] && [index[@"adapter"] isEqual:(plates ? @"float-v1" : @"c03-stage-v1")]
-              && [index[@"version"] isEqual:@1], "stage version");
+              && positive(index[@"version"]) &&
+              [index[@"version"] isEqual:(index[@"insets"] ? @2 : @1)], "stage version");
+        insets=index[@"insets"];
         images = index[@"images"];
         start = length + 80;
         auto size = [file seekToEndOfFile];
@@ -58,10 +71,42 @@ struct StagePool {
                   && hexID(a[2],64) && positive(a[3]) && positive(a[4])
                   && [a[3] doubleValue]*[a[4] doubleValue] <= 2097152, "stage range");
         }
+        if (insets) {
+            check([insets isKindOfClass:NSArray.class] && insets.count==(plates ? 10 : 6), "motion pages");
+            // Pin the registration to the actual surface IDs in slot order,
+            // including the rear plate. Reject a re-digested swap or ghost arm.
+            NSMutableString *ids=[NSMutableString string];
+            for (int i=plates ? 0 : 8;i<(plates ? 8 : 11);i++) {
+                NSString *key=plates ? [NSString stringWithFormat:@"full/E%02d",i==0?2:i==1?1:i+1] : faceName(i);
+                check([images[key][3] isEqual:@543] && [images[key][4] isEqual:@724],"motion surface");
+                [ids appendString:images[key][2]];
+            }
+            uint64_t next=0;
+            for (NSArray *record in images.allValues)
+                next=max(next,uint64_t([record[0] unsignedLongLongValue]+[record[1] unsignedLongLongValue]));
+            for (int i=0;i<insets.count;i++) @autoreleasepool {
+                NSArray *a=insets[i];
+                check([a isKindOfClass:NSArray.class] && a.count==5 && positive(a[0]) && positive(a[1])
+                      && [a[0] unsignedLongLongValue]==next && [a[1] doubleValue]<=8<<20
+                      && hexID(a[2],64) && [a[3] isEqual:@(plates && i<6 ? 1040 : 800)]
+                      && [a[4] isEqual:@(i>=6 ? 456 : plates ? 640 : 568)],"motion page");
+                next+=[a[1] unsignedLongLongValue];
+                check(start+next<=size && Inset::covered(decode(file,start,a),i,plates),"motion occlusion");
+                [ids appendString:a[2]];
+            }
+            check(start+next==size,"motion extent");
+            verify([ids dataUsingEncoding:NSASCIIStringEncoding],plates ?
+                   @"6f904f288039cf27d1fa00720691d40a599bfdff66a587376edc5bb5c8a9f9d4" :
+                   @"34a50a3407dcc279584d6f37ae42a5b97e67971678bf347a8632cbf59f47264f");
+        }
         if (plates) {
             floating=index[@"rig"];
             validateFloatRig(floating,images);
+            check(!insets || floating[@"eyeAtlases"],"motion portrait");
             if (NSString *key=floating[@"portrait"]) @autoreleasepool {
+                if (auto issue=Coverage::portrait(decode(file,start,images[key]))) check(false,issue);
+            }
+            for (NSString *key in [floating[@"eyeAtlases"] allValues]) @autoreleasepool {
                 if (auto issue=Coverage::portrait(decode(file,start,images[key]))) check(false,issue);
             }
             return true;
@@ -247,17 +292,25 @@ struct StagePool {
             if (it == cache.end() || it->second.used >= frame) break;
             resident -= it->second.texture.allocatedSize;
             cache.erase(it);
+#ifdef METAL_PROFILE
+            ++costs.evictions;
+#endif
         }
     }
+    Texture inset(id<MTLDevice> device,int page) {
+        check(page>=0 && page<insets.count,"motion page index");
+        return loadTexture(device,{true,to_string(page)},insets[page]);
+    }
     Texture get(id<MTLDevice> device, NSString *key) {
-        string name(key.UTF8String);
+        return loadTexture(device,{false,key.UTF8String},images[key]);
+    }
+    Texture loadTexture(id<MTLDevice> device,const CacheKey &name,NSArray *a) {
         auto it = cache.find(name);
         if (it != cache.end()) {
             it->second.used = ++clock;
             return it->second.texture;
         }
         double before = CACurrentMediaTime();
-        NSArray *a = images[key];
         check(a != nil, "missing stage frame");
         @autoreleasepool {
             int w = [a[3] intValue], h = [a[4] intValue];
@@ -274,15 +327,27 @@ struct StagePool {
             check(tex && actual <= budget, "texture allocation");
             if (actual > size) trim(budget-actual);
             check(resident <= budget-actual, "texture budget");
+#ifdef METAL_PROFILE
+            double readStart=CACurrentMediaTime();
+#endif
             NSData *pixels = nil;
 #ifdef NATIVE_DESKTOP
-            if (walk) pixels = walk->read(name, size_t(w)*h*4);
+            if (walk && !name.first) pixels = walk->read(name.second, size_t(w)*h*4);
 #endif
             if (!pixels) {
                 pixels = decode(file,start,a);
                 decodes++;
             }
+#ifdef METAL_PROFILE
+            double decoded=CACurrentMediaTime();
+#endif
             [tex replaceRegion:MTLRegionMake2D(0,0,w,h) mipmapLevel:0 withBytes:pixels.bytes bytesPerRow:4*w];
+#ifdef METAL_PROFILE
+            costs.decode+=decoded-readStart;
+            costs.upload+=readStart-before+(CACurrentMediaTime()-decoded);
+            ++costs.misses;
+            if (w==1152 && h==1152) ++costs.atlases;
+#endif
             resident += actual;
             peak = max(peak,resident);
             misses++;

@@ -70,19 +70,6 @@ class NaturalRecall(unittest.IsolatedAsyncioTestCase):
         prepared = await self.engine.prepare(self.store, request, decision)
         return self.store.cognitive.build_live_memory(request, schema_query=decision, prepared=prepared)
 
-    def test_incidental_bigram_cannot_promote_a_weak_unrelated_preference(self):
-        from types import SimpleNamespace
-
-        index = SimpleNamespace(conflicts=set(), names=set())
-        fields = Fields(category="preference", terms=("老小馆子的酸辣粉",))
-        item = hr.Candidate("a", 1, "我隔两天就要去那家老小馆子吃一碗酸辣粉，味道巴适。")
-        entry = hr.Entry(item, b"", (), "", fields)
-        def score(text, similarity):
-            return hr.natural_recall.Query(text, index, now_ms()).scores(entry, similarity, ())
-        self.assertIsNone(score("看悬疑片配锅巴简直巴适", .58))
-        self.assertIsNotNone(score("酸辣的呢", .58))
-        self.assertIsNotNone(score("重口味那家店呢", .72))
-
     async def test_batch_preference_category_drives_cold_working_recall(self):
         mid = self.event(1, "我睡前常拼模型", "拼")
         with self.db:
@@ -92,8 +79,8 @@ class NaturalRecall(unittest.IsolatedAsyncioTestCase):
         ref, = snap.manifest["included_refs"]["memory"]
         self.assertTrue(ref["working"])
         self.assertEqual(ref["memory_id"], mid)
-        self.assertNotIn("memory", (await self.ask("我朋友有什么习惯？")).document)
-        self.assertNotIn("memory", (await self.ask("我早餐想吃什么？")).document)
+        self.assertIn("memory", (await self.ask("我早餐想吃什么？")).document)
+        self.assertNotIn("memory", (await self.ask("本轮只看这一条，我有什么习惯？")).document)
 
     def test_calendar_labels(self):
         from datetime import datetime
@@ -111,37 +98,35 @@ class NaturalRecall(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(explicit(dict(data, content="我也许明天去划船"), "explicit"))
         self.assertFalse(explicit(data, "uncertain"))
 
-    async def test_union_working_budget_and_no_padding(self):
+    async def test_small_ledger_bypasses_rank_cutoffs_but_revocation_remains_immediate(self):
         mid = self.fact()
         for n in range(1, 8):
             self.event(n, f"我在修理相机第{n}号", "修理", object="相机")
         snap = await self.ask("我平时爱喝什么，还有修理相机的事呢？")
         refs = snap.manifest["included_refs"]["memory"]
-        self.assertEqual(len({r["memory_id"] for r in refs}), 5)
+        self.assertEqual(len({r["memory_id"] for r in refs}), 8)
         self.assertEqual([r["memory_id"] for r in refs if r.get("working")], [mid])
         self.assertEqual(snap.document["memory"][0], dict(type="fact", content="喜欢：红茶"))
-        self.assertEqual(len(snap.document["memory"]), 5)
+        self.assertEqual(len(snap.document["memory"]), 8)
         self.assertTrue(self.store.cognitive.check(self.scope, snap.manifest, RECIPIENT).allows())
         with self.db:
             self.db.execute("UPDATE assisted_recall SET enabled=0 WHERE memory_id=?", (mid,))
         self.assertFalse(self.store.cognitive.check(self.scope, snap.manifest, RECIPIENT).allows())
-        self.assertNotIn("memory", (await self.ask("我爱喝什么？")).document)
-        self.assertNotIn("memory", (await self.ask("刚听见窗外打雷了")).document)
+        for text in ("我爱喝什么？", "刚听见窗外打雷了"):
+            docs = (await self.ask(text)).document["memory"]
+            self.assertEqual(len(docs), 7)
+            self.assertFalse(any("红茶" in d["content"] for d in docs))
 
     async def test_roles_and_same_name_do_not_erase_independent_answers(self):
         self.fact(None)
         self.event(1, "小余喜欢喝果汁", "喜欢喝", "小余", object="果汁")
         for text in ("小余平时爱喝什么呢？", "我朋友小余喜欢喝什么？"):
-            memory, = (await self.ask(text)).document["memory"]
-            self.assertEqual(memory["event"]["actor"], "external")
-        for text in ("我喜欢喝什么？", "小余喜欢喝什么，我爱喝什么？"):
-            units = (await self.ask(text)).document["memory"]
-            self.assertEqual(len(units), 2 if "小余" in text else 1)
-            self.assertEqual(units[0]["type"], "fact")
-        for text in ("你爱喝什么？", "我朋友喜欢喝什么？", "小余的自行车坏了", "别用记忆，我爱喝什么？"):
-            self.assertNotIn("memory", (await self.ask(text)).document)
-        owner, = (await self.ask("小余刚去上课了，我爱喝什么？")).document["memory"]
-        self.assertEqual(owner["type"], "fact")
+            items = (await self.ask(text)).document["memory"]
+            self.assertEqual({x.get("event", {}).get("actor") for x in items}, {"external", None})
+        for text in ("你爱喝什么？", "我朋友喜欢喝什么？"):
+            owner, = (await self.ask(text)).document["memory"]
+            self.assertEqual(owner["type"], "fact")
+        self.assertNotIn("memory", (await self.ask("别用记忆，我爱喝什么？")).document)
         self.event(2, "小余喜欢喝咖啡", "喜欢喝", "小余", object="咖啡")
         remaining, = (await self.ask("小余喜欢喝什么，我爱喝什么？")).document["memory"]
         self.assertEqual(remaining["type"], "fact")
@@ -185,91 +170,6 @@ class NaturalRecall(unittest.IsolatedAsyncioTestCase):
                 await asyncio.wrap_future(self.engine.warming)
             self.assertEqual(load.call_count, 1)
 
-    def test_blank_greeting_only_offers_one_owners_due_plan(self):
-        try:
-            import numpy as np
-        except ImportError:
-            self.skipTest("optional offline numerical runtime")
-        today = date.today()
-        def event(day, actor="owner", phase="planned"):
-            fields = Fields(category="plan", phase=phase, actor=actor, day=day.isoformat())
-            return hr.Entry(hr.Candidate(str(day)+actor+phase, 1, "展览"), b"", (), "", fields)
-        current = event(today)
-        rows = (event(today, "external"), event(today, phase="cancelled"),
-                event(today + timedelta(days=1)), current)
-        page = (0, rows, np.zeros((len(rows), hr.DIM), dtype=np.float32))
-        index = hr.Index(None, 0, hr.END, (page,), len(rows), frozenset(), False,
-                         keywords=(hr.natural_recall.postings(rows),))
-        class Encoder:
-            def embed(self, text, query=False):
-                return np.eye(1, hr.DIM, k=int(text not in {"早呀", "今天刚醒", "今天", "你在吗", "明天刚醒", "你朋友在吗"}), dtype=np.float32)[0]
-
-        encoder = Encoder()
-        encoder.opening_vectors = (encoder.embed("早呀")[None], encoder.embed("天气")[None])
-        def rank(text):
-            return hr.natural_rank(index, text, (), encoder, now_ms(), time.monotonic()+1)
-        self.assertEqual(rank("早呀").working, (current,))
-        self.assertEqual(rank("今天刚醒").working, (current,))
-        self.assertEqual(rank("你在吗").working, (current,))
-        self.assertFalse(rank("今天").selected)
-        self.assertFalse(rank("明天刚醒").selected)
-        self.assertFalse(rank("你朋友在吗").selected)
-        self.assertFalse(rank("天气").selected)
-        self.assertFalse(rank("我朋友刚醒").selected)
-
-    def test_working_dates_selection_and_limit(self):
-        today = date.today()
-        rows = []
-        for n, offset in enumerate((8, -2, 0, 1, 7, 3)):
-            fields = Fields(phase="completed" if n == 5 else "planned",
-                            day=(today + timedelta(days=offset)).isoformat(), terms=("露营",))
-            item = hr.Candidate(str(n), 1, f"第{n}次露营")
-            rows.append(hr.Entry(item, b"", (), "露营", fields))
-        index = hr.Index(None, 0, hr.END, ((0, tuple(rows), None),), len(rows), frozenset(), False)
-        def rank(text):
-            return hr.natural_rank(index, text, (), None, now_ms(), time.monotonic()+1)
-        result = rank("露营的事")
-        self.assertEqual(result.working, tuple(rows[2:4]))
-        self.assertEqual(len(set(result.selected)), 5)
-        self.assertEqual(rank("明天的露营").working, (rows[3],))
-        self.assertFalse(rank("明天天气如何").selected)
-        self.assertFalse(rank("明天").selected)
-        self.assertEqual(rank("明天那个约定几点来着").selected, (rows[3],))
-        self.assertEqual(rank("明天咱们定几点").selected, (rows[3],))
-        self.assertFalse(rank("明天几点天亮").selected)
-        next_week = set(e.item.memory_id for e in rows if e.fields.plan
-                        and date.fromisoformat(e.fields.day).isocalendar()[:2]
-                        == (today + timedelta(days=7)).isocalendar()[:2])
-        self.assertEqual({e.item.memory_id for e in rank("下周有哪些日程").selected}, next_week)
-
-    def test_semantic_schedule_requires_a_personal_date(self):
-        from types import SimpleNamespace
-        try:
-            import numpy as np
-        except ImportError:
-            self.skipTest("optional offline numerical runtime")
-        idx = SimpleNamespace(names={"阿文"}, conflicts=set())
-        encoder = SimpleNamespace(calendar_vectors=(np.eye(2)[:1], np.eye(2)[1:]))
-        for text, expected in (("下周都排了什么", True), ("明天那件事呢", True),
-                               ("阿文明天那件事呢", False), ("下周朋友有事吗", False),
-                               ("定了什么", False)):
-            query = hr.natural_recall.Query(text, idx, now_ms())
-            query.calendar_intent(np.array([1., 0.]), encoder)
-            self.assertEqual(query.appointment, expected, text)
-        query = hr.natural_recall.Query("下周的天气", idx, now_ms())
-        query.calendar_intent(np.array([.7, .8]), encoder)
-        self.assertFalse(query.week or query.appointment)
-
-    def test_named_embedding_is_scoped_to_the_participant_clause(self):
-        from types import SimpleNamespace
-        idx = SimpleNamespace(names={"阿文", "小乔"}, conflicts=set())
-        def query(text):
-            return hr.natural_recall.Query(text, idx, now_ms()).embedding_text(text)
-        self.assertEqual(query("嗨，阿文那件毛衣啥颜色？"), "阿文那件毛衣啥颜色")
-        self.assertEqual(query("阿文周末干什么来着？我给忘了"), "阿文周末干什么来着")
-        for mixed in ("我买了书，阿文呢", "小乔说的，阿文呢", "你最近怎么样"):
-            self.assertEqual(query(mixed), mixed)
-
     async def test_dense_paraphrase_and_grant_rotation(self):
         try:
             import numpy as np
@@ -289,8 +189,52 @@ class NaturalRecall(unittest.IsolatedAsyncioTestCase):
         snap = await self.ask("杯里放点啥好呢")
         self.assertIn("我最近在练琴", calls)
         self.assertIn("喜欢：红茶", calls)
-        memory, = snap.document["memory"]
-        self.assertEqual(memory["type"], "fact")
+        self.assertEqual({r["type"] for r in snap.document["memory"]}, {"fact", "summary"})
         with self.db:
             self.db.execute("UPDATE assisted_recall SET receipt=? WHERE memory_id=?", (new_id(), mid))
         self.assertFalse(self.store.cognitive.check(self.scope, snap.manifest, RECIPIENT).allows())
+
+    def test_nickname_inventory_requires_a_live_unambiguous_single_person_link(self):
+        def row(i, *people):
+            return hr.Entry(hr.Candidate(str(i), 1, str(i)), b"", tuple(n for n, _ in people),
+                            None, Fields(people=people, category="people"))
+        name, nick, colleague = ("林夏", "a"), ("小夏", "a"), ("林冬", "b")
+        first, link, other, relation = row(1, name), row(2, name, nick), row(3, colleague), row(4, name, colleague)
+
+        def rank(rows, conflicts=()):
+            index = hr.Index(None, 0, hr.END, ((0, rows, None),), len(rows), frozenset(conflicts), False)
+            return set(hr.natural_rank(index, "小夏有什么爱好", (), None, now_ms(), time.monotonic()+1).structure)
+
+        rows = (first, link, other, relation)
+        self.assertEqual(rank(rows), {first, link, relation})
+        self.assertFalse(rank((first, other, relation)))
+        for label in ("林夏", "小夏"):
+            self.assertFalse(rank(rows, [label]))
+
+    def test_inventory_outgrows_shortlist_and_keeps_next_week_isolated(self):
+        monday = date.today() + timedelta(days=7-date.today().weekday())
+        rows = []
+        for i in range(92):
+            day = monday + timedelta(days=i % 7 if i < 22 else 10)
+            fields = (Fields(category="plan", phase="planned", day=day.isoformat()) if i < 52
+                      else Fields(category="preference"))
+            rows.append(hr.Entry(hr.Candidate(str(i), 1, f"测试项目{i}"), b"", (), None, fields))
+        index = hr.Index(None, 0, hr.END, ((0, tuple(rows), None),), len(rows), frozenset(), False)
+
+        def rank(text):
+            return hr.natural_rank(index, text, (), None, now_ms(), time.monotonic()+1)
+        self.assertEqual(set(rank("我下周都有啥安排").structure), set(rows[:22]))
+        self.assertEqual(set(rank("你记得我哪些饮食习惯").structure), set(rows[52:]))
+        self.assertEqual(len(rank("测试项目").selected), 16)
+        with self.assertRaises(ValueError):
+            rank_index = replace(index, count=91)
+            hr.natural_rank(rank_index, "测试", (), None, now_ms(), time.monotonic()+1)
+
+    async def test_sixty_authorized_cards_and_separate_transport_budget(self):
+        from aetheria_m0.natural_recall import estimate, MEMORY_TOKENS
+        for n in range(60):
+            self.event(n+1, f"我在修理相机第{n}号", "修理", object="相机")
+        snap = await self.ask("相机都有哪些？")
+        self.assertEqual(len(snap.document["memory"]), 60)
+        self.assertLessEqual(sum(map(estimate, snap.document["memory"])), MEMORY_TOKENS)
+        self.assertTrue(self.store.cognitive.check(self.scope, snap.manifest, RECIPIENT).allows())

@@ -189,6 +189,7 @@ python3 float_pack.py "$SAMPLE" "$OUT/portrait.avatar" --portrait "$P0"
 xcrun clang++ -std=c++20 -O3 -fobjc-arc -Wall -Werror -framework Cocoa -framework Metal -framework QuartzCore FloatTests.mm -o "$OUT/FloatTests"
 "$OUT/FloatTests" "$OUT/portrait.avatar" Audit.metal "$OUT/matrix"
 python3 portrait_check.py "$OUT/matrix"
+python3 portrait_routes_check.py "$OUT/FloatTests" "$OUT/portrait.avatar"
 bash ../../../avatar/native/audio_tests.sh
 bash ../../../avatar/native/build.sh "$OUT/trace" -DSTAGE_AUDIT -DPORTRAIT_AUDIT
 ```
@@ -198,6 +199,36 @@ bash ../../../avatar/native/build.sh "$OUT/trace" -DSTAGE_AUDIT -DPORTRAIT_AUDIT
 - 图集按每行三格、每格 384 × 192 原像素排列。0–2 是补底与遮挡、眼白和虹膜，3–14 是四档上下睑与眼裂，15 是眉，16 用 Alpha 保存逐列睑线中心，17 是肤底和七种嘴型。仅 E02 注册了独立眼部。其余表情保留自己的眼神，朗读时仍可切换嘴型。吃饭、工作与步态按原轨道播放。
 - 眼裂随睑线连续变形，虹膜高光整体在遮罩内移动。原画右下为正，水平和垂直行程分别限制为 ±7、±4 原像素。闭眼约 116 ms，停留 34 ms，睁眼约 126 ms。最终合成保留底图 Alpha。嘴型统一锚定 E02 闭口中心 (545.5, 596.5)，先对齐尺寸、再按权重混合。发音顺序为闭口、微开、A、I、U、E、O。
 - 音频生产端每 10 ms 分析最近 30 ms 的 PCM，按 12 个对数频带与本机普通话元音样本的归一化谱形做近似匹配。低置信度或轻声过渡用微开，静音、停读与打断立即收口。播放线程按已消费样本取对应标签，不预测未来发音。未使用文本时间估计、麦克风或新增云端请求。这是视觉近似，未对其他音色或语言保证逐音素准确率。
+
+### F-P3 · 接入前的原件盘点与回归边界（2026-12-20）
+
+核对本机原件与两处 Drive 交接清单，六组共 7 个 PSD、61 张 PNG 的 SHA-256 全部相符。下表尺寸指现有参考画布。缺件组保持原画，不跨表情或跨服装套用分层。
+
+| 目标 | 已有文件或目录（相对各自交接包） | 尺寸 | 仍需画师提供 |
+| --- | --- | --- | --- |
+| 大肥鱼 E01、E03–E08 | 样本清单 `sample.json` 中的 `full/E01`、`full/E03` 至 `full/E08` 均为单帧 RGBA。P0 的 E1 睁眼、E2 眨眼两组均按 E02 配准 | 1086 × 1448 | 每张脸各自的左右眼补底、眼白、完整虹膜与高光、上下睑、眼裂蒙版和刘海遮挡。睁眼、约 1/3、2/3 和全闭需原位对齐。E06 保留闭眼笑的默认姿态 |
+| 大肥鱼挥手 | R01 的 E02 静态 PSD，含手与袖口可见区域 | 1086 × 1448 | 肩后衣身补底、上下臂、袖口前后片、手掌，附抬手、摆动和收手姿态 |
+| 大肥鱼尾鳍 | R01 的 Tail、Fluke 静态分区 | 1086 × 1448 | 尾柄、鳍根补底、分层尾鳍，附中位、两端和回中关键帧及循环时序 |
+| 栖光 C03 工作装挥手 | W01 工作装整图和持书、合书姿态。手势 PSD 对应日常装 | 1086 × 1448 | 按 W01 配准的衣身补底、袖口、手臂与手掌，附挥手关键姿态和遮挡顺序 |
+
+请交付可编辑 PSD 或原位透明 PNG 组，标明画面左右、支点、层序与参考母版。单张合成预览不能用于绑定。
+
+### F-P3 P0 · R01 眼部试绑
+
+在 F-P2 的本机准备环境中，EYES_ZIP 指向验收过的原始 F-P3-P0-Eyes-Codex-R01.zip。工具先核对整个 ZIP 的 SHA-256 和各组母版摘要，再按原位读取每组 34 张 PNG。不要重压缩或修改原件。省略 `--eyes` 保持原 v1 行为。表中的 P1 动作仍缺原件。
+
+```sh
+mkdir -p "$OUT/bound"
+python3 float_pack.py "$SAMPLE" "$OUT/bound.avatar" --portrait "$P0" --eyes "$EYES_ZIP"
+"$OUT/FloatTests" "$OUT/bound.avatar" Audit.metal "$OUT/bound"
+python3 portrait_routes_check.py "$OUT/FloatTests" "$OUT/bound.avatar"
+xcrun clang++ -std=c++20 -O2 -fobjc-arc -Wall -Werror -framework Cocoa -framework Metal -framework QuartzCore FaceTests.mm -o "$OUT/FaceTests"
+"$OUT/FaceTests" "$STAGE" "$OUT/bound.avatar" "$OUT/float.avatar"
+```
+
+可选的 `rig.eyeAtlases` 按七张全身图的键注册各自的 1152 × 1152 图集，E02 沿用 `rig.portrait`。每组只复用第 17 格的口型。纹理按需进入原 24 MiB 池。E06 对应闭眼供体，采样强制 C100，含发音和退场。没有开放推定睁眼的产品开关。其余表情共享眨眼时钟，退场与当前表情分别采样再混合。动作轨道保持整帧。
+
+`FloatTests` 按绑定检查静默与口型联动、双眼九向输入、四档开合、眼裂外变化、全闭残留和退场首帧。旧包未配准槽与各轨道步必须整帧静止。新包增加 96 个 `eye槽_开合_方向.bgra` 样本，方向 0、1、2 依次为左下、居中、右上。单独保存新包的全部 144 帧，旧 139 帧仍用原包核对。路由测试向每个表情槽与每条轨道的每一步逐一注入所有图集，要求在输出帧前拒绝。
 
 ## Q 版共用互动验收
 
@@ -226,3 +257,43 @@ bash ../../../avatar/native/build.sh "$OUT/window" -DSTAGE_AUDIT -DPORTRAIT_AUDI
 ```sh
 python3 shared_window_check.py "$OUT/window/stage-$STAGE_PID.jsonl" "$OUT/window/stage-$PORTRAIT_PID.jsonl"
 ```
+
+## P1 local arm and fluke trial
+
+Codex 画师流程制作新稿。原件、PSD、定位和 SHA-256 在独立交接目录，仓库不包含图稿或可发行包。下列命令在本目录执行。ART 指向解压后包含 A、B、C 的目录。P0 和 STAGE 是原先的完整外置包。OUT 为空的仓库外目录。打包使用制作环境的 Pillow 11.3.0，页摘要绑定到该次编码。
+
+```sh
+python3 inset_pack.py "$P0" "$ART" "$OUT/front.avatar"
+python3 inset_pack.py "$STAGE" "$ART" "$OUT/work.avatar"
+xcrun clang++ -std=c++20 -O2 -fobjc-arc -Wall -Werror -framework Cocoa -framework Metal -framework QuartzCore InsetTests.mm -o "$OUT/InsetTests"
+"$OUT/InsetTests" "$OUT/front.avatar" "$OUT/work.avatar" Audit.metal "$OUT"
+python3 inset_rejections.py "$OUT/InsetTests" "$OUT/front.avatar" "$OUT/work.avatar"
+```
+
+* The optional v2 index retains each adapter's v1 plates. Separate contiguous PNG records hold eight half-scale crops each, in four columns. The loader pins the ordered surface and page digests, validates decoded contacts and keeps the page namespace out of clip routes. Legacy packages use v1 without insets.
+* A hand tap or double click starts a 32-step rise, two sweeps over 16 poses and a reversed return. A live invitation uses one sweep and remains cancellable. Candidate timing advances on publication. W01, E01 and E07 work surfaces keep their face and book state. The original daily wave remains separate.
+* A 32-key front loop runs at 20 keys/s. Side, back and whole-action plates keep their original silhouettes. On return the loop starts near neutral. Avatar geometry, eyes and live lips still use the production pipelines. The same 24 MiB Metal budget covers every page.
+* The external negative suite corrupts contacts and order with rebuilt PNG digests, plus version, range, size and surface registration. The Metal test saves 128 independent BGRA keys, checks 128 individual contact losses and compares the face region during fades and speech.
+
+## 发布时延与恢复（本机 M4）
+
+聊天壳接口见 [HOST.md](HOST.md)。常规构建不包含逐帧计时。给原生 build.sh 传入 `-DMETAL_PROFILE`，将单进程 stderr 留在仓外，再用 `python3 profile_frames.py trace.log` 汇总最近秩 p50、p95、p99、max。日志只写数值计时、计数、槽位和姿态编号。
+
+- 发布间隔按相邻成功 commit 计算，beforeCandidate 包括下一次候选开始前的主动降频、退帧、主线程等待和不可见期。不要把跨休眠的间隔计作连续动作抖动。
+- decode 含读取和校验，upload 含驱逐、分配和写入。命中帧两者为零，OnMiss 仅统计发生缺失的帧，atlasDecode 是装入 1152² 图集时的整帧解码。composeCPU 是编码扣除上述两项，composeGPU 是首个命令缓冲区执行时间，含审计。auditRoundTrip 与 GPU 时间重叠，mainQueue 是审计完成至主线程恢复。
+- nextDrawable 计取表面等待，submit 计 presentDrawable 和 commit 调用。presentCallback 从提交开始计至回调到达，displayGap 只使用正的 presentedTime。没有可信时间戳就不报告物理显示间隔。
+
+在本目录用下列独立夹具复测。OUT 指向空的仓外目录，FRONT、WORK 指向两份已验收的 P1 包。夹具只接入原生渲染窗口，合成桌面同伴和动作输入。edges 会让测试窗口短暂进入全屏，切换图层比例，隐藏并唤回窗口，反复重建表面。只读本窗口发布的纹理，不捕获桌面或改变系统设置。
+
+```sh
+xcrun clang++ -std=c++20 -O2 -fobjc-arc -Wall -Werror -DNATIVE_DESKTOP -DMETAL_PROFILE \
+  -framework Cocoa -framework Metal -framework QuartzCore -framework AVFoundation CloseoutTests.mm -o "$OUT/test"
+cp Audit.metal "$OUT/"
+for package in "$FRONT" "$WORK"; do
+  "$OUT/test" "$package" edges 2>"$OUT/$(basename "$package").edges"
+  "$OUT/test" "$package" 180 2>"$OUT/$(basename "$package").log"
+  python3 profile_frames.py "$OUT/$(basename "$package").log"
+done
+```
+
+压力模式每约 250 ms 切换表情，反复触发挥手，分别进入 363 ms 和 2.13 s 的 AppKit 事件跟踪模式。TRACK 记录进入、退出和期间发布数。RESOURCE 记录经过秒数、累计进程 CPU 秒数、RSS MiB、池内字节数和可见性。正式全应用资源测试仍需单独计入 Core 等子进程。

@@ -15,7 +15,7 @@ def digest(data):
     return hashlib.sha256(data).hexdigest()
 
 
-def build(root, target, portrait=None):
+def build(root, target, portrait=None, eyes=None):
     raw = (root / "sample.json").read_bytes()
     if digest(raw) != SAMPLE:
         raise ValueError("unregistered sample")
@@ -62,15 +62,26 @@ def build(root, target, portrait=None):
         png = output.getvalue()
         images[key] = [len(payload), len(png), digest(png), 543, 724]
         payload.extend(png)
+    if eyes and not portrait:
+        raise ValueError("eye archive requires portrait layers")
     if portrait is not None:
-        from portrait_atlas import build_atlas
-        atlas = build_atlas(portrait)
-        output = io.BytesIO()
-        atlas.save(output, "PNG")
-        png = output.getvalue()
-        rig["portrait"] = "portrait/eyes-lips-v1"
-        images[rig["portrait"]] = [len(payload), len(png), digest(png), *atlas.size]
-        payload.extend(png)
+        from portrait_atlas import build_atlas, expression_atlases
+
+        def append_atlas(key, atlas):
+            output = io.BytesIO()
+            atlas.save(output, "PNG")
+            png = output.getvalue()
+            images[key] = [len(payload), len(png), digest(png), *atlas.size]
+            payload.extend(png)
+            return key
+
+        neutral = build_atlas(portrait)
+        rig["portrait"] = append_atlas("portrait/eyes-lips-v1", neutral)
+        if eyes:
+            rig["eyeAtlases"] = {
+                face: append_atlas("portrait/" + face, atlas)
+                for face, atlas in expression_atlases(eyes, sample["assets"], faces[1:], neutral)
+            }
     index = json.dumps(dict(adapter="float-v1", version=1, rig=rig, images=images),
                        sort_keys=True, separators=(",", ":")).encode()
     with target.open("xb") as out:
@@ -84,5 +95,6 @@ if __name__ == "__main__":
     parser.add_argument("sample", type=Path)
     parser.add_argument("output", type=Path)
     parser.add_argument("--portrait", type=Path, help="registered E1/E2/M1–4 layer root")
+    parser.add_argument("--eyes", type=Path, help="accepted R01 eye ZIP")
     args = parser.parse_args()
-    build(args.sample, args.output, args.portrait)
+    build(args.sample, args.output, args.portrait, args.eyes)

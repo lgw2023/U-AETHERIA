@@ -1,6 +1,8 @@
 """Pack the registered P0 layers in source coordinates. No art in the repo."""
 import hashlib
 import io
+import json
+from zipfile import ZipFile
 from pathlib import Path
 
 import numpy as np
@@ -72,25 +74,15 @@ def build_atlas(root: Path):
         aperture.paste(255, mask.bbox, layer)
     opened = Image.new("RGBA", (384, 192))
     opened.putalpha(aperture.crop(EYES))
-    controls = Image.new("RGBA", (384, 192))
+    keys = []
     for k, name in enumerate(("open", "C33", "C67", "C100")):
         if not k:
             upper, lower, mask = eye("05-UpperLid"), eye("06-LowerLid"), opened
         else:
             upper, lower, mask = (both(f"E2-{name}-{{}}-{tag}")
                                   for tag in ("UpperLid", "LowerLid", "ApertureMask"))
-        for j, img in enumerate((upper, lower, mask)):
-            tile(3 + k * 3 + j, img)
-        # Alpha carries geometry without colour-space conversion. The final
-        # aperture collapses to the closed lash, not to the edge of the tile.
-        top, bottom = centerline(upper), centerline(lower)
-        if k == 3:
-            bottom = top
-        for j, curve in enumerate((top, bottom)):
-            values = np.rint(curve).astype(np.uint8)
-            for x, v in enumerate(values):
-                controls.putpixel((x, 2*k+j), (0, 0, 0, int(v)))
-    tile(16, controls)
+        keys.append((upper, lower, mask))
+    put_lids(tile, keys)
 
     # Tile 17 contains the M1 skin and seven lip stacks. Keep the blank
     # channels in the input contract. Never bake a mouth into the skin.
@@ -111,3 +103,62 @@ def build_atlas(root: Path):
     if data:
         raise ValueError("unconsumed portrait layers")
     return atlas
+
+
+def put_lids(tile, keys):
+    controls = Image.new("RGBA", (384, 192))
+    for k, (upper, lower, mask) in enumerate(keys):
+        for j, img in enumerate((upper, lower, mask)):
+            tile(3 + k * 3 + j, img)
+        # Alpha carries geometry without colour-space conversion. The final
+        # aperture collapses to the closed lash, not to the edge of the tile.
+        top, bottom = centerline(upper), centerline(lower)
+        if k == 3:
+            bottom = top
+        for j, curve in enumerate((top, bottom)):
+            values = np.rint(curve).astype(np.uint8)
+            for x, v in enumerate(values):
+                controls.putpixel((x, 2*k+j), (0, 0, 0, int(v)))
+    tile(16, controls)
+
+
+# Pin the accepted external archive before reading any member. Never extract paths.
+R01 = "5d8b91aa1684b468455983d6e4fe608596ee476cda7bfe4ffb7979eee85a501a"
+
+
+def expression_atlases(archive, assets, faces, neutral):
+    data = archive.read_bytes()
+    if hashlib.sha256(data).hexdigest() != R01:
+        raise ValueError("unregistered eye archive")
+    with ZipFile(io.BytesIO(data)) as source:
+        for face in faces:
+            tag = face.split("/")[-1]
+            meta = json.loads(source.read(f"{tag}/manifest.json"))
+            if meta["expression"] != tag or meta["masterSHA256"] != assets[face]["sha256"]:
+                raise ValueError(f"eye registration {face}")
+            # Only the shared mouth tile survives. Every eye tile is replaced.
+            atlas = neutral.copy()
+
+            def tile(i, img):
+                atlas.paste(img, (384 * (i % 3), 192 * (i // 3)))
+
+            def both(name):
+                layers = []
+                for side in "LR":
+                    path = f"{tag}/layers/{tag}-{name.format(side)}.png"
+                    with Image.open(io.BytesIO(source.read(path))) as img:
+                        if img.size != (1086, 1448) or img.mode != "RGBA":
+                            raise ValueError(path)
+                        layers.append(img.crop(EYES))
+                return stack(*layers)
+
+            tile(0, stack(both("{}-01-Skin"), both("{}-07-Fringe")))
+            tile(1, both("{}-02-Sclera"))
+            tile(2, both("{}-03-Iris"))
+            tile(15, both("{}-04-Brow"))
+            keys = [(both("{}-05-UpperLid"), both("{}-06-LowerLid"), both("{}-08-ApertureMask"))]
+            for step in ("C33", "C67", "C100"):
+                keys.append(tuple(both(step + "-{}-" + part)
+                                  for part in ("UpperLid", "LowerLid", "ApertureMask")))
+            put_lids(tile, keys)
+            yield face, atlas

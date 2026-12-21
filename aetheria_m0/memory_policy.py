@@ -16,7 +16,7 @@ def validate(policy, limit):
         raise Rejected("invalid_request")
     for name, row in policy.items():
         if (type(row) is not dict or row.keys() != {"auto", "chat"}
-                or any(type(flag) is not bool for flag in row.values()) or name == "people" and row["auto"]):
+                or any(type(flag) is not bool for flag in row.values())):
             raise Rejected("invalid_request")
 
 
@@ -108,12 +108,30 @@ def questionable_basis(payload):
 
 
 def explicit(payload, basis):
-    if (basis != "explicit" or payload.get("actor") != "owner" or payload["kind"] != "event"
+    # An owner plan may mention a companion. It still needs its own time
+    # evidence and independent review; a person claim cannot take this path.
+    planned = payload.get("phase") == "planned" and payload.get("modality") == "planned"
+    if ((basis != "explicit" and not (planned and basis == "third_party"))
+            or payload.get("actor") != "owner" or payload["kind"] != "event"
             or payload["modality"] not in ("asserted", "planned")
             or payload["phase"] not in ("planned", "in_progress")
             or payload.keys() & {"recipient", "object_person", "invalid_at"}
             or not all(clean(t) for t in (payload["quote"], payload["content"]))):
         return False
+    # A placeholder for a missing object cannot establish a standalone
+    # memory. Allow paraphrases if the object has a shared lexical anchor.
+    from .natural_recall import pairs
+    obj = compact(payload.get("object", ""))
+    if obj:
+        quote, summary = compact(payload["quote"]), compact(payload["content"])
+        if not (obj in quote and obj in summary or pairs(obj) & pairs(quote) & pairs(summary)):
+            return False
+    if payload["phase"] == "planned":
+        # Immediate errands and incidental choices can be labelled planned
+        # by both models. Require a shared time reference for auto-save.
+        from .plan_calendar import shared_time
+        if not planned or not shared_time(payload):
+            return False
     # An ordinary recurring occasion is not the conditional modality.
     if any(full_message_claim.FRAMED.search(t) or any(marker in compact(t) for marker in _UNCERTAIN)
            for t in (payload["content"], payload.get("condition", ""))):
@@ -127,14 +145,29 @@ def change(item):
                 typed=dict(stamp=detail["stamp"], payload=detail["payload"], parents=[], people={}))
 
 
-def consider(driver, batch, scope, permission, proposals, bases, encoded):
+def person_fact(payload, stance):
+    if stance in ("relation", "habit", "like", "dislike"):
+        return True
+    # A name-only declaration is encoded as an event, never a new person.
+    # The unique live parent is required both before review and on publication.
+    alias = payload.get("alias")
+    return bool(stance == "event" and alias and payload.get("object") == alias
+                and payload.get("phase") == "in_progress" and payload.get("modality") == "asserted"
+                and isinstance(payload.get("actor"), dict) and payload["actor"].get("mention") != alias
+                and not payload.keys() & {"condition", "time_quote", "recipient", "object_person"})
+
+
+def consider(driver, batch, scope, permission, proposals, bases, passed):
     memory, db = driver.memory, driver.db
     eligible = decisions(db, batch)
-    for pos, _, payload, stance, replaces in proposals:
-        if not encoded or replaces or not explicit(payload, bases[pos]):
+    for pos, _, payload, stance, replaces in sorted(proposals, key=lambda r: r[3] != "relation"):
+        person = category(payload, stance) == "people"
+        if pos not in passed or replaces or (not person and not explicit(payload, bases[pos])):
+            continue
+        if person and (bases[pos] != "third_party" or not person_fact(payload, stance)):
             continue
         row = next((r for r in eligible.values() if r["item_no"] == pos), None)
-        if not row or not row["auto"]:
+        if not row or not row["auto"] or (person and (row["category"] != "people" or not row["chat"])):
             continue
         cid = row["candidate_id"]
         db.execute("SAVEPOINT automatic")
@@ -145,8 +178,14 @@ def consider(driver, batch, scope, permission, proposals, bases, encoded):
                     or item["typed"]["confirm_distinct"] or item["typed"]["previous"]):
                 continue
             command = change(item)
+            if person:
+                from .batch_people import bind
+                bind(memory, scope, permission, command, driver.clock())
             result = memory._review_locked(scope, permission, cid, "batch_" + cid, command,
                                            review_payload(cid, command, digest))
+            if person and not db.execute("SELECT 1 FROM eligible_assisted_recall WHERE memory_id=? AND version=?",
+                                         (result["memory_id"], result["memory_version"])).fetchone():
+                raise Rejected("subject_unresolved")
             db.execute("UPDATE memory_version_policy SET automatic=1 WHERE memory_id=? AND version=?",
                        (result["memory_id"], result["memory_version"]))
         except Rejected:

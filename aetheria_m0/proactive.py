@@ -7,7 +7,7 @@ import json
 import re
 import time
 
-from . import named_event, typed_memory
+from . import care, named_event, typed_memory
 from .memory_relevance import PROGRESS_TOPIC
 from .auto_followup import AutoFollowup, MESSAGES as FOLLOWUP_MESSAGES, REASON as AUTO_FOLLOWUP, STAMP as BINDING_STAMP
 from .contextual_companion import ContextualCompanion
@@ -90,7 +90,7 @@ SETTINGS = {"proactive_status": set(), "proactive_configure": {"request_key", "e
 SURFACE = {"proactive_presence": {"available"}, "proactive_retire": set(),
            "proactive_claim": {"event_id"}, "proactive_validate": {"event_id"}, "proactive_event": {"event_id"},
            "proactive_settle": {"event_id", "action", "stages"}}
-PRESENCE_OPTIONAL = {"auto_followup", "cognition_idle"}
+PRESENCE_OPTIONAL = {"care_ready", "auto_followup", "cognition_idle"}
 INPUTS = ({method: fields | SCOPE | {"owner_id"} for method, fields in SETTINGS.items()}
           | {method: fields | SCOPE | {"surface_id"} for method, fields in SURFACE.items()})
 
@@ -105,6 +105,7 @@ class Presence:
     lease_until: float
     cognition_idle: bool = False
     auto_followup: bool = False
+    care_ready: bool = False
 
 
 class Proactive:
@@ -351,7 +352,8 @@ class Proactive:
             if latest and latest["conversation_id"] != scope.conversation_id and self.generator.has_hint(latest):
                 latest = None
         summary = {k:latest[k] for k in latest.keys() if k != "conversation_id"} if latest else None
-        return {"context": self.context.status(scope), "model": model, "latest": summary, **names, "active": active, "stamp": list(stamp), "settings": self.settings(scope),
+        return {"care": care.status(self.db, scope, now) if getattr(self, "care", None) else {},
+                "context": self.context.status(scope), "model": model, "latest": summary, **names, "active": active, "stamp": list(stamp), "settings": self.settings(scope),
                 "last": self.project(last) if last else None, "now": now, "followup": followup,
                 "auto_followup": self.auto_followup.status(scope, active, stamp, now)}
 
@@ -393,12 +395,16 @@ class Proactive:
                 if any(type(v) is not int for v in payload["change"]["stamp"]):
                     raise Rejected("invalid_request")
                 auto_receipt = self.auto_followup.change(scope, change, request["request_key"], now)
+            elif "care" in change and getattr(self, "care", None):
+                care.configure(self.db, scope, settings, change, now)
             elif "context_action" in change:
                 self.context.change(scope, stamp, change, settings["version"] + 1)
             elif "followup_memory" in change or "cancel_followup" in change:
                 self.change_followup(scope, stamp, settings, change, request["request_key"], now)
             else:
                 self.apply_change(settings, change, now)
+                if change.get("enabled") is False and care.read(self.db, scope, "grant"):
+                    care.configure(self.db, scope, settings, {"care": False}, now)
                 if not settings["enabled"] or settings["content_mode"] != "local":
                     self.db.execute("DELETE FROM proactive_followups WHERE (owner_id,character_id)=(?,?)",
                                     scope[:2])
@@ -578,6 +584,8 @@ class Proactive:
         return self.context.gate(presence.scope)
 
     def end(self, event, now, status, outcome):
+        if event["reason"] == care.REASON:
+            self.db.execute("UPDATE proactive_events SET message=NULL WHERE event_id=?", (event["event_id"],))
         self.db.execute("UPDATE proactive_events SET status=?,outcome=?,settled_at=? WHERE event_id=?",
                         (status, outcome, now, event["event_id"]))
 
@@ -613,7 +621,10 @@ class Proactive:
             reason = "followup_unavailable"
         if not reason and not self.store.social_companion.live(event, self.frozen(event)):
             reason = "social_state_changed"
-        if not reason and event["content_mode"] == "model":
+        if not reason and event["reason"] == care.REASON:
+            if not getattr(self, "care", None) or not self.care.valid(event, now):
+                reason = "care_invalidated"
+        elif not reason and event["content_mode"] == "model":
             try:
                 self.generator.current(event)
             except Rejected as exc:
@@ -755,6 +766,10 @@ class Proactive:
                         self.generator.check_hint_event(event)
                     except Rejected:
                         info["message"] = None
+        if event["reason"] == care.REASON:
+            info["care"] = True
+            if event["status"] not in OPEN or not self.care.valid(event, self.clock()):
+                info["message"] = None
         if event["reason"] == "memory_followup":
             if not self.live_followup(event, self.clock()):
                 info["message"] = None
@@ -811,10 +826,12 @@ class Proactive:
                 candidate = Presence(scope, stamp, surface, request["available"],
                                      p.since if previous else now, mono + LEASE,
                                      request.get("cognition_idle", request["available"]),
-                                     request.get("auto_followup", False))
+                                     request.get("auto_followup", False), request.get("care_ready", False))
                 self.presence = candidate
                 event = self.reconcile(now, mono, jumped)
                 result = {"event_id": event["event_id"], "status": event["status"]} if event and event["message"] else {}
+                if getattr(self, "care", None) and care.active(self.db, scope, now):
+                    result["care_armed"] = True
                 if metal_surface(surface) and self.desktop and event:
                     result.update(self.desktop.bubble(event))
                 if self.context.supported:
@@ -902,6 +919,8 @@ class Proactive:
 
     def settle(self, event, request, now):
         action, stages = request["action"], request["stages"]
+        if action in care.ACTIONS and not stages and event["status"] == "displayed" and event["reason"] == care.REASON:
+            return care.settle(self, self.presence.scope, event, action, now)
         if action == "pause_hour" and stages == [] and event["status"] == "displayed":
             receipt = self.pause_receipt(event["event_id"], now)
             changed = self.db.execute("""
@@ -998,7 +1017,7 @@ class Proactive:
         if not valid_id(request["surface_id"]) or ("event_id" in request and not valid_id(request["event_id"])):
             raise Rejected("invalid_request")
         if method == "proactive_settle" and (not isinstance(request["stages"], list) or
-                request["action"] not in ("displayed", "closed", "continued", "failed", "pause_hour")):
+                request["action"] not in ("displayed", "closed", "continued", "failed", "pause_hour", *care.ACTIONS)):
             raise Rejected("invalid_request")
         if method == "proactive_presence" and type(request["available"]) is not bool:
             raise Rejected("invalid_request")

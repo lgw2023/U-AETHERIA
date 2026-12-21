@@ -57,6 +57,20 @@ TRIAL_PROMPTS = (
 )
 
 
+def check_stopped(status, *, host=True):
+    # Live text workers start on demand. A ready route need not have a DSH PID.
+    for key in ("host_pid", "core_pid", "dsh_pid", "text_worker_pid"):
+        if (host or key != "host_pid") and status.get(key):
+            asyncio.run(gone(status[key]))
+
+
+def local_seed_host(args, stack):
+    local = argparse.Namespace(**vars(args))
+    local.start_host = "dsh"
+    local.provider_port = stack.enter_context(provider()).server_port
+    return local
+
+
 def responder(text, archived):
     if text.startswith(("remember:", "recall:", "social:", "cognitive:")):
         return None
@@ -127,7 +141,7 @@ def verify_turn_witness(out, label, pet, core, route, scope, text, turn, result,
     blocks = payload["messages"][0]["content"]
     assert blocks[-1]["text"] == text
     archive = json.loads(blocks[0]["text"].split("AETHERIA_HISTORY_V1 ", 1)[1])
-    assert set(archive).issubset({"version", "identity", "memory", "turns"})
+    assert set(archive).issubset({"version", "identity", "memory", "turns", "local_date"})
     assert set(archive["identity"]) == {"display_name", "description", "language"}
     expected_outbound = [{"type": row["type"], "content": row["content"]} for row in expected_memory]
     if expected_outbound:
@@ -213,8 +227,7 @@ def prepare_state(opts, core_dir, out):
                 assert active["version"] == 1 and "工作日：周一" in active["summary"]
                 memory(pet, "close")
                 pet.quit()
-        for key in ("host_pid", "core_pid", "dsh_pid"):
-            asyncio.run(gone(status[key]))
+        check_stopped(status)
 
     route_file = core_dir / "live-route.json"
     if not route_file.exists():
@@ -397,8 +410,7 @@ def run_three_call_trial(opts, core_dir, out, *, endpoint=None):
                     assert "已在本机停止使用" in act(pet, "forget")["notice"]
                     memory(pet, "close")
                     pet.quit()
-            for key in ("host_pid", "core_pid", "dsh_pid"):
-                asyncio.run(gone(status1[key]))
+            check_stopped(status1)
 
             # Host lifecycle 2: same SQLite DB & same live_admissions budget (2 of 3 used), new Host & Renderer!
             with ExitStack() as host2:
@@ -433,8 +445,12 @@ def run_three_call_trial(opts, core_dir, out, *, endpoint=None):
                         out, "trial-round-3", pet2, core_dir, route, session_d, TRIAL_PROMPTS[2], turn3, res3,
                         [], ui3, endpoint=endpoint,
                     )
-                    raw_req3 = (prefix3.with_suffix(".request.json")).read_text()
-                    assert "周一" not in raw_req3 and "周二" not in raw_req3
+                    # The calendar may itself say Monday or Tuesday.
+                    payload = json.loads(prefix3.with_suffix(".request.json").read_text())
+                    archive = {k: v for k, v in rec3["outbound_archive"].items() if k != "local_date"}
+                    checked = json.dumps([archive, payload["system"], payload["messages"][0]["content"][1:]],
+                                         ensure_ascii=False)
+                    assert "周一" not in checked and "周二" not in checked
                     assert rec3["manifest"]["excluded_reasons"]["memory"] == {"no_relevant_approved_item": 1}
                     meta["turns"][-1]["reply_sha256"] = sha256(res3["response"].encode("utf-8")).hexdigest()
                     save(out / "round3-private-reply.json", {"question": TRIAL_PROMPTS[2], "response": res3["response"]})
@@ -445,8 +461,7 @@ def run_three_call_trial(opts, core_dir, out, *, endpoint=None):
                         operation="budget-check-4", text="不再外发",
                     ))
                     pet2.quit()
-            for key in ("host_pid", "core_pid", "dsh_pid"):
-                asyncio.run(gone(status2[key]))
+            check_stopped(status2)
         finally:
             if endpoint is None:
                 # Always deactivate the live route when the finite trial finishes or aborts.
@@ -480,7 +495,7 @@ def measure_residency(opts, out):
         endpoint = stack.enter_context(provider())
         endpoint.responder = responder
         endpoint.key = uuid.uuid4().hex
-        cfg = configure(core, endpoint, calls=8, categories=MEMORY_CATEGORIES, model="a9-memory-fixture")
+        cfg = configure(core, endpoint, calls=8, categories=MEMORY_CATEGORIES)
 
         prefix_stats = dict(reads=0, in_flight=0, peak_in_flight=0, peak_utf16=0)
         original_request = request
@@ -514,10 +529,8 @@ def measure_residency(opts, out):
         synthetic_art(stack)
         stack.enter_context(patch.dict(os.environ))
         binary = build(args, out / "build")
-        with ExitStack() as host_stack:
-            with patch.dict(os.environ, {cfg["credential_ref"]: endpoint.key}):
-                host_stack.enter_context(owned_host(args))
-            status = asyncio.run(ready(core))
+        with owned_host(local_seed_host(args, stack)):
+            initial_host = asyncio.run(ready(core))
             char = ipc(core, "character_create", profile={"display_name": "常驻记忆伙伴", "description": ROLE_DESC})["character_id"]
             src_conv = ipc(core, "conversation_create", character_id=char)
             src_scope = {k: src_conv[k] for k in ("character_id", "conversation_id")}
@@ -525,6 +538,11 @@ def measure_residency(opts, out):
             cid = ipc(core, "memory_extract", character_id=char, source_event_id=sid, allow=True)["candidate_id"]
             mem_id = review(core, char, cid, "accept")["memory_id"]
 
+        check_stopped(initial_host)
+        with ExitStack() as host_stack:
+            with patch.dict(os.environ, {cfg["credential_ref"]: endpoint.key}):
+                host_stack.enter_context(owned_host(args))
+            status = asyncio.run(ready(core))
             with session(args, binary, Catalog(root / "assets"), out / "native.jsonl") as pet:
                 open_chat(pet)
                 scope = choose(pet, "常驻记忆伙伴")["scope"]
@@ -594,8 +612,7 @@ def measure_residency(opts, out):
                     )
                 save(out / "prefix-samples.json", prefix_samples)
                 pet.quit()
-        for key in ("host_pid", "core_pid", "dsh_pid"):
-            asyncio.run(gone(status[key]))
+        check_stopped(status)
     if opts.seconds >= FULL_RESIDENCY_SECONDS:
         meta.update(audit(out))
     meta.update(status="passed", prefix_stats=prefix_stats)
@@ -603,7 +620,7 @@ def measure_residency(opts, out):
 
 
 def check_chat_boundary(opts, out):
-    """Check the current route label and the original receipt after a route change."""
+    """Exercise quota reflow, reading anchors and the original receipt after a route change."""
     out.mkdir(mode=0o700, exist_ok=False)
     with tempfile.TemporaryDirectory(prefix="ux01-") as tmp, ExitStack() as stack:
         root = Path(tmp)
@@ -611,14 +628,14 @@ def check_chat_boundary(opts, out):
         core.mkdir(mode=0o700)
         endpoint = stack.enter_context(provider())
         endpoint.key = uuid.uuid4().hex
-        endpoint.responder = responder
+        endpoint.responder = lambda text, _: "First line.\n" * 22 + "End." if text == "我喜欢茶" else "OK."
         synthetic_art(stack)
         args = parser().parse_args(["--state", tmp, "--start-host", "live", "--core-state", str(core)])
         args.probe, args.node, args.dsh = True, shutil.which("node"), opts.dsh.resolve()
         binary = build(args, out / "build")
         catalog = Catalog(root / "assets")
-        for label, categories in (("plain", BASE_CATEGORIES), ("memory", MEMORY_CATEGORIES)):
-            cfg = configure(core, endpoint, calls=4, categories=categories)
+        for label, categories in (("plain", BASE_CATEGORIES), ("spent", BASE_CATEGORIES), ("memory", MEMORY_CATEGORIES)):
+            cfg = configure(core, endpoint, calls=3, categories=categories)
             with patch.dict(os.environ, {cfg["credential_ref"]: endpoint.key}), owned_host(args):
                 asyncio.run(ready(core))
                 if label == "plain":
@@ -626,13 +643,30 @@ def check_chat_boundary(opts, out):
                     ipc(core, "conversation_create", character_id=char)
                 with session(args, binary, catalog, out / f"{label}.jsonl") as pet:
                     open_chat(pet)
+                    if label == "spent":
+                        row = inspect(pet, lambda r: "本次额度已用完" in r["mode"] and bool(r["history"]))
+                        assert "可发送" not in row["mode"] and not row["send_enabled"] and row["at_bottom"]
+                        pet.quit()
+                        continue
                     scope = choose(pet, "栖光", "会话 1")["scope"]
                     mode = control(pet, "inspect")["mode"]
                     if label == "plain":
                         assert "角色记忆未启用 · 新会话不带入旧对话" in mode
                         turn, result = ask_live(pet, core, scope, "我喜欢茶")
                         assert result["turn_state"] == "completed", result["turn_state"]
-                        inspect(pet, lambda r: "上次回复完成" in r["mode"])
+                        row = inspect(pet, lambda r: "上次回复完成" in r["mode"])
+                        assert "未写入长期记忆" in row["history"] and row["at_bottom"]
+                        control(pet, "readSelection", seq=turn["seq"], text="我喜欢茶")
+                        assert not control(pet, "inspect")["at_bottom"]
+                        ask_live(pet, core, scope, "继续")
+                        assert not control(pet, "inspect")["at_bottom"]
+                        control(pet, "latest")
+                        assert control(pet, "inspect")["at_bottom"]
+                        _, last = ask_live(pet, core, scope, "最后一条")
+                        assert last["turn_state"] == "completed"
+                        row = inspect(pet, lambda r: r["history"].count("未写入长期记忆") == 3)
+                        assert row["at_bottom"] and not row["send_enabled"]
+                        assert "本次额度已用完" in row["mode"] and "可发送" not in row["mode"]
                     else:
                         assert "角色记忆已启用" in mode and "新会话不带入旧对话" not in mode
                     detail = basis(pet, turn, "本回合未启用角色记忆，未纳入长期记忆")
@@ -659,13 +693,11 @@ def run_local_acceptance(opts, out):
         binary = build(args, out / "build")
         catalog = Catalog(root / "assets")
 
-        # 1) Compatibility check: original A7 v1 config never sends approved memory, even when present in SQLite.
-        a7_cfg = configure(core, endpoint, calls=6, categories=BASE_CATEGORIES, model="a7-compat-fixture")
-        stack.enter_context(patch.dict(os.environ))
-        with ExitStack() as a7_host:
-            with patch.dict(os.environ, {a7_cfg["credential_ref"]: endpoint.key}):
-                a7_host.enter_context(owned_host(args))
-            a7_status = asyncio.run(ready(core))
+        # The natural-chat host can only replay synchronous extractions. Prepare
+        # historical local candidates on the loopback DSH host, as in prepare_state.
+        local = local_seed_host(args, stack)
+        with owned_host(local):
+            initial = asyncio.run(ready(core))
             char_a = ipc(core, "character_create", profile={"display_name": "甲鱼", "description": "温和的日程伙伴"})["character_id"]
             conv_a1 = ipc(core, "conversation_create", character_id=char_a)
             first = {k: conv_a1[k] for k in ("character_id", "conversation_id")}
@@ -674,10 +706,9 @@ def run_local_acceptance(opts, out):
             peer = {k: conv_b1[k] for k in ("character_id", "conversation_id")}
             verify_negatives(core, first, peer)
 
-            with session(args, binary, catalog, out / "a7-compat.jsonl") as pet:
+            with session(local, binary, catalog, out / "local-seed.jsonl") as pet:
                 open_chat(pet)
                 choose(pet, "甲鱼", "会话 1")
-                assert "角色记忆未启用" in control(pet, "inspect")["mode"]
                 src_turn, _ = ask_live(pet, core, first, SOURCE_STATEMENT)
                 act(pet, "open")
                 source(pet, SOURCE_STATEMENT)
@@ -687,6 +718,23 @@ def run_local_acceptance(opts, out):
                 assert active["version"] == 1 and "工作日：周一" in active["summary"]
                 memory(pet, "close")
 
+                pet.quit()
+            sid_b = seed(core, peer, "我喜欢绿茶")
+            cid_b = ipc(core, "memory_extract", character_id=char_b, source_event_id=sid_b, allow=True)["candidate_id"]
+            review(core, char_b, cid_b, "accept")
+        check_stopped(initial)
+
+        # 1) Compatibility check: plain live config never sends approved memory, even when present in SQLite.
+        a7_cfg = configure(core, endpoint, calls=6, categories=BASE_CATEGORIES)
+        stack.enter_context(patch.dict(os.environ))
+        with ExitStack() as a7_host:
+            with patch.dict(os.environ, {a7_cfg["credential_ref"]: endpoint.key}):
+                a7_host.enter_context(owned_host(args))
+            a7_status = asyncio.run(ready(core))
+            with session(args, binary, catalog, out / "a7-compat.jsonl") as pet:
+                open_chat(pet)
+                choose(pet, "甲鱼", "会话 1")
+                assert "角色记忆未启用" in control(pet, "inspect")["mode"]
                 a7_conv2 = choose(pet, "甲鱼")["scope"]
                 a7_q = "A7 兼容检查：我的工作日是星期几？"
                 a7_turn, a7_res = ask_live(pet, core, a7_conv2, a7_q)
@@ -695,9 +743,8 @@ def run_local_acceptance(opts, out):
                 a7_ui = basis(pet, a7_turn, "本回合未启用角色记忆，未纳入长期记忆")
                 assert a7_cfg["model"] in a7_ui
                 pet.quit()
-        for key in ("host_pid", "core_pid", "dsh_pid"):
-            asyncio.run(gone(a7_status[key]))
-        meta["checks"].append("a7_v1_compatibility_and_native_extract_accept")
+        check_stopped(a7_status)
+        meta["checks"].append("plain_route_and_native_extract_accept")
 
         # 2) Enabling Memory without updating approved_scope blocks DSH spawn and shows disclosure in UI.
         unapproved = {**a7_cfg, "data_categories": MEMORY_CATEGORIES}
@@ -720,7 +767,7 @@ def run_local_acceptance(opts, out):
         meta["checks"].append("memory_scope_grant_gate_and_disclosure")
 
         # 3) Approved A9 Memory route: v1 adoption, v2 correction, same-conv history filtering, A8 prefix invalidations, forget & recovery.
-        a9_cfg = configure(core, endpoint, calls=24, categories=MEMORY_CATEGORIES, model="a9-memory-fixture")
+        a9_cfg = configure(core, endpoint, calls=24, categories=MEMORY_CATEGORIES)
         a9_route = read_route(core)
         with ExitStack() as a9_host:
             with patch.dict(os.environ, {a9_cfg["credential_ref"]: endpoint.key}):
@@ -797,7 +844,9 @@ def run_local_acceptance(opts, out):
                     memory(pet, "close")
                 finally:
                     hold_corr.set()
-                asyncio.run(discarded(core, second, stale_corr["operation"], "memory_corrected"))
+                # Revoked use is the public terminal cause. The local basis below
+                # distinguishes correction from forgetting without disclosing text.
+                asyncio.run(discarded(core, second, stale_corr["operation"], "memory_use_revoked"))
                 asyncio.run(ready(core))
                 inspect(pet, lambda r: "〔回复失败〕" in r["history"] and not r["history"].endswith("回复　memory"))
                 assert "记忆已变更，原回复已撤回" in control(pet, "inspect")["mode"]
@@ -816,7 +865,8 @@ def run_local_acceptance(opts, out):
                     [{"memory_id": mid, "version": 2, "type": "fact", "content": "工作日：周二"}],
                     ui2, endpoint=endpoint,
                 )
-                assert "周一" not in json.dumps(rec2["outbound_archive"], ensure_ascii=False)
+                assert "周一" not in json.dumps({k: v for k, v in rec2["outbound_archive"].items()
+                                                  if k != "local_date"}, ensure_ascii=False)
 
                 # Interleaving B: snapshot/prefix read in-flight while A5 forget executes -> stale prefix never persists!
                 q_inflight_forget = "在途停用：我的工作日是星期几？"
@@ -852,7 +902,7 @@ def run_local_acceptance(opts, out):
                 finally:
                     snap_release.set()
                     hold_forget.set()
-                asyncio.run(discarded(core, second, stale_forget["operation"], "memory_forgotten"))
+                asyncio.run(discarded(core, second, stale_forget["operation"], "memory_use_revoked"))
                 asyncio.run(ready(core))
                 inspect(pet, lambda r: not r["operation"] and not r["history"].endswith("回复　memory"))
 
@@ -905,8 +955,7 @@ def run_local_acceptance(opts, out):
                 old_pids = ipc(core, "status")
                 os.kill(old_pids["core_pid"], signal.SIGKILL)
                 asyncio.run(ready(core, lambda r: r["core_pid"] != old_pids["core_pid"]))
-                for k in ("core_pid", "dsh_pid"):
-                    asyncio.run(gone(old_pids[k]))
+                check_stopped(old_pids, host=False)
                 pet.quit()
 
             with session(args, binary, catalog, out / "a9-recovered.jsonl") as pet2:
@@ -931,33 +980,28 @@ def run_local_acceptance(opts, out):
                 restored_ui = basis(pet2, one, "当前无权查看内容或来源")
                 assert "已审核角色记忆" in restored_ui and "当时 v1" in restored_ui
                 pet2.quit()
-        for key in ("host_pid", "core_pid", "dsh_pid"):
-            asyncio.run(gone(a9_status[key]))
+        check_stopped(a9_status)
         meta["checks"].append("v1_v2_forget_inflight_prefix_archive_and_recovery")
 
         # 4) Config change (disabling Memory / changing grant / ordinary Host) never rewrites historical turn mode,
         #    and withdraws content/sources ("当前无权查看内容或来源") when active grant no longer matches!
         with ExitStack() as grant_host:
             # First create a current v1 memory on 乙鱼 under grant G_b1, then switch to grant G_b2 (Memory disabled).
-            g_b1 = configure(core, endpoint, calls=4, categories=MEMORY_CATEGORIES, model="b1-memory-model")
+            g_b1 = configure(core, endpoint, calls=4, categories=MEMORY_CATEGORIES)
             with patch.dict(os.environ, {g_b1["credential_ref"]: endpoint.key}):
                 grant_host.enter_context(owned_host(args))
             s_b1 = asyncio.run(ready(core))
-            sid_b = seed(core, peer, "我喜欢绿茶")
-            cid_b = ipc(core, "memory_extract", character_id=char_b, source_event_id=sid_b, allow=True)["candidate_id"]
-            review(core, char_b, cid_b, "accept")
             peer2_conv = ipc(core, "conversation_create", character_id=char_b)
             peer2 = {k: peer2_conv[k] for k in ("character_id", "conversation_id")}
             ipc(core, "submit", **peer2, operation="b1-mem-op", text="请问我平时喝什么绿茶？")
             b1_res = asyncio.run(state(core, peer2, "b1-mem-op", "completed"))
             assert b1_res["response"] == "memory 喜欢：绿茶"
             b1_turn = user_turn(core, peer2, "请问我平时喝什么绿茶？")
-        for key in ("host_pid", "core_pid", "dsh_pid"):
-            asyncio.run(gone(s_b1[key]))
+        check_stopped(s_b1)
 
         # Switch to A7 non-memory config G_b2 and inspect `b1_turn`: current mode is 文字路由 / 角色记忆未启用,
-        # while `b1_turn` preserves `b1-memory-model` + `已审核角色记忆` and withdraws `绿茶` content/sources!
-        g_b2 = configure(core, endpoint, calls=4, categories=BASE_CATEGORIES, model="b2-plain-model")
+        # while `b1_turn` preserves the original model + `已审核角色记忆` and withdraws `绿茶` content/sources!
+        g_b2 = configure(core, endpoint, calls=4, categories=BASE_CATEGORIES)
         with ExitStack() as switched_host:
             with patch.dict(os.environ, {g_b2["credential_ref"]: endpoint.key}):
                 switched_host.enter_context(owned_host(args))
@@ -966,13 +1010,12 @@ def run_local_acceptance(opts, out):
                 open_chat(pet3)
                 choose(pet3, "乙鱼", f"会话 {peer2_conv['number']}")
                 mode3 = control(pet3, "inspect")["mode"]
-                assert "角色记忆未启用" in mode3 and "b2-plain-model" in mode3
+                assert "角色记忆未启用" in mode3 and g_b2["model"] in mode3
                 b1_ui = basis(pet3, b1_turn, "当前无权查看内容或来源")
-                assert "b1-memory-model" in b1_ui and "已审核角色记忆" in b1_ui
+                assert g_b1["model"] in b1_ui and "已审核角色记忆" in b1_ui
                 assert "当时 v1" in b1_ui and "绿茶" not in b1_ui and "来源 · 会话" not in b1_ui
                 pet3.quit()
-        for key in ("host_pid", "core_pid", "dsh_pid"):
-            asyncio.run(gone(s_b2[key]))
+        check_stopped(s_b2)
         meta["checks"].append("config_and_grant_switch_preserves_turn_mode_and_withdraws_content")
 
         # 5) Rehearse the exact two-stage prepare -> 3-call trial flow on loopback synthetic service.
@@ -981,7 +1024,7 @@ def run_local_acceptance(opts, out):
         with provider() as trial_ep:
             trial_ep.responder = responder
             trial_ep.key = uuid.uuid4().hex
-            cfg = configure(trial_core, trial_ep, calls=3, categories=MEMORY_CATEGORIES, model="a9-trial-rehearsal")
+            cfg = configure(trial_core, trial_ep, calls=3, categories=MEMORY_CATEGORIES)
             with patch.dict(os.environ, {cfg["credential_ref"]: trial_ep.key}):
                 trial_meta = run_three_call_trial(opts, trial_core, out / "rehearsal-trial", endpoint=trial_ep)
             assert len(trial_ep.requests) == 3 and trial_ep.discovery_requests == 0

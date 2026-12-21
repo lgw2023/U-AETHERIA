@@ -16,6 +16,10 @@ from .reflection_contract import FIELDS
 from .wire import FRAME, ProtocolError
 
 COMMANDS = {
+    "cognition_evolution_review": ("limit", "categories"),
+    "cognition_evolution_authorize": ("limit", "categories", "review"),
+    "cognition_continuity_review": ("limit", "categories"),
+    "cognition_continuity_authorize": ("limit", "categories", "review"),
     "cognition_resolve": ("operation", "candidate_id", "token", "choice"),
     "cognition_policy_review": ("limit", "categories"),
     "cognition_policy_authorize": ("limit", "categories", "review"),
@@ -41,7 +45,10 @@ class ContinuousMemory(AssistedMemory):
 
     def __init__(self, core):
         super().__init__(core)
+        from .evolution_worker import Worker
         self.batches = batch_memory.Scheduler(self)
+        self.evolution = Worker(self)
+        core.store.persona.clock = lambda: self.clock()
         self.epoch = new_id()
         self.api_review_epoch = self.epoch
         self.retired_review_revision = {}
@@ -106,7 +113,7 @@ class ContinuousMemory(AssistedMemory):
     def expired(self, grant, now):
         return now >= grant["expires_at"] and not (self.unlimited(grant) or batch_memory.enabled(grant))
 
-    def api_binding(self, configured=None, *, ready=True, follow=None, unlimited=False, daily=False, batch=False, limit=60, policy=None, policy_id=None):
+    def api_binding(self, configured=None, *, ready=True, follow=None, unlimited=False, daily=False, batch=False, limit=60, policy=None, policy_id=None, continuity=False, evolution=False):
         if self.core.schema_v2:
             setting = self.current()
             route = self.core.live
@@ -122,6 +129,7 @@ class ContinuousMemory(AssistedMemory):
                 raise Rejected("memory_api_unavailable")
             binding.update(v3.controls(route.public["max_output_tokens"]), purpose=full_message_claim.PURPOSE,
                            credential_ref=binding["credential_target"]["credential_ref"])
+            history_parent = None
             if follow is None:
                 grant = self.grant(setting)
                 follow = self.follows(grant)
@@ -129,6 +137,9 @@ class ContinuousMemory(AssistedMemory):
                 batch = batch_memory.enabled(grant)
                 if batch:
                     bound = json.loads(grant["binding"])
+                    evolution = "evolution" in bound
+                    history_parent = bound.get("history_parent")
+                    continuity = bound.get("continuity") == "owner_history_v1"
                     limit, policy, policy_id = bound["batch_limit"], bound.get("policy"), bound.get("policy_id")
                 daily = grant is not None and json.loads(grant["binding"]).get("daily_policy") == daily_memory.POLICY
             if daily:
@@ -151,13 +162,33 @@ class ContinuousMemory(AssistedMemory):
                 if policy is not None:
                     from .memory_policy import validate
                     validate(policy, limit)
-                    binding.update(policy=policy, policy_id=policy_id)
+                    from .batch_fidelity import controls
+                    binding.update(policy=policy, policy_id=policy_id, **controls())
+                    if continuity:
+                        if not all(row["chat"] for row in policy.values()):
+                            raise Rejected("memory_category_unapproved")
+                        binding["continuity"] = "owner_history_v1"
+                        if evolution:
+                            from .evolution_contract import controls as evolution_controls
+                            binding.update(evolution_controls())
                     if any(row["chat"] for row in policy.values()):
                         if not route.memory_enabled:
                             raise Rejected("memory_category_unapproved")
                         binding.update(chat_binding=self.core.assisted.binding(
                             self.scope_of(setting), recall=True, ready=ready)[0],
                             chat_recipient=digest(asdict(self.core.effective_recipient)))
+                if evolution:
+                    # One opt-in upgrade may keep the currently valid M2 history path.
+                    # Never send pre-upgrade originals to the new background purpose.
+                    old = self.grant(setting)
+                    if old and not history_parent and old["starts_at"] <= self.clock() and not self.expired(old, self.clock()):
+                        previous = json.loads(old["binding"])
+                        comparable = {k: v for k, v in binding.items() if not k.startswith("evolution")}
+                        comparable["policy_id"] = previous.get("policy_id")
+                        if previous == comparable and digest(previous) == old["binding_hash"]:
+                            history_parent = old["binding_hash"]
+                    if history_parent:
+                        binding.update(history_parent=history_parent)
                 batch_protocol.transport(binding, batch_protocol.INSTRUCTION)
             else:
                 v3.transport(binding, v3.INSTRUCTION)
@@ -180,8 +211,12 @@ class ContinuousMemory(AssistedMemory):
         self.retired_review_revision.clear()
 
     def revoke_service(self):
+        self.evolution.cancel()
+        from .evolution_ledger import retire_invalid
         with self.db:
             self.db.execute("UPDATE continuous_grants SET enabled=0 WHERE enabled=1")
+            if self.core.natural_chat:
+                retire_invalid(self.db, self.clock())
         self.invalidate_api_reviews()
 
     def refresh_binding(self):
@@ -242,7 +277,7 @@ class ContinuousMemory(AssistedMemory):
             raise Rejected("stale_binding")
         self.invalidate_api_reviews()
 
-    def review(self, scope, setting, maximum, days, *, api=False, follow=False, daily=False, batch=False, policy=None):
+    def review(self, scope, setting, maximum, days, *, api=False, follow=False, daily=False, batch=False, policy=None, continuity=False, evolution=False):
         if not setting or setting["mode"]!="local":
             raise Rejected("stale_binding")
         used, sent = self.usage(scope)
@@ -258,7 +293,18 @@ class ContinuousMemory(AssistedMemory):
                 raise Rejected("invalid_request")
             identity, binding = self.api_binding(follow=follow, unlimited=unlimited, daily=daily, batch=batch,
                 limit=maximum if maximum is not None else 60, policy=policy,
-                policy_id=digest([self.api_review_epoch, revision, policy]) if policy else None)
+                continuity=continuity, evolution=evolution, policy_id=digest([self.api_review_epoch, revision, policy]) if policy else None)
+            if evolution:
+                # Preserve the current M4 grant only for an identical recipient,
+                # policy, model and purpose. A new purpose has a separate cutoff.
+                grant = self.grant(setting)
+                if grant and grant["starts_at"] <= self.clock() and not self.expired(grant, self.clock()):
+                    old = json.loads(grant["binding"])
+                    comparable = dict(binding, policy_id=old.get("policy_id"))
+                    if old.get("history_parent"):
+                        comparable["history_parent"] = old["history_parent"]
+                    if old == comparable and digest(old) == grant["binding_hash"]:
+                        identity, binding = grant["binding_hash"], old
             rules = binding["discovery_rules"]
             instruction = (batch_protocol.INSTRUCTION if batch else v3.INSTRUCTION if rules == v3.SCHEMA else
                            MEMORY_INSTRUCTION if self.core.schema else full_message_claim.INSTRUCTION)
@@ -281,6 +327,9 @@ class ContinuousMemory(AssistedMemory):
                 raise Rejected("source_ineligible")
             identity, _, binding = self.binding(scope)
             rules, instruction = RULES, assisted_claim.INSTRUCTION
+        if evolution:
+            from . import chapters
+            revision = [revision, chapters.approval(identity)]
         review = digest([revision, *scope, identity, used, maximum, days, rules, instruction])
         if api:
             visible = {key:binding[key] for key in (
@@ -293,6 +342,17 @@ class ContinuousMemory(AssistedMemory):
             if batch:
                 visible.update(batch_protocol.controls(binding["max_tokens"], binding["batch_limit"]))
                 visible.update(policy=policy, keep_pending=False)
+                if policy:
+                    from .batch_fidelity import controls
+                    visible.update(controls())
+                    if continuity:
+                        visible["continuity"] = binding["continuity"]
+                        if evolution:
+                            from .evolution_contract import controls as evolution_controls, INSTRUCTION
+                            visible.update(evolution_controls(), evolution_instruction=INSTRUCTION,
+                                           chapters=chapters.SCHEMA, chapter_instruction=chapters.INSTRUCTION,
+                                           chapter_approval=chapters.approval(identity),
+                                           preserve_history=bool(binding.get("history_parent")))
             if rules == v3.SCHEMA:
                 visible.update(v3.controls(binding["max_tokens"]))
         if follow:
@@ -400,6 +460,14 @@ class ContinuousMemory(AssistedMemory):
         grant = self.grant(self.current(scope))
         if batch_memory.enabled(grant):
             state["batch"] = self.batches.summary(grant)
+            if json.loads(grant["binding"]).get("continuity") == "owner_history_v1":
+                state["batch"]["continuity"] = "owner_history_v1"
+                bound = json.loads(grant["binding"])
+                if "evolution" in bound:
+                    from . import chapters
+                    if chapters.consent(self.db, scope, grant["binding_hash"]):
+                        state["batch"]["chapters"] = chapters.SCHEMA
+                    state["batch"].update(evolution=bound["evolution"], paused=self.core.store.persona.paused(scope[:2]))
         return dict(state, memory_api_service=1, revision=self.revision(scope),
                     memory_api=configured["model"] if configured else None, memory_api_error=model_error,
                     items=items, next_cursor=next_cursor, next_at=last+INTERVAL if last is not None else self.clock())
@@ -517,6 +585,9 @@ class ContinuousMemory(AssistedMemory):
                         (new_id(), new["id"], identity, grant["binding"], grant["max_calls"],
                          grant["starts_at"], grant["expires_at"], new["after_seq"]))
         self.batches.move(moving, self.grant(new))
+        engine = self.core.hybrid_recall
+        if engine and binding.get("continuity"):
+            asyncio.get_running_loop().call_soon(engine.episodes.idle, self.core, target)
 
     def command(self, scope, method, req, valid_id):
         if (not scope.conversation_id or req.get("owner_id")!=scope.owner_id
@@ -582,12 +653,16 @@ class ContinuousMemory(AssistedMemory):
                 if not plan["items"] or plan["signature"]!=req["signature"]:
                     raise Rejected("version_conflict")
                 self.db.execute("INSERT INTO growth_dismissals VALUES (?,?,?)",(setting["id"],plan["signature"],self.clock()))
-            elif method in ("cognition_policy_review", "cognition_policy_authorize", "cognition_batch_review", "cognition_batch_authorize", "cognition_authorize", "cognition_review", "cognition_api_review", "cognition_api_authorize",
+            elif method in ("cognition_evolution_review", "cognition_evolution_authorize",
+                            "cognition_continuity_review", "cognition_continuity_authorize",
+                            "cognition_policy_review", "cognition_policy_authorize", "cognition_batch_review", "cognition_batch_authorize", "cognition_authorize", "cognition_review", "cognition_api_review", "cognition_api_authorize",
                             "cognition_follow_review", "cognition_follow_authorize",
                             "cognition_daily_review", "cognition_daily_authorize"):
                 daily = method.startswith("cognition_daily_")
                 policy = None
-                if method.startswith("cognition_policy_"):
+                evolution = method.startswith("cognition_evolution_")
+                continuity = evolution or method.startswith("cognition_continuity_")
+                if continuity or method.startswith("cognition_policy_"):
                     from .memory_policy import validate
                     policy = req["categories"]
                     validate(policy, req["limit"])
@@ -595,7 +670,7 @@ class ContinuousMemory(AssistedMemory):
                 follow = batch or daily or method.startswith("cognition_follow_")
                 plan, identity, binding = self.review(scope, setting, req["limit"] if policy else req["maximum"],
                     None if policy else req["days"], api=follow or method.startswith("cognition_api_"),
-                    follow=follow, daily=daily, batch=batch, policy=policy)
+                    follow=follow, daily=daily, batch=batch, policy=policy, continuity=continuity, evolution=evolution)
                 if method.endswith("_review"):
                     return plan
                 if req["review"]!=plan["review"]:
@@ -605,7 +680,14 @@ class ContinuousMemory(AssistedMemory):
                     from .memory_policy import narrow
                     narrow(self.db, scope[:2], policy)
                 if batch or plan.get("unlimited"):
-                    self.authorize_follow(setting, plan, identity, binding, now)
+                    current = self.grant(setting)
+                    if not (evolution and current and current["binding_hash"] == identity):
+                        self.authorize_follow(setting, plan, identity, binding, now)
+                    if evolution:
+                        from . import care, chapters
+                        if not chapters.consent(self.db, scope, identity):
+                            care.write(self.db, scope, "chapters", approval=plan["chapter_approval"],
+                                       after=self.boundary())
                 else:
                     self.db.execute("UPDATE continuous_grants SET enabled=0 WHERE scope_id=? AND enabled=1",(setting["id"],))
                     self.db.execute("INSERT INTO continuous_grants VALUES (?,?,?,?,?,?,?,?,1)",

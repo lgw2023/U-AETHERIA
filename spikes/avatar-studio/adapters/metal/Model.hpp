@@ -443,6 +443,10 @@ struct Model {
     }
     bool pose(Pose p, bool interrupt) {
         if (pool.file) {
+            if (p.salute < -1 || p.salute >= 48 || p.fin < -1 || p.fin >= 32 ||
+                ((p.salute>=0 || p.fin>=0) && (!pool.insets || p.frameKey || p.walk>=0 ||
+                  p.wave>=0 || p.book>=0 || (!pool.floating && (p.fin>=0 || p.face<8 || !p.work)))))
+                return false;
             if (!pool.floating) {
                 if (p.walk < -1 || p.walk >= (int)[pool.index[@"walk"] count] ||
                     p.wave < -1 || p.wave >= (int)[pool.index[@"wave"] count] ||
@@ -454,7 +458,7 @@ struct Model {
             }
             if (pool.floating) {
                 if (pool.floating[@"portrait"]) {
-                    if (p.viseme>6 || [p.frameKey isEqual:pool.floating[@"portrait"]]) return false;
+                    if (p.viseme>6 || (p.frameKey && floatDetail(pool.floating,p.frameKey))) return false;
                     float sum=0;
                     for (float weight:p.lips) {
                         if (!(weight>=0 && weight<=1)) return false;

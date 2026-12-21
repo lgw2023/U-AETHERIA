@@ -1,6 +1,7 @@
 """Natural chat composition and shared, protocol-neutral budget/manifest writer."""
 from dataclasses import asdict, dataclass
 from hashlib import sha256
+import json
 import sqlite3
 
 from . import history
@@ -18,12 +19,36 @@ class RecallStats:
     matched: int = 0
 
 
+def save_mode(store, scope, now):
+    """Describe the scoped setting only. Extraction runs after the chat commits."""
+    from .daily_memory import POLICY
+    row = store.db.execute("""
+        SELECT g.binding FROM cognition_scopes s
+        JOIN continuous_grants g ON g.scope_id=s.id AND g.enabled=1
+        JOIN characters c ON c.id=s.character_id AND c.permission_version=s.permission_version
+        JOIN conversations v ON v.id=s.conversation_id AND v.context_generation=s.context_generation
+            AND v.version=s.conversation_version
+        WHERE (s.owner_id,s.character_id,s.conversation_id)=(?,?,?) AND s.mode='local'
+          AND g.starts_at<=? AND (g.expires_at=0 OR g.expires_at>?)
+    """, (*scope, now, now)).fetchone()
+    if not row:
+        return None
+    binding = json.loads(row[0])
+    if binding.get("dev_unlimited") and not getattr(store.memory, "dev_continuous", False):
+        return None
+    if (binding.get("daily_policy") == POLICY or
+            any(category["auto"] for category in binding.get("policy", {}).values())):
+        return "conditional"
+    return "review"
+
+
 def natural_context(self, request, schema_query, prepared):
     from .cognitive import ContextUnit, block, LIVE_MEMORY_STRATEGY, LIVE_PERSONA_STRATEGY
     timestamp = self.clock()
     scope, budget = request.scope, request.budget
     identity, policy = self.live_permission(scope, request.recipient, request.route)
-    restricted = current_only(request.user_input) or sensitive_turn(request.user_input)
+    sensitive = sensitive_turn(request.user_input)
+    restricted = current_only(request.user_input) or sensitive
     if restricted:
         conversation = block("conversation", (), reason="current_input_only")
         cutoff, skipped, reply_stripped = 0, {}, 0
@@ -34,7 +59,7 @@ def natural_context(self, request, schema_query, prepared):
         # A reply may echo the input. Drop the complete exchange, including
         # its citations, only from this projection. Never edit stored history.
         kept = [unit for unit in conversation.units
-                if not any(sensitive_turn(item["text"]) for item in unit.value["entries"])]
+                if not any(sensitive_turn(item["text"]) or current_only(item["text"]) for item in unit.value["entries"])]
         if len(kept) != len(conversation.units):
             skipped["sensitive"] = len(conversation.units) - len(kept)
             conversation = block("conversation", kept, available=conversation.available)
@@ -61,14 +86,46 @@ def natural_context(self, request, schema_query, prepared):
                     pass
                 structured.scored = prepared.index.count
                 structured.matched = len(prepared.ranking.hybrid)
+        # Choose by retrieval priority first. Keep the small-ledger prefix stable
+        # on the wire without changing rank diagnostics or signed item mappings.
+        if len(projected) > 5 and budget.maximum == 24_576:
+            sections = ("preference", "plan", "people", "other")
+            projected.sort(key=lambda pair: (sections.index(pair[1]["section"]), pair[1]["memory_id"]))
         reason = "current_input_only" if restricted else "no_relevant_approved_item"
         optional["memory"] = block("memory", [ContextUnit(*pair) for pair in projected], reason=reason)
+    if not restricted and route_memory_enabled(request.route) and schema_query is not None:
+        if not conversation.units:
+            from .care import opening
+            candidate = opening(self.store, request, schema_query, timestamp)
+            if candidate:
+                optional["care"] = block("care", (ContextUnit(*candidate),))
+        from .evolution_projection import project
+        guidance = project(self.store, request, timestamp, not conversation.units)
+        if guidance:
+            optional["companionship"] = block("companionship", (ContextUnit(*guidance),))
+    if not restricted and route_memory_enabled(request.route) and getattr(prepared, "episodes", ()):
+        from .continuity import valid
+        from .hybrid_recall import authority
+        if (prepared.query == request.user_input and prepared.decision == schema_query
+                and prepared.index.current(authority(self.store, request), timestamp)):
+            notes, covered = [], set()
+            for item, refs in prepared.episodes:
+                if item["kind"] == "episode" and (conversation.units or "companionship" in optional):
+                    continue
+                if (item["kind"] == "excerpt" and refs[0]["source"] in covered
+                        and len(item["excerpts"][0]) <= 96):
+                    continue
+                if valid(self.store, scope, policy["permission_version"], refs, timestamp):
+                    notes.append(ContextUnit(item, {"sources": refs}))
+                    covered.update(r["source"] for r in refs)
+            if notes:
+                optional["episodes"] = block("episodes", notes)
     return compose(self, request, timestamp, identity, policy, restricted, conversation, cutoff, skipped,
-                   reply_stripped, persona_on, strategy, optional, structured, schema_query)
+                   reply_stripped, persona_on, strategy, optional, structured, schema_query, isolated=sensitive)
 
 
 def compose(self, request, timestamp, identity, policy, restricted, conversation, cutoff, skipped,
-        reply_stripped, persona_on, strategy, optional, structured, schema_query):
+        reply_stripped, persona_on, strategy, optional, structured, schema_query, *, isolated=False):
     from .cognitive import ContextUnit, block, CognitiveContextSnapshot, VERSION
     scope, budget = request.scope, request.budget
     order = budget.order
@@ -84,8 +141,14 @@ def compose(self, request, timestamp, identity, policy, restricted, conversation
             for payload, ref in fields.values()
         ), reason="no_eligible_field")
         order = tuple(name for name in ("identity_profile", "persona", "memory", "conversation") if name in optional)
+    if "care" in optional:
+        order = ("care", *order)
+    if "companionship" in optional:
+        order = tuple(n for k in order for n in (("companionship", k) if k == "memory" else (k,)))
+    if "episodes" in optional:
+        order = tuple(n for k in order for n in (("episodes", k) if k == "conversation" else (k,)))
     # Last priority. A trimmed style leaves the old budget and hash untouched.
-    style = None if restricted else self.local_emotion_style(scope)
+    style = None if restricted or "companionship" in optional else self.local_emotion_style(scope)
     public = {k: v for k, v in request.route.items() if k != "grant"}
     if (style and schema_query is not None and style_grant(public, request.recipient.grant)
             and timestamp < style.reference["valid_until"]):
@@ -96,9 +159,11 @@ def compose(self, request, timestamp, identity, policy, restricted, conversation
     selected = {name: [] for name in order}
     base_identity = {"display_name": identity["display_name"], "description": "", "language": identity["language"]}
 
-    from datetime import date
-    from .plan_calendar import weekday_label
-    today = date.fromtimestamp(timestamp / 1000)
+    from .plan_calendar import local_clock
+    local_date = local_clock(timestamp)
+
+    mode = (save_mode(self.store, scope, timestamp)
+            if not restricted and schema_query is not None and route_memory_enabled(request.route) else None)
 
     def render():
         ident = dict(base_identity)
@@ -110,10 +175,18 @@ def compose(self, request, timestamp, identity, policy, restricted, conversation
             "turns": [unit.value for unit in reversed(selected["conversation"])],
         }
         if request.route.get("reply_schema") == "natural_chat_v1":
-            doc["local_date"] = f"{today} {weekday_label(today)}"
-        for name in ("persona", "memory"):
+            doc["local_date"] = local_date
+            if isolated:
+                doc["no_retention"] = True
+            elif mode:
+                doc["save_mode"] = mode
+        for name in ("persona", "memory", "episodes"):
             if selected.get(name):
                 doc[name] = [unit.value for unit in selected[name]]
+        if selected.get("care"):
+            doc["care"] = selected["care"][0].value
+        if selected.get("companionship"):
+            doc["companionship"] = selected["companionship"][0].value
         if selected.get("emotion"):
             doc.update(selected["emotion"][0].value)
         return doc
@@ -228,6 +301,28 @@ def compose(self, request, timestamp, identity, policy, restricted, conversation
         "history_as_of_seq": cutoff, "query_version": getattr(self.query, "version", "custom"),
         "memory_review_revision": self.store.memory_projection.revision(scope[:2]),
     }
+    # Carry original dependencies forward when same-session replies quote an older episode.
+    sources = {r["source"]: r for u in selected.get("episodes", ()) for r in u.reference["sources"]}
+    care_refs = {r["event"]: r for r in included.get("care", ())}
+    growth = {r["proof"]: r for r in included.get("companionship", ())}
+    for unit in selected["conversation"]:
+        if unit.reference["assistant_included"]:
+            row = self.store.db.execute("SELECT operation FROM conversation_turns WHERE id=?",
+                                        (unit.reference["turn_id"],)).fetchone()
+            prior = self.store.context_for_turn(row[0]) if row else None
+            if prior:
+                for r in prior[1].get("cognitive_manifest", {}).get("care_sources", ()):
+                    care_refs[r["event"]] = r
+                for r in prior[1].get("cognitive_manifest", {}).get("growth_sources", ()):
+                    growth[r["proof"]] = r
+                for r in prior[1].get("cognitive_manifest", {}).get("episode_sources", ()):
+                    sources[r["source"]] = r
+    if care_refs:
+        manifest["care_sources"] = list(care_refs.values())
+    if growth:
+        manifest["growth_sources"] = list(growth.values())
+    if sources:
+        manifest["episode_sources"] = list(sources.values())
     if structured is not None:
         manifest["query_version"] = structured.version
         manifest["recall_counts"] = dict(phrases=len(structured.phrases), topic=bool(structured.topic),

@@ -35,6 +35,8 @@ class Relationship:
                                key).fetchone()[0]
 
     def evaluate(self, character, subject, scope_id, dimension, memory_id, memory_version, permission, expected):
+        if getattr(self, "natural_chat", False):
+            return {"candidate_id": None, "status": "no_signal"}
         self.dimension(dimension)
         key, actual = self.access(character, subject, scope_id)
         if type(permission) is not int or permission != actual:

@@ -79,7 +79,9 @@ def turn_snapshot_live(store, scope, metadata, *, dispatch=False, recipient=None
 
 def snapshot_live(store, scope, metadata, *, dispatch=False, recipient=None):
     if manifest := metadata.get("cognitive_manifest"):
-        return store.cognitive.check(scope, manifest, recipient, dispatch=dispatch).allows(dispatch=dispatch)
+        from .continuity import live
+        return (live(store, scope, manifest)
+                and store.cognitive.check(scope, manifest, recipient, dispatch=dispatch).allows(dispatch=dispatch))
     route = metadata.get("route") or {}
     if recipient is not None and route.get("grant") and any(
         route.get(k) != getattr(recipient, k) for k in ("mode", "endpoint", "provider", "model", "grant")
@@ -176,10 +178,9 @@ def build(store, scope=LEGACY, *, include_persona=False, include_social=False, r
                     "turns": [{"entries": [e for e in turn["entries"] if e["role"] in ("user", "assistant")]}
                               for turn in result]}
         if live.public.get("reply_schema") == "natural_chat_v1":
-            from datetime import date
-            from .plan_calendar import weekday_label
-            today = date.today()
-            document["local_date"] = f"{today} {weekday_label(today)}"
+            from .identity import now_ms
+            from .plan_calendar import local_clock
+            document["local_date"] = local_clock(now_ms())
     return document, {**metadata, "hash": sha256(encode(document)).hexdigest()}
 
 

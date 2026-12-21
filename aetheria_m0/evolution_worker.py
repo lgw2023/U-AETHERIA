@@ -1,0 +1,258 @@
+"""One foreground-preemptible Messages job under the existing batch budget."""
+import asyncio
+import json
+import sqlite3
+
+from . import chapters, continuity, evolution_ledger as ledger
+from .batch_memory import day
+from .cognitive import LiveMemoryContextRequest
+from .evolution_contract import INSTRUCTION, MODEL, SCHEMA, SURFACE, parse, safe
+from .hybrid_recall import epoch
+from .identity import Rejected
+from .memory import digest
+from .natural_recall import pairs
+from .wire import ProtocolError
+
+
+def select(lines, conversation, mode):
+    focus = tuple(r for r in lines if r.conversation == conversation)[:8]
+    if not focus or mode == "brake":
+        return focus[:1], focus[:1]
+    # Reserve slots for older, possibly contradictory messages and recent independent sessions.
+    terms = pairs(" ".join(r.text for r in focus))
+    others = [r for r in lines if r.conversation != conversation]
+    related = sorted(others, key=lambda r: len(pairs(r.text) & terms), reverse=True)[:8]
+    sessions = {}
+    for line in others:
+        sessions.setdefault(line.conversation, line)
+    recent = list(sessions.values())[:8]
+    return tuple(dict.fromkeys((*focus, *related, *recent))), focus
+
+
+def memories(db, lines, now):
+    # Only standalone approved owner facts. Never cross a parent identity or a second source.
+    refs = [r.source for r in lines]
+    rows = db.execute("""
+        SELECT e.source_event_id,v.content FROM memory_evidence e
+        JOIN memory_source_links l ON l.evidence_id=e.id JOIN memory_versions v USING(memory_id,version)
+        JOIN eligible_assisted_recall a USING(memory_id,version) JOIN memory_items i ON i.id=v.memory_id
+        JOIN memory_subjects s ON s.id=i.subject_actor_id AND s.character_id=i.character_id
+        JOIN memory_version_policy p USING(memory_id,version)
+        WHERE e.source_event_id IN (SELECT value FROM json_each(?)) AND s.kind='owner'
+        AND p.category='preference' AND p.denied=0 AND a.receipt=p.chat_receipt
+        AND v.valid_from<=? AND (v.valid_until IS NULL OR v.valid_until>?)
+        AND NOT EXISTS (SELECT 1 FROM memory_source_links k WHERE k.memory_id=v.memory_id
+                        AND k.version=v.version AND k.evidence_id<>l.evidence_id) LIMIT 6
+    """, (json.dumps(refs), now, now))
+    return [dict(id=refs.index(event)+1, owner_fact=text) for event, text in rows if safe(text, 160)]
+
+
+def stamp(db, scope):
+    return (epoch(db), db.execute("PRAGMA data_version").fetchone()[0], *db.execute("""
+        SELECT (SELECT max(version) FROM persona_versions WHERE character_id=?),
+               (SELECT max(seq) FROM persona_reviews WHERE character_id=?),
+               (SELECT max(rowid) FROM memory_inbox)
+    """, (scope[1], scope[1])).fetchone())
+
+
+class Worker:
+    def __init__(self, driver):
+        self.driver = driver
+        self.task = self.snapshot = self.key = None
+
+    def retire(self):
+        """A cancelled task may not have entered run() yet. Close that admission too."""
+        if self.snapshot and self.task.done():
+            self.snapshot = None
+            with self.driver.db:
+                self.driver.batches.end(self.key, "invalidated")
+
+    def cancel(self):
+        if self.task and not self.task.done():
+            self.task.cancel()
+
+    def check(self):
+        d = self.driver
+        scope, grant_id, binding, before, refs = self.snapshot
+        setting = d.current(scope)
+        current = d.grant(setting)
+        now = d.clock()
+        if self.key.startswith("chapter_") and not chapters.consent(d.db, scope, digest(binding)):
+            raise Rejected("authorization_changed")
+        if (not current or current["id"] != grant_id or setting["mode"] != "local"
+                or d.core.active or d.core.store.queued() or not d.batches.available(scope, now)
+                or d.core.store.persona.paused(scope[:2]) or stamp(d.db, scope) != before
+                or current["binding_hash"] != digest(binding) or d.api_binding(ready=False)[1] != binding
+                or not ledger.eligible(d.db, scope[:2], ledger.active(d.db, scope[:2]), refs, now)):
+            raise Rejected("invalidated")
+
+    def invalidate(self):
+        if self.snapshot and self.task and not self.task.done():
+            try:
+                self.check()
+            except (Rejected, sqlite3.Error, KeyError, ValueError):
+                self.cancel()
+
+    def after_turn(self):
+        """Start the correction check off the foreground path, without waiting for batch silence."""
+        d = self.driver
+        if (d.core.retiring or d.core.active or d.core.store.queued() or d.db.in_transaction
+                or (d.batches.task and not d.batches.task.done())):
+            return
+        try:
+            setting = d.current()
+            grant = d.grant(setting)
+            now = d.clock()
+            if (grant and setting["mode"] == "local" and json.loads(grant["binding"]).get("evolution") == SCHEMA
+                    and d.batches.available(d.scope_of(setting), now)):
+                with d.db:
+                    d.db.execute("BEGIN IMMEDIATE")
+                    self.schedule(setting, grant, now, brake_only=True)
+        except (Rejected, sqlite3.Error, KeyError, ValueError):
+            self.cancel()
+
+    def schedule(self, setting, grant, now, *, brake_only=False):
+        d, db = self.driver, self.driver.db
+        scope = d.scope_of(setting)
+        persona = d.core.store.persona
+        binding = json.loads(grant["binding"])
+        if (binding.get("evolution") != SCHEMA or persona.paused(scope[:2])
+                or d.batches.summary(grant)["used"] >= binding["batch_limit"]):
+            return
+        rows = db.execute("""
+            SELECT n.source_event_id,n.quiet_since,x.conversation_id,n.state FROM memory_inbox n
+            JOIN continuous_grants g ON g.id=n.grant_id JOIN experience_sources x USING(source_event_id)
+            WHERE g.binding_hash=? AND n.state IN ('done','pending') ORDER BY x.history_seq DESC LIMIT 48
+        """, (grant["binding_hash"],)).fetchall()
+        sessions = set()
+        for event, quiet, conversation, state in rows:
+            if conversation in sessions:
+                continue
+            sessions.add(conversation)
+            mode = "brake" if state == "pending" else "reflect"
+            if mode == "reflect" and (brake_only or now < quiet + 45_000):
+                continue
+            key = "grow_" + digest([mode, event])[:32]
+            if db.execute("SELECT 1 FROM memory_batches WHERE attempt_id=?", (key,)).fetchone():
+                continue
+            learned = {}
+            for field, (value, origin) in persona.values(scope[:2], setting["permission_version"],
+                                                         persona.current(scope[:2])).items():
+                row = ledger.origin(persona, scope[:2], origin)
+                if field in SURFACE and row and row["extractor"] == SCHEMA:
+                    learned[field] = json.loads(value)
+            if mode == "brake" and not learned:
+                continue
+            request = LiveMemoryContextRequest(scope, "", d.core.recipient, d.core.live.snapshot())
+            permission = continuity.grant(d.core.store, request)
+            if not permission or permission[1] != grant["binding_hash"]:
+                return
+            lines, focus = select(tuple(continuity.sources(d.core.store, request, permission, include_current=True)),
+                                  conversation, mode)
+            if not focus or focus[0].source != event:
+                continue
+            profile = persona.identity.get(scope[1])
+            description = profile["description"]
+            payload = dict(mode=mode, learned=learned, focus=list(range(1, len(focus)+1)),
+                           profile=description if mode == "reflect" and description and safe(description, 500) else "",
+                           memories=memories(db, lines, now) if mode == "reflect" else [],
+                           completed=[dict(id=i, session=r.conversation, day=r.day, owner=r.text)
+                                      for i, r in enumerate(lines, 1)])
+            aliases = {c: i for i, c in enumerate(dict.fromkeys(r.conversation for r in lines), 1)}
+            for item in payload["completed"]:
+                item["session"] = aliases[item["session"]]
+            return self.start(key, scope, grant, binding, payload, lines, focus, permission, now)
+        if not brake_only:
+            self.consolidate(scope, grant, binding, now)
+
+    def consolidate(self, scope, grant, binding, now):
+        d, db = self.driver, self.driver.db
+        approved = chapters.consent(db, scope, grant["binding_hash"])
+        if not approved:
+            return
+        prior = chapters.latest(db, scope[:2])
+        if prior and prior["status"] == "accepted" and now < prior["created_at"] + chapters.WEEK:
+            return
+        if db.execute("""SELECT 1 FROM memory_inbox n JOIN continuous_grants g ON g.id=n.grant_id
+                          WHERE g.binding_hash=? AND n.state IN ('pending','running')""",
+                      (grant["binding_hash"],)).fetchone():
+            return
+        request = LiveMemoryContextRequest(scope, "", d.core.recipient, d.core.live.snapshot())
+        permission = continuity.grant(d.core.store, request)
+        if not permission or permission[1] != grant["binding_hash"]:
+            return
+        profile = d.core.store.persona.identity.get(scope[1])
+        # Do not scan the archive every five seconds when the evidence has not changed.
+        fingerprint = (scope, permission, stamp(db, scope), day(now), profile["version"],
+                       tuple(prior[:3]) if prior else None, approved["after"])
+        if getattr(self, "scanned", None) == fingerprint:
+            return
+        self.scanned = fingerprint
+        originals = continuity.sources(d.core.store, request, permission, include_current=True)
+        lines = chapters.inputs(originals, approved["after"], now)
+        if len({r.conversation for r in lines}) < 2 or len({r.day for r in lines}) < 2:
+            return
+        refs = [r.ref() for r in lines]
+        if prior and prior["status"] == "accepted" and json.loads(prior["reason"])["refs"] == refs:
+            return
+        key = "chapter_" + digest([approved, profile["version"], refs, prior["id"] if prior else None, day(now)])[:32]
+        if db.execute("SELECT 1 FROM memory_batches WHERE attempt_id=?", (key,)).fetchone():
+            return
+        self.start(key, scope, grant, binding, chapters.payload(lines, profile["description"]),
+                   lines, (), permission, now)
+
+    def start(self, key, scope, grant, binding, payload, lines, focus, permission, now):
+        d, db = self.driver, self.driver.db
+        db.execute("INSERT INTO memory_batches VALUES (?,?,?,?,?,?,NULL,'running')",
+                   (key, grant["id"], grant["binding_hash"], MODEL, day(now), now))
+        self.snapshot = (scope, grant["id"], binding, stamp(db, scope), [r.ref() for r in lines])
+        self.key = key
+        self.task = d.batches.task = asyncio.create_task(self.run(key, payload, lines, focus, permission))
+        self.task.add_done_callback(lambda task: self.retire() if task is self.task else None)
+
+    async def run(self, key, payload, lines, focus, permission):
+        d = self.driver
+        scope, _, binding, _, _ = self.snapshot
+        state = "invalidated"
+        try:
+            self.check()
+            chapter = payload["mode"] == "chapters"
+            outbound = binding
+            if chapter:
+                approval = chapters.consent(d.db, scope, permission[1])
+                if not approval:
+                    raise Rejected("authorization_changed")
+                outbound = dict(binding, chapter_approval=approval["approval"])
+            guard = d.core.background_send("memory_batches", key, d.clock()+2000, self.check, d.clock)
+            async with asyncio.timeout(90):
+                raw = await d.core.gateway.messages(
+                    key, outbound, chapters.INSTRUCTION if chapter else INSTRUCTION,
+                    json.dumps(payload, ensure_ascii=False), guard)
+            result = chapters.parse(raw, lines) if chapter else parse(raw, payload["mode"], len(lines))
+            with d.db:
+                d.db.execute("BEGIN IMMEDIATE")
+                self.check()
+                if not d.db.execute("""SELECT 1 FROM memory_batches WHERE attempt_id=? AND state='running'
+                                        AND sent_at IS NOT NULL""", (key,)).fetchone():
+                    return
+                if chapter:
+                    chapters.save(d.core.store.persona, scope[:2], permission[0], lines, result, d.clock(), key)
+                    d.batches.end(key, "consolidated")
+                    return
+                if "summary" in result:
+                    from . import care, reply_status
+                    if care.active(d.db, scope, d.clock()):
+                        result["summary"] = reply_status.summary(focus[0].text, result["mood"])
+                if (result.get("proposal") and result["proposal"]["field"] not in SURFACE
+                        and chapters.consent(d.db, scope, permission[1])):
+                    result["proposal"] = None
+                ledger.apply(d.core.store.persona, scope[:2], permission[0], lines, focus, result, d.clock())
+                d.batches.end(key, "reflected")
+        except Rejected:
+            pass
+        except (TimeoutError, OSError, ProtocolError, sqlite3.Error, TypeError, ValueError, KeyError, RecursionError):
+            state = "failed"
+        finally:
+            self.snapshot = None
+            with d.db:
+                d.batches.end(key, state)

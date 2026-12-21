@@ -3,6 +3,9 @@
 struct FloatMotion {
     NSDictionary *rig = nil;
     NSString *clip = nil, *reaction = nil;
+    Salute salute;
+    bool hasInsets=false;
+    double finOrigin=-1;
     int cursor = 0, manual = 0;
     NSString *dismissed = nil, *replyCommand = nil;
     int replyFace = -1, blendFrom = 0;
@@ -16,7 +19,7 @@ struct FloatMotion {
     long long seen = 0;
 
     void step(Pose &p, double t, Event event, NSDictionary *packet, double invitation,
-              optional<double> mouth, bool narrating, unsigned viseme) {
+              optional<double> mouth, bool narrating, unsigned viseme, bool waveRequest=false) {
         NSString *phase = narrating ? @"speaking" : packet[@"phase"] ?: @"idle";
         bool speaking=[phase isEqual:@"speaking"], busy=![phase isEqual:@"idle"];
         id style=packet[@"style"];
@@ -87,8 +90,17 @@ struct FloatMotion {
                 p.frameKey=row[0];
                 p.mirror=[row[2] boolValue];
                 p.travel=advance ? [row[3] doubleValue] : 0;
+                if (hasInsets) { salute={}; finOrigin=-1; }
                 return;
             }
+        }
+        if (hasInsets) {
+            salute.step(p,t,(tapped && event.action==Event::tapHand) ||
+                        (pressed && event.action==Event::wave),waveRequest);
+            // Front restarts near neutral after a side/back clip. Face changes
+            // leave the loop clock untouched.
+            if (finOrigin<0) finOrigin=t;
+            p.fin=int(floor(fmod(max(t-finOrigin,0.),1.6)*20))%32;
         }
         if (t>=blink+.16) blink=t+4+arc4random_uniform(5001)*.001;
         if (packet && !invited) {
@@ -111,7 +123,7 @@ struct FloatMotion {
             p.faceBlend=1-smooth((t-blendAt)/.18);
             if (!p.faceBlend) blendAt=-1;
         }
-        if (!p.face && detailed) {
+        if (detailed && (!p.face || rig[@"eyeAtlases"])) {
             // Fast close, brief contact, slower release. Keep the old
             // full-contact instant for the existing five-second fixture.
             p.blink=smooth((t-blink+.116)/.116)-smooth((t-blink-.034)/.126);

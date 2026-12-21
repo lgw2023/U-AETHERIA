@@ -74,7 +74,8 @@ def memory_receipts(store, scope, grant, generation, *, display=None):
             (q.owner_id,q.character_id,x.source_event_id) AND e.permission_version=ch.permission_version
         LEFT JOIN continuous_results r ON r.evidence_id=e.id
         LEFT JOIN assisted_results m ON m.evidence_id=e.id
-        LEFT JOIN memory_candidates c ON c.id=coalesce(r.candidate_id,m.candidate_id)
+        LEFT JOIN memory_extractions manual ON manual.evidence_id=e.id
+        LEFT JOIN memory_candidates c ON c.id=coalesce(r.candidate_id,m.candidate_id,manual.candidate_id)
             AND c.permission_version=ch.permission_version
         LEFT JOIN memory_tombstones t ON t.memory_id=c.memory_id
         LEFT JOIN memory_reviews auto ON (auto.owner_id, auto.character_id, auto.request_key)=
@@ -82,6 +83,8 @@ def memory_receipts(store, scope, grant, generation, *, display=None):
         LEFT JOIN memory_versions saved ON saved.memory_id=c.memory_id AND saved.status='active'
             AND saved.permission_version=ch.permission_version
             AND (auto.id IS NULL OR saved.review_id=auto.id)
+            AND NOT EXISTS (SELECT 1 FROM memory_invalidations z
+                            WHERE (z.memory_id,z.version)=(saved.memory_id,saved.version))
         LEFT JOIN assisted_recall ar ON (ar.memory_id,ar.version)=(saved.memory_id,saved.version)
         LEFT JOIN memory_events ev ON (ev.memory_id,ev.version)=(saved.memory_id,saved.version)
         WHERE a.grant_id=? AND (q.owner_id,q.character_id,q.conversation_id)=(?,?,?)
@@ -92,42 +95,47 @@ def memory_receipts(store, scope, grant, generation, *, display=None):
     now = store.cognition_clock()
     rows = rows.fetchall()
     result = {}
+    operations = [r[0] for r in rows]
     if store.memory.category_policy:
         from .batch_receipts import receipts
-        result = receipts(store.db, scope, [r[0] for r in rows])
-        if rows and display is not None and store.db.execute("""
-            SELECT 1 FROM experience_sources x JOIN memory_inbox n USING(source_event_id)
-            WHERE x.operation=? AND n.state IN ('pending','running') AND n.expires_at>?
-        """, (rows[0][0], now)).fetchone():
-            display["pending_receipt"] = rows[0][0]
+        result = receipts(store.db, scope, operations)
+    # Keep compact per-turn state separate from the optional interactive receipts.
+    # One bounded lookup per snapshot, including batches with no candidate yet.
+    batches = {}
+    if store.memory.batch and operations:
+        batches = {op: (status, end, allowed, pending, saved)
+                   for op, status, end, allowed, pending, saved in store.db.execute("""
+            SELECT x.operation,n.state,n.expires_at,g.enabled,
+                   max(c.status='pending'), max(v.memory_id IS NOT NULL AND t.memory_id IS NULL)
+            FROM json_each(?) wanted JOIN experience_sources x ON x.operation=wanted.value
+            JOIN memory_inbox n USING(source_event_id)
+            JOIN continuous_grants g ON g.id=n.grant_id JOIN characters p ON p.id=x.character_id
+            LEFT JOIN memory_batch_items i USING(batch_id,source_no)
+            LEFT JOIN memory_candidates c ON c.id=i.candidate_id AND c.permission_version=p.permission_version
+            LEFT JOIN memory_tombstones t ON t.memory_id=c.memory_id
+            LEFT JOIN memory_versions v ON v.memory_id=c.memory_id AND c.status='accepted'
+                AND v.status='active' AND v.permission_version=p.permission_version
+                AND NOT EXISTS (SELECT 1 FROM memory_invalidations z
+                                WHERE (z.memory_id,z.version)=(v.memory_id,v.version))
+            WHERE (x.owner_id,x.character_id,x.conversation_id)=(?,?,?)
+            GROUP BY x.operation""", (json.dumps(operations), *scope))}
+    states = {}
     for (op, text, state, expiry, enabled, until, candidate, mid, forgotten, mode, automatic,
          version, summary, chat_enabled, qualifiers) in rows:
-        if op in result or (not automatic and not remember_request(text)):
+        if op in result:
             continue
-        if store.memory.batch:
-            batch = store.db.execute("""
-                SELECT n.state,n.expires_at,g.enabled,
-                       max(c.status='pending' AND c.permission_version=p.permission_version),
-                       max(c.status='accepted' AND c.permission_version=p.permission_version AND t.memory_id IS NULL)
-                FROM experience_sources x JOIN memory_inbox n USING(source_event_id)
-                JOIN continuous_grants g ON g.id=n.grant_id JOIN characters p ON p.id=x.character_id
-                LEFT JOIN memory_batch_items i USING(batch_id,source_no)
-                LEFT JOIN memory_candidates c ON c.id=i.candidate_id
-                LEFT JOIN memory_tombstones t ON t.memory_id=c.memory_id
-                WHERE x.operation=? GROUP BY n.source_event_id""", (op,)).fetchone()
-            if batch:
-                status, end, allowed, pending, saved = batch
-                if pending:
-                    result[op] = "review"
-                elif saved:
-                    result[op] = "saved"
-                elif status in ("pending","running") and now < end and allowed:
-                    result[op] = "queued"
-                else:
-                    result[op] = "not_saved"
-                continue
         receipt = "not_saved"
-        if candidate == "accepted" and mid and not forgotten:
+        if op in batches:
+            status, end, allowed, pending, saved = batches[op]
+            if pending:
+                receipt = "review"
+            elif saved:
+                receipt = "saved"
+            elif status in ("pending", "running") and now < end and allowed:
+                receipt = "queued"
+                if display is not None and op == operations[0]:
+                    display["pending_receipt"] = op
+        elif candidate == "accepted" and mid and not forgotten:
             if automatic and not version:
                 # The original version has been replaced. Retire both actions.
                 receipt = "updated"
@@ -136,14 +144,19 @@ def memory_receipts(store, scope, grant, generation, *, display=None):
                                summary=summary, chat_revoked=chat_enabled == 0)
                 if qualifiers and (day := json.loads(qualifiers).get("plan_day")):
                     receipt["plan_day"] = day
-            else:
+            elif version:
                 receipt = "chat_revoked" if chat_enabled == 0 else "saved"
         elif candidate == "pending":
             receipt = "review"
         elif (state in ("pending", "admitted") and enabled and mode == "local"
               and now < expiry and (not until or now < until)):
             receipt = "queued"
-        result[op] = receipt
+        if automatic or remember_request(text):
+            result[op] = receipt
+        else:
+            states[op] = receipt
+    if display is not None:
+        display["memory_states"] = states
     return result
 
 

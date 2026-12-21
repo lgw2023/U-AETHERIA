@@ -1,0 +1,94 @@
+"""Local civil time, evidence and delivery invariants without network access."""
+from datetime import datetime, timedelta, timezone
+import json
+from types import SimpleNamespace
+import unittest
+from unittest.mock import patch
+
+from aetheria_m0 import care, care_contract as contract, proactive_generation
+
+
+class Calendar(unittest.TestCase):
+    def setUp(self):
+        self.start = datetime(2026, 12, 21, tzinfo=timezone(timedelta(hours=8)))
+        self.midnight = int(self.start.timestamp()*1000)
+        self.plan = dict(day="2026-12-21", zone="+0800", time=self.midnight+900*60000,
+                         remind=None, midnight=self.midnight, original="我今天15:00去天文台，14:40提醒我。")
+
+    def phase(self, minute, opening=False):
+        now = self.start+timedelta(minutes=minute)
+        return contract.phase(self.plan, int(now.timestamp()*1000), now, opening)
+
+    def test_windows(self):
+        self.assertIsNone(self.phase(509, True))
+        self.assertEqual(self.phase(510, True), "today")
+        self.assertIsNone(self.phase(869))
+        self.assertEqual(self.phase(870), "today")
+        self.assertIsNone(self.phase(900))
+        self.assertEqual(self.phase(900, True), "elapsed")
+        self.assertIsNone(self.phase(1350, True))
+        self.assertEqual(self.phase(1440+510), "followup")
+        self.assertIsNone(self.phase(2880+510))
+
+    def test_request_time_and_timezone(self):
+        self.plan["remind"] = self.midnight+880*60000
+        self.assertIsNone(self.phase(879))
+        self.assertEqual(self.phase(880), "today")
+        self.assertIsNone(self.phase(885))
+        self.plan["zone"] = "+0900"
+        self.assertIsNone(self.phase(880))
+        self.assertIsNone(self.phase(880, True))
+
+    def test_date_without_confirmed_hour(self):
+        self.plan["time"] = None
+        self.assertIsNone(self.phase(880))
+        self.assertEqual(self.phase(880, True), "today")
+
+    def test_grounded_time(self):
+        row = dict(schema="care_calendar_v1", state="open", time="15:00", time_quote="15:00",
+                   remind="14:40", remind_quote="14:40", topic="天文台")
+        data = contract.review(json.dumps(row), self.plan)
+        self.assertEqual(data["time"], self.plan["time"])
+        for change in (dict(time_quote="15:01"), dict(time="16:00"), dict(remind="25:00"),
+                       dict(topic="医院"), dict(extra=1), dict(state="unknown")):
+            with self.assertRaises(ValueError):
+                contract.review(json.dumps(dict(row, **change)), self.plan)
+        for state in ("cancelled", "done", "declined", "uncertain", "moved"):
+            self.assertEqual(contract.review(json.dumps(dict(row, state=state)), self.plan), dict(state=state))
+
+    def test_invitation_requires_topic_time_and_independent_pass(self):
+        for text in ("喝咖啡吗？", "天文台别忘了。"):
+            self.assertIsNone(proactive_generation.care_invitation(json.dumps(dict(kind="speak", text=text)),
+                dict(topic="天文台", time="15:00", phase="today")))
+        self.assertFalse(contract.audited('{"schema":"care_audit_v1","pass":1}'))
+        self.assertFalse(contract.audited('{"schema":"care_audit_v1","pass":false}'))
+
+    def test_purpose_and_mention_are_extractive(self):
+        row = dict(schema="care_calendar_v1", state="open", time="15:00", time_quote="15:00",
+                   remind="14:40", remind_quote="14:40", topic="天文台", purpose="出门")
+        plan = dict(self.plan, original=self.plan["original"]+"出门。")
+        self.assertEqual(contract.review(json.dumps(row), plan)["purpose_length"], 2)
+        with self.assertRaises(ValueError):
+            contract.review(json.dumps(row), self.plan)
+        payload = dict(topic="天文台", time="15:00", phase="today", purpose="出门")
+        self.assertIsNone(proactive_generation.care_invitation(
+            json.dumps(dict(kind="speak", text="15:00 天文台，留点时间给你。")), payload))
+        with self.assertRaises(ValueError):
+            contract.mentioned('{"schema":"care_mention_v1","quote":"天文台"}', dict(owner="早", assistant="嗨"))
+
+    def test_priority(self):
+        now = self.midnight+880*60000
+        later = dict(self.plan, mid="a", remind=now, time=now+3600000)
+        earlier = dict(self.plan, mid="b", remind=None, time=now+60000)
+        for item in (later, earlier):
+            item.update(topic="画展", source="s", version=1, receipt="r", proof="p")
+        policy = SimpleNamespace(db=SimpleNamespace(execute=lambda *_: SimpleNamespace(fetchone=lambda: None)),
+            settings=lambda _: dict(version=1, paused_until=None, enabled=True, frequency="hourly"), store=None,
+            calendar=lambda _: self.start+timedelta(minutes=880), quiet=lambda *_: False,
+            context=SimpleNamespace(gate=lambda *_: None), frequencies=dict(hourly=3600000))
+        with patch.multiple(care, active=lambda *_: {"review": "accepted"}, latest=lambda *_: 1,
+                            plans=lambda *_: [earlier, later], read=lambda *_: {},
+                            materialize=lambda db, scope, p, cutoff: p):
+            self.assertEqual(care.choose(policy, (), now)[1]["mid"], "a")
+            later["remind"] = None
+            self.assertEqual(care.choose(policy, (), now, opening=True)[1]["mid"], "b")

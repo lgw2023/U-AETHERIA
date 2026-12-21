@@ -184,6 +184,20 @@ inline float2 hairUV(float2 p,float4 sway,Image hair) {
     p.xy-=float2(shift,0)+float2(12,-3)*sway.w*pendant;
     return p;
 }
+// Sample pixel centers inside one tile, never the adjacent key. The matte
+// covers the old arm even where the new silhouette exposes transparency.
+inline float4 motionInset(Image page,float4 base,float2 uv,float key,float4 rect,float2 guard) {
+    float2 q=uv-rect.xy;
+    float2 edge=min(q,rect.zw-q);
+    if (min(edge.x,edge.y)<=0) return base;
+    int i=(int(key)-1)%8;
+    float2 local=clamp(q,float2(.5),rect.zw-.5);
+    float4 patch=page.sample(linearZero,local+float2(i%4,i/4)*rect.zw);
+    float weight=smoothstep(0.f,7.f,min(edge.x,edge.y));
+    // Keep the original eye and mouth region, including during a face fade.
+    weight*=smoothstep(-3.f,3.f,max(guard.x-uv.x,uv.y-guard.y));
+    return mix(base,patch,weight);
+}
 inline float4 facePaint(float2 p, constant float4 *v, array<Image,18> tex, device const EyeData &data) {
     float head = smoothstep(0.f,360.f,1120-p.y);
     float angle = .035*v[0].x*head;
@@ -235,6 +249,7 @@ inline float4 facePaint(float2 p, constant float4 *v, array<Image,18> tex, devic
         if (v[1].z == 0) color = over(lips,color);
         else color.rgb = lips.rgb*color.a + (1-lips.a)*color.rgb;
     }
+    if(v[31].y) color=motionInset(tex[15],color,p*.5,v[31].y,float4(62,290,200,284),float2(188,393));
     return color;
 }
 inline float4 rightPaint(float2 local, constant float4 *v, array<Image,18> tex) {
@@ -409,16 +424,17 @@ inline float4 portraitLips(Image atlas,float2 p,constant float4 *v) {
     return over(lips,mouthTile(atlas,0,p));
 }
 inline float4 portraitPaint(Image atlas,float2 uv,float4 base,constant float4 *v,
+                            float blink,bool eyes,bool mouth,
                             device atomic_uint *status) {
     float2 eye=uv*2-float2(348,384), lip=uv*2-float2(498,564);
     float4 detail=0;
-    if (v[7].x && all(eye>=0) && all(eye<float2(384,192)))
+    if (eyes && all(eye>=0) && all(eye<float2(384,192)))
         // The portrait is sampled at ~0.44x. Integrate narrow lashes
         // over the output footprint instead of aliasing single-pixel ink.
         for (float y=-.55; y<1; y+=1.1)
             for (float x=-.55; x<1; x+=1.1)
-                detail+=.25*portraitEyes(atlas,eye+float2(x,y),v[1].x,v[6].xy);
-    if (v[7].y && all(lip>=0) && all(lip<float2(96,64))) {
+                detail+=.25*portraitEyes(atlas,eye+float2(x,y),blink,v[6].xy);
+    if (mouth && all(lip>=0) && all(lip<float2(96,64))) {
         float2 edge=min(lip,float2(96,64)-lip);
         float blend=smoothstep(0.f,9.f,min(edge.x,edge.y));
         detail=0;
@@ -434,7 +450,8 @@ inline float4 portraitPaint(Image atlas,float2 uv,float4 base,constant float4 *v
 // A single inverse map preserves shared coverage at every internal seam.
 // The vertical displacement has |d/dy| <= 18*1.5/135 = .2, so there is no fold.
 kernel void floatPaint(Image base [[texture(0)]], Image lid [[texture(1)]], Image vowel [[texture(2)]],
-                       Image prior [[texture(4)]], Image atlas [[texture(5)]],
+                       Image prior [[texture(4)]], Image atlas [[texture(5)]], Image oldEyes [[texture(6)]],
+                       Image arm [[texture(7)]], Image fin [[texture(8)]],
                        texture2d<float,access::write> dst [[texture(3)]],
                        device atomic_uint *status [[buffer(0)]], constant float4 *v [[buffer(1)]],
                        uint2 xy [[thread_position_in_grid]]) {
@@ -451,7 +468,7 @@ kernel void floatPaint(Image base [[texture(0)]], Image lid [[texture(1)]], Imag
     float2 priorUV=uv;
     float4 color;
     if (v[6].w) {
-        color=portraitPaint(atlas,uv,base.sample(linearZero,uv),v,status);
+        color=portraitPaint(atlas,uv,base.sample(linearZero,uv),v,v[1].x,v[7].x!=0,v[7].y!=0,status);
     } else {
         // Restrict following to the interior of each registered iris. The
         // displacement vanishes before the lash and the feathered patch border.
@@ -475,7 +492,13 @@ kernel void floatPaint(Image base [[texture(0)]], Image lid [[texture(1)]], Imag
             color=mix(color,detail,smoothstep(0.f,lip?4.f:7.f,min(edge.x,edge.y)));
         }
     }
-    if (v[6].z>0) color=mix(color,prior.sample(linearZero,priorUV),v[6].z);
+    if (v[6].z>0) {
+        float4 old=prior.sample(linearZero,priorUV);
+        if (v[7].z) old=portraitPaint(oldEyes,priorUV,old,v,v[7].w,true,v[7].z==2,status);
+        color=mix(color,old,v[6].z);
+    }
+    if(v[10].x) color=motionInset(arm,color,uv,v[10].x,float4(60,230,260,320),float2(182,321));
+    if(v[10].y) color=motionInset(fin,color,uv,v[10].y,float4(342,376,200,228),float2(600,0));
     if (v[1].w || !all(isfinite(color)) || any(color.rgb>color.a+.006) ||
         (color.a>0 && (any(xy<2) || xy.x>=574 || xy.y>=766)))
         atomic_fetch_or_explicit(status,1,memory_order_relaxed);

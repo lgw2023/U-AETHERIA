@@ -50,6 +50,9 @@ struct Ticket {
     double deadline;
     CAMetalLayer *surface;
     NSUInteger speechRevision=0;
+#ifdef METAL_PROFILE
+    double start=0, posed=0, encoded=0, gpu=0, completed=0, resumed=0;
+#endif
 };
 // The extra draw, if required, uses only our own audited BGRA composite.
 // Do not sample the window server or infer presentation from a callback.
@@ -249,6 +252,7 @@ struct PulseFrame {
     _motion.stage.index = r.pool.floating ? nil : r.pool.index;
     _motion.floating = {};
     _motion.floating.rig = r.pool.floating;
+    _motion.floating.hasInsets = r.pool.floating && r.pool.insets;
     _motion.nextFloat = _motion.floating;
     TapZones zones;
     if (r.pool.floating) {
@@ -272,6 +276,11 @@ struct PulseFrame {
                                                block:^(NSTimer *t) {
                                                  [self tick];
                                                }];
+#ifdef NATIVE_DESKTOP
+    // Keep the same timer alive while AppKit tracks menus and drags.
+    // The main-queue audit callback already runs in these modes.
+    [NSRunLoop.mainRunLoop addTimer:_timer forMode:NSEventTrackingRunLoopMode];
+#endif
 }
 - (NSArray *)anchor {
     NSRect r = _window.frame;
@@ -424,7 +433,13 @@ struct PulseFrame {
         _busy = NO;
         return;
     }
+#ifdef METAL_PROFILE
+    double acquire=mono();
+#endif
     id<CAMetalDrawable> drawable = [_surface nextDrawable];
+#ifdef METAL_PROFILE
+    double acquired=mono();
+#endif
     if (!drawable || drawable.layer != _surface || ![self valid:f]) {
         _motion.attention = _previous;
         _motion.changed = true;
@@ -451,9 +466,17 @@ struct PulseFrame {
                 destinationBytesPerRow:4*r->w destinationBytesPerImage:4*r->w*r->h];
     }
     [b endEncoding];
+    // Releasing an uncommitted buffer or drawable can invoke its handlers.
+    // A retired candidate may even share its sequence with the next attempt.
+    auto submitted = make_shared<atomic_bool>(false);
     [drawable addPresentedHandler:^(id<MTLDrawable> d) {
+      if (!submitted->load()) return;
       bool success = d.drawableID == token;
       double timestamp = d.presentedTime;
+#ifdef METAL_PROFILE
+      if (success && f.start)
+          fprintf(stderr,"PRESENT %ld %.9f %.9f\n",long(f.sequence),mono(),timestamp);
+#endif
 
       dispatch_async(dispatch_get_main_queue(), ^{
         if (success && f.epoch == self->_epoch && f.surface == self->_surface) {
@@ -477,10 +500,12 @@ struct PulseFrame {
       });
     }];
     [cmd addCompletedHandler:^(Command done) {
+      if (!submitted->load()) return;
+      bool completed = done.status == MTLCommandBufferStatusCompleted;
       dispatch_async(dispatch_get_main_queue(), ^{
         if (f.epoch != self->_epoch)
             return;
-        if (done.status != MTLCommandBufferStatusCompleted) {
+        if (!completed) {
             [self fail:16];
             return;
         }
@@ -488,6 +513,12 @@ struct PulseFrame {
         if (sample) { sample->completed = true; [self joinPulse:sample]; }
       });
     }];
+#ifdef METAL_RETIRE_TEST
+    if (retireBeforeCommit) {
+        --retireBeforeCommit;
+        f.deadline=0;
+    }
+#endif
     if (![self valid:f]) {
         _motion.attention = _previous;
         _motion.changed = true;
@@ -497,8 +528,23 @@ struct PulseFrame {
     }
     [self removeRedraw];
     _sampleFrame = sample;
+#ifdef METAL_PROFILE
+    double submit=mono();
+#endif
+    submitted->store(true);
     [cmd presentDrawable:drawable];
     [cmd commit];
+#ifdef METAL_PROFILE
+    if (f.start) {
+        double committed=mono();
+        auto c=r->pool.costs;
+        fprintf(stderr,"PUBLISH %ld %.9f %.9f %.9f %.9f %.9f %.9f %.9f %.9f %.9f %.9f %.9f %.9f "
+                       "%u %u %u %zu %d %d %d\n",
+                long(f.sequence),f.start,f.posed,f.encoded,f.gpu,f.completed,f.resumed,
+                acquire,acquired,submit,committed,c.decode,c.upload,c.misses,c.evictions,c.atlases,
+                r->pool.resident,p.face,p.salute,p.fin);
+    }
+#endif
     if (_desktop && p.travel) {
         [self cancelPulse];
         NSRect bounds = (_window.screen ?: NSScreen.mainScreen).visibleFrame;
@@ -718,12 +764,16 @@ struct PulseFrame {
     _poseMS += (posed - now) * 1000;
     // Only the front and waving views are eligible for a stage pulse.
     bool outfitOK = !r->pool.file || p.face<8 ||
-                    (p.work && p.wave<0 && _motion.pending.workReply==p.face);
+                    (p.work && p.wave<0 && (_motion.pending.workReply==p.face ||
+                    (p.salute>=0 && _motion.pending.salute.automatic)));
     bool pulse = outfitOK && _invitation && !_proof && !p.touch && p.walk < 0 && p.book < 0 &&
                  _motion.contribution > .25;
     bool fault = [_mode isEqual:@"fault"] && _seq == 4;
 #ifdef METAL_INVITE_AUDIT_FAULT
     fault |= pulse;
+#endif
+#ifdef METAL_PROFILE
+    r->pool.costs={};
 #endif
     auto cmd = r->encode(first, fault);
     bool readback = compare;
@@ -765,10 +815,24 @@ struct PulseFrame {
     }
     double encoded = mono();
     _encodeMS += (encoded - posed) * 1000;
+#ifdef METAL_PROFILE
+    f.start=now;
+    f.posed=posed;
+    f.encoded=encoded;
+#endif
     [cmd addCompletedHandler:^(Command done) {
+#ifdef METAL_PROFILE
+      double completed=mono();
+#endif
       dispatch_async(dispatch_get_main_queue(), ^{
         if (f.epoch != self->_epoch)
             return;
+#ifdef METAL_PROFILE
+        Ticket measured=f;
+        measured.completed=completed;
+        measured.resumed=mono();
+        measured.gpu=done.GPUEndTime-done.GPUStartTime;
+#endif
         self->_auditMS += (mono() - encoded) * 1000;
         self->_gpuMS += (done.GPUEndTime - done.GPUStartTime) * 1000;
         unsigned *status = (unsigned *)r->status.contents;
@@ -783,7 +847,11 @@ struct PulseFrame {
                                error:nil],
                   "sample");
         }
+#ifdef METAL_PROFILE
+        [self publish:measured row:p time:t renderer:r proof:pixels];
+#else
         [self publish:f row:p time:t renderer:r proof:pixels];
+#endif
       });
     }];
     [cmd commit];
@@ -962,7 +1030,7 @@ struct PulseFrame {
 #endif
 - (void)consume:(NSDictionary *)packet {
     NSString *prior = self->_motion.packet[@"command_id"];
-    BOOL accepted = !self->_paused && !self->_stopped && self->_motion.accept(packet, wall());
+    BOOL accepted = !self->_paused && !self->_stopped && self->_motion.acceptBound(packet, wall());
     if (self->_desktop) {
         id inv = accepted ? packet[@"invite"] : nil;
         NSString *event = inv == NSNull.null ? nil : inv[@"event_id"];
@@ -1027,10 +1095,7 @@ struct PulseFrame {
     _motion.binding = [NSJSONSerialization JSONObjectWithData:[args[4] dataUsingEncoding:NSUTF8StringEncoding]
                                                       options:0
                                                         error:nil];
-    check(exact(_motion.binding, @[ @"core_epoch", @"presentation_generation" ]) &&
-              hexID(_motion.binding[@"core_epoch"], 32) &&
-              positive(_motion.binding[@"presentation_generation"]),
-          "binding");
+    check(Motion::validBinding(_motion.binding), "binding");
     _generation = [_motion.binding[@"presentation_generation"] integerValue];
     NSString *token = NSProcessInfo.processInfo.environment[@"AETHERIA_DEV_METAL_DESKTOP"];
 #endif
@@ -1110,6 +1175,12 @@ struct PulseFrame {
                !self->_stopped && !self->_paused;
     };
     desktop.apply = ^(NSDictionary *binding, id packet) {
+        // NSNumber compares true equal to 1. Reject malformed scopes before
+        // comparing, and never clear sequence history on a malformed frame.
+        if (binding && !Motion::validBinding(binding)) {
+            [self consume:nil];
+            return;
+        }
         binding = binding ?: @{};
         if (![self->_motion.binding isEqual:binding]) {
             [self cancelPulse];
@@ -1150,8 +1221,7 @@ struct PulseFrame {
         self->_displayed = 0;
         self->_pulsing = NO;
         [self open];
-        self->_motion.floating.seen = [self->_motion.packet[@"sequence"] longLongValue];
-        self->_motion.floating.reviewing = [self->_motion.packet[@"hasPendingReflection"] boolValue];
+        self->_motion.seedFeedback();
         [self->_window orderFrontRegardless];
         [desktop positionBadges];
     };
@@ -1271,9 +1341,25 @@ int main(int argc, char **argv) {
             for (double direction:{-1.,1.}) for (double blink:{0.,.5,1.})
                 probe({.g=direction,.blink=blink,.dy=-direction,.open=.5});
         }
+        if (r.pool.insets) {
+            for (int i=0;i<48;i++) @autoreleasepool {
+                Pose p;
+                p.salute=i;
+                if (r.pool.floating) p.fin=i%32;
+                else { p.work=true; p.face=8; }
+                probe(p);
+            }
+        }
         if (r.pool.floating) {
             for (NSString *key in r.pool.images) @autoreleasepool {
-                if (![key isEqual:r.pool.floating[@"portrait"]]) probe({.frameKey=key});
+                if (!floatDetail(r.pool.floating,key)) probe({.frameKey=key});
+            }
+            NSArray *faces=r.pool.floating[@"faces"];
+            for (int i=1;i<faces.count;i++) if (FaceBinding::atlas(r.pool.floating,i)) {
+                for (double blink:{0.,.5,1.}) @autoreleasepool {
+                    probe({.g=1,.face=i,.blink=blink,.dy=-1});
+                    probe({.g=-1,.face=i,.blink=blink,.dy=1,.articulating=true,.lips={0,1}});
+                }
             }
             probe({.blink=1,.open=1});
             if (r.pool.floating[@"portrait"]) for (unsigned i=0;i<7;++i) {

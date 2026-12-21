@@ -123,6 +123,11 @@ class Core:
         self.assisted = AssistedMemory(self)
         self.reflection = AssistedPersona(self)
         self.continuous = ContinuousMemory(self)
+        if self.natural_chat:
+            from .care_worker import CareWorker
+            self.store.care = self.proactive.care = CareWorker(self)
+        for domain in (store.persona, store.relationship, store.emotion):
+            domain.natural_chat = self.natural_chat
         self.store.persona.reflection_use = self.reflection.text_receipt
         self.store.cognitive.assisted_binding = self.assisted.binding
         self.proactive.generator = self.generation_driver
@@ -222,8 +227,19 @@ class Core:
                 if not db.in_transaction:
                     raise Rejected("invalidated")
                 now = clock()
-                changed = db.execute(f"UPDATE {table} SET sent_at=? WHERE attempt_id=? AND sent_at IS NULL AND {state}",
-                                     (now, attempt)).rowcount
+                if table == "memory_batches" and attempt.startswith("review_"):
+                    # The single running extraction owns its evidence. Charge its
+                    # one optional second send as a sealed, source-free record.
+                    from .batch_memory import day
+                    changed = db.execute("""
+                        INSERT OR IGNORE INTO memory_batches
+                        SELECT ?, b.grant_id, b.binding_hash, json_extract(g.binding,'$.review_model'), ?, ?, ?, 'review_sent'
+                        FROM memory_batches b JOIN continuous_grants g ON g.id=b.grant_id
+                        WHERE b.attempt_id=? AND b.state='running' AND b.sent_at IS NOT NULL
+                    """, (attempt, day(now), now, now, attempt.removeprefix("review_"))).rowcount
+                else:
+                    changed = db.execute(f"UPDATE {table} SET sent_at=? WHERE attempt_id=? AND sent_at IS NULL AND {state}",
+                                         (now, attempt)).rowcount
                 if changed != 1:
                     raise Rejected("invalidated")
                 check_window()
@@ -533,6 +549,9 @@ class Core:
                     prepared=prepared,
                 )
                 history, metadata = snapshot.document, snapshot.metadata
+                if snapshot.manifest.get("care_sources"):
+                    from .care import commit
+                    commit(self.store, scope, snapshot.manifest, self.store.cognitive.clock())
                 self.context_operation = pending[1]
             else:
                 restricted = bool(pending and scope != LEGACY and current_only(pending[2]))
@@ -557,6 +576,7 @@ class Core:
             self.generation_driver.revoke_service()
             self.assisted.revoke_service()
             self.reflection.revoke_service()
+            self.continuous.evolution.cancel()
             self.continuous.revoke_service()
         self.store.retire_queue("", cause)
         if self.active:
@@ -854,6 +874,8 @@ class Core:
                 adapter.release_attempt()
             adapter.used_at = time.monotonic()
             self.active = self.checkpoint = self.interrupt_target = None
+            if settled and self.natural_chat:
+                asyncio.get_running_loop().call_soon(self.continuous.evolution.after_turn)
         elif kind == "delta":
             if row["turn_state"] == "running" and row["attempt"] == frame["attemptId"]:
                 text = frame["text"]
@@ -1168,6 +1190,28 @@ class Core:
             finally:
                 if self.hybrid_recall:
                     self.hybrid_recall.invalidate_if_changed(self.store)
+                if getattr(self.proactive, "care", None) and self.proactive.care.job:
+                    self.proactive.care.invalidate()
+                if self.continuous.evolution.snapshot:
+                    self.continuous.evolution.invalidate()
+                method = str(request.get("method", ""))
+                if self.natural_chat and method in ("cognition_revoke", "cognition_mode"):
+                    from . import care
+                    scope = tuple(request.get(k) for k in Scope._fields)
+                    if all(scope) and care.read(self.store.db, scope, "grant").get("review"):
+                        if not self.continuous.grant(self.continuous.current(scope)):
+                            with self.store.db:
+                                care.write(self.store.db, scope, "grant", paused=True)
+                if self.natural_chat and (method in (RESET, "memory_review", "memory_review_guarded",
+                        "cognition_ignore", "cognition_revoke", "cognition_mode", "cognition_resolve",
+                        "assisted_recall_set", "conversation_archive", "conversation_archive_receipted")
+                        or method.startswith(("character_edit", "character_archive"))
+                        or method.startswith("cognition_") and method.endswith("_authorize")):
+                    from .evolution_ledger import retire_invalid
+                    if self.hybrid_recall:
+                        self.hybrid_recall.episodes.close()
+                    with self.store.db:
+                        retire_invalid(self.store.db, self.continuous.clock())
 
     def warm_scope(self, scope):
         engine = self.hybrid_recall
