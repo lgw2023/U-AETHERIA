@@ -48,10 +48,13 @@ def withdraw(db, scope, correction, witnesses, *, tokens=(), now=None):
             if (not row["source_hash"] or not allowed(row["content"], row["source_hash"])
                     or row["dialogue"] and not allowed_pair(row)):
                 continue
-            if row["source_event_id"] in roots:
-                ordinary.add(row["source_event_id"])
+            event = row["source_event_id"]
             if any(t and (t in row["content"] or row["dialogue"] and t in row["reply"]) for t in tokens):
-                sources.add(row["source_event_id"])
+                sources.add(event)
+            # The extractor can classify the same practice as a second
+            # candidate. Both echoes and primaries remain directly denied.
+            if event in sources and event != correction.source:
+                ordinary.add(event)
     sources = sorted({correction.source, *sources})
     care.write(db, (*scope[:2], correction.conversation), "withdraw/" + digest(sources),
                blocked_sources=sources, background_only=sorted(ordinary))

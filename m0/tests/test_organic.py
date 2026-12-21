@@ -230,3 +230,23 @@ class Paired(unittest.IsolatedAsyncioTestCase):
                 ("接着聊聊吧。", .548, .433, .544, "ordinary")):
             scores = {("need", "rest"): rest, ("need", "hurt"): hurt, ("need", "ordinary"): chat}
             self.assertEqual(intent(None, scores, query), expected)
+
+    def test_echo_is_denied_but_may_be_incidental_background(self):
+        a = self.interaction(1, "灯罩", "我选磨砂", "能保留光影过渡")
+        b = self.interaction(2, "台灯", "磨砂也好看", "不容易刺眼")
+        primary, echo = a["refs"][0], b["refs"][0]
+        stop = continuity.Line(b["refs"][1]["source"], b["session"], 9, b["day"],
+                               "撤回磨砂", "", echo["binding"])
+        with self.db:
+            projection_gate.withdraw(self.db, self.pair, stop, {primary["source"]},
+                                     tokens=["磨砂"], now=self.now)
+        blocked = projection_gate.denied(self.db, self.pair)
+        self.assertTrue({primary["source"], echo["source"], stop.source} <= blocked)
+        self.assertFalse(continuity.valid(self.store, self.scope, 1, [echo], self.now))
+        soft = projection_gate.ordinary_background(self.store, self.scope,
+                dict(episode_sources=[primary, echo]), blocked, self.now)
+        self.assertEqual(soft, {primary["source"], echo["source"]})
+        with self.db:
+            self.db.execute("UPDATE conversation_turns SET withdrawn_at=1 WHERE conversation_id=?", (b["session"],))
+        self.assertFalse(projection_gate.ordinary_background(self.store, self.scope,
+                         dict(episode_sources=[echo]), blocked, self.now))
