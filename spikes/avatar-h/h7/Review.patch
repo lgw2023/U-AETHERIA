@@ -60,7 +60,7 @@
 @@ -160 +152 @@
 -            title(input.titles[input.scene] + (input.held ? "   Ⅱ":"   ·   ← →"))
 +            title(["日常","持读","收书 E"+String(input.scene-1)][selection.rawValue])
-@@ -162,11 +154,6 @@
+@@ -162,18 +154,8 @@
 -        var pose = input.score.pose
 -        var face = input.score.mix.current
 -        if input.painted && !input.held && !input.reduced {
@@ -72,19 +72,20 @@
 -            if !motionPrimed {
 -                _ = motion.step(t-1/60,Signal(state:.idle,gaze:nil),reduce:false)
 -                motionPrimed = true
-+        let voice = input.automatic && mode == .hold && age.truncatingRemainder(dividingBy:4)<2
-+        let slot = voice ? Int(max(0,age)*5)%9 : input.phone
-+        // Fixed substeps. Invalidation resets phase, never replay hidden time.
-+        while phase >= 0.49999 {
-+            if !input.held && !input.reduced {
-+                acting.step(mode,max(1,input.scene-1),slot,slot == nil ? 0 : 0.72+0.25*sin(age*18),1/120)
-@@ -174,6 +161 @@
+-            }
 -            let body = motion.step(t,Signal(state:.idle,gaze:nil),reduce:false)
 -            pose.breath = body.breath
 -            pose.shoulders = body.shoulders
 -            pose.hair = body.hair
 -            pose.locks = body.locks
 -            pose.blink = max(pose.blink,body.blink)
++        let voice = input.automatic && mode == .hold && age.truncatingRemainder(dividingBy:4)<2
++        let slot = voice ? Int(max(0,age)*5)%9 : input.phone
++        // Fixed substeps. Invalidation resets phase, never replay hidden time.
++        while phase >= 0.49999 {
++            if !input.held && !input.reduced {
++                acting.step(mode,max(1,input.scene-1),slot,slot == nil ? 0 : 0.72+0.25*sin(age*18),1/120)
++            }
 +            phase -= 0.5
 @@ -181,2 +163,6 @@
 -        if last?.status == .error { throw Failure("GPU") }
@@ -100,45 +101,34 @@
 -            trace.event("busy",id,t)
 -            return
 -        }
-@@ -198,0 +181,10 @@
-+        var restore: (() -> Void)?
-+        if overlap {
-+            guard renderer.canBorrow else {
-+                trace.event("busy",id,t)
-+                return
-+            }
-+            restore = try renderer.borrowStream()
-+            trace.event("spill",id,t)
-+        }
-+        defer { restore?() }
-@@ -199,0 +192,3 @@
+@@ -199,0 +182,3 @@
 +        if let parts = loader.current {
 +            try loader.pass.encode(cmd,drawable.texture,parts,input.reduced ? .zero:acting.offset)
 +        }
-@@ -223 +218 @@
+@@ -223 +208 @@
 -        trace.event("commit",id,committed,Double(g),Double(input.scene*1000+input.tick))
 +        trace.event("commit",id,committed,Double(g),Double(mode.rawValue))
-@@ -224,0 +220,4 @@
+@@ -224,0 +210,4 @@
 +        if lastMode != mode {
 +            trace.event("switch",id,Double(mode.rawValue),Double(renderer.resident+(loader.current?.cost ?? 0)),Double(loader.peak))
 +        }
 +        lastMode = mode
-@@ -236 +235,4 @@
+@@ -236 +225,4 @@
 -            trace.finish { ok in done(ok && drained) }
 +            last = nil
 +            let released = loader.close()
 +            trace.event("release",loader.refused,released ? 1:0,Double(loader.peak),Double(renderer.loading))
 +            trace.finish { ok in done(ok && drained && released && self.loader.refused==0) }
-@@ -319 +321 @@
+@@ -319 +311 @@
 -    init(_ renderer: StageH6, seconds: Double?) throws {
 +    init(_ renderer: StageH6, _ pass: ReadingPass, seconds: Double?) throws {
-@@ -326 +328 @@
+@@ -326 +318 @@
 -        playback = Playback(renderer,surface,try Trace(seconds != nil))
 +        playback = Playback(renderer,pass,surface,try Trace(seconds != nil))
-@@ -332 +334 @@
+@@ -332 +324 @@
 -            playback.title = { [weak self] name in DispatchQueue.main.async { self?.window?.title = "H6   "+name } }
 +            playback.title = { [weak self] name in DispatchQueue.main.async { self?.window?.title =  "H7A   "+name } }
-@@ -356 +358,9 @@
+@@ -356 +348,9 @@
 -            playback.trace.event("motion",0,from,from+60)
 +            playback.trace.event("motion",0,from,from+(seconds>75 ? 120:60))
 +            if seconds >= 60 {
@@ -149,23 +139,23 @@
 +                    playback.work.async { playback.input.held = false }
 +                }
 +            }
-@@ -372 +382,2 @@
+@@ -372 +372,2 @@
 -            panel.setFrameOrigin(NSPoint(x:area.maxX-panel.frame.width-12,y:area.minY+12))
 +            let gap: CGFloat = CommandLine.arguments.last == "--pipe" ? 332 : 12
 +            panel.setFrameOrigin(NSPoint(x:area.maxX-panel.frame.width-gap,y:area.minY+12))
-@@ -375 +386,5 @@
+@@ -375 +376,5 @@
 -            DispatchQueue.main.asyncAfter(deadline:.now()+4) { panel.orderOut(nil) }
 +            DispatchQueue.main.asyncAfter(deadline:.now()+4) { [weak self] in
 +                self?.clock?.finish {
 +                    DispatchQueue.main.asyncAfter(deadline:.now()+0.06) { panel.orderOut(nil) }
 +                }
 +            }
-@@ -392 +407,3 @@
+@@ -392 +397,3 @@
 -                self?.clock?.finish { panel.close() }
 +                self?.clock?.finish {
 +                    DispatchQueue.main.asyncAfter(deadline:.now()+0.06) { panel.close() }
 +                }
-@@ -413 +430,7 @@
+@@ -413 +420,7 @@
 -    func windowDidChangeScreen(_ notification: Notification) { recordDisplay(); resize() }
 +    func windowDidChangeScreen(_ notification: Notification) {
 +        recordDisplay()
@@ -174,10 +164,10 @@
 +        if playback.surface.contentsScale != (window?.backingScaleFactor ?? 1)
 +            || playback.surface.drawableSize != convertToBacking(bounds).size { resize() }
 +    }
-@@ -439 +462 @@
+@@ -439 +452 @@
 -        case 36: playback.invalidate(visible) { if $0.scene < 9 || (11...13).contains($0.scene) { $0.freeze() } }
 +        case 36: playback.invalidate(visible) { $0.freeze() }
-@@ -441,0 +465,7 @@
+@@ -441,0 +455,7 @@
 +            if let key=event.charactersIgnoringModifiers, let i=Int(key), (0...9).contains(i) {
 +                playback.invalidate(visible) {
 +                    $0.automatic = false

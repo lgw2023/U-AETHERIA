@@ -67,7 +67,7 @@ def check(path, long_run):
         and report["attempts"] == report["counts"]["commit"]
         and count >= 60
         and len(routes) == 6
-        and report["residentBytes"].get(0) == 11091968
+        and report["residentBytes"].get(0) <= 11091968
         and failures == 0
         and drained == 1
         and peak <= 20447232

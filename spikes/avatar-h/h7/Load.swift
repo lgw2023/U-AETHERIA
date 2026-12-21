@@ -53,7 +53,7 @@ final class ReadingPass {
 
   func load(_ mode: Reading, old: Int) throws -> SetOfParts {
     try require(mode != .daily, "no daily pages")
-    let p = try SetOfParts(mode, scene, queue.device, base + old + Budget.spare)
+    let p = try SetOfParts(mode, scene, queue.device, base + old)
     try autoreleasepool {
       let d = MTLTextureDescriptor.texture2DDescriptor(
         pixelFormat: Renderer.format, width: 64, height: 64, mipmapped: false)
@@ -92,7 +92,7 @@ final class Loader {
   var mode: Reading { current?.pose ?? .daily }
   init(_ pass: ReadingPass) {
     self.pass = pass
-    peak = pass.base + Budget.spare
+    peak = pass.base
   }
   private func retire(_ set: SetOfParts?) {
     for t in set?.textures ?? [] { checks.append({ [weak t] in t == nil }) }
