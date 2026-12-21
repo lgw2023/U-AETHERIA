@@ -1,0 +1,85 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 904" width="1280" height="904" role="img" aria-labelledby="title info">
+  <title id="title">H8A 同头高对照</title>
+  <desc id="info">纵轴从发顶向下，每格一头高。H01 只到腰线。R09、R11、R12 与 H04 依次约 7.57、7.98、8.2、8.6 头身。</desc>
+  <rect width="1280" height="904" fill="#faf9f5"/>
+  <g font-family="PingFang SC,Microsoft YaHei,sans-serif" fill="#20394e">
+    <text x="48" y="54" font-size="32" fill="#20394e" text-anchor="start" font-weight="600">H8A   /   主发顶对齐后，腰扣高度相差约半个头</text>
+    <text x="48" y="91" font-size="19" fill="#20394e" text-anchor="start" font-weight="500">1 H = 主发顶到颏底，不计呆毛。纵轴沿画面向下。衣料端点为近似读数。</text>
+    <line x1="785" x2="811" y1="84.0" y2="84.0" stroke="#ad671b" stroke-width="6"/>
+    <text x="820" y="91" font-size="17" fill="#20394e" text-anchor="start" font-weight="500">腰扣</text>
+    <line x1="898" x2="924" y1="84.0" y2="84.0" stroke="#875c91" stroke-width="6"/>
+    <text x="933" y="91" font-size="17" fill="#20394e" text-anchor="start" font-weight="500">短裤边</text>
+    <line x1="1011" x2="1037" y1="84.0" y2="84.0" stroke="#16796f" stroke-width="6"/>
+    <text x="1046" y="91" font-size="17" fill="#20394e" text-anchor="start" font-weight="500">靴口</text>
+    <line x1="1124" x2="1150" y1="84.0" y2="84.0" stroke="#243d58" stroke-width="6"/>
+    <text x="1159" y="91" font-size="17" fill="#20394e" text-anchor="start" font-weight="500">靴底</text>
+    <text x="82" y="180" font-size="16" fill="#4c6172" text-anchor="end" font-weight="500">0 H</text>
+    <line x1="105" x2="1230" y1="174.0" y2="174.0" stroke="#cdd6db" stroke-width="1"/>
+    <text x="82" y="247" font-size="16" fill="#4c6172" text-anchor="end" font-weight="500">1 H</text>
+    <line x1="105" x2="1230" y1="241.0" y2="241.0" stroke="#cdd6db" stroke-width="1"/>
+    <text x="82" y="314" font-size="16" fill="#4c6172" text-anchor="end" font-weight="500">2 H</text>
+    <line x1="105" x2="1230" y1="308.0" y2="308.0" stroke="#cdd6db" stroke-width="1"/>
+    <text x="82" y="381" font-size="16" fill="#4c6172" text-anchor="end" font-weight="500">3 H</text>
+    <line x1="105" x2="1230" y1="375.0" y2="375.0" stroke="#cdd6db" stroke-width="1"/>
+    <text x="82" y="448" font-size="16" fill="#4c6172" text-anchor="end" font-weight="500">4 H</text>
+    <line x1="105" x2="1230" y1="442.0" y2="442.0" stroke="#cdd6db" stroke-width="1"/>
+    <text x="82" y="515" font-size="16" fill="#4c6172" text-anchor="end" font-weight="500">5 H</text>
+    <line x1="105" x2="1230" y1="509.0" y2="509.0" stroke="#cdd6db" stroke-width="1"/>
+    <text x="82" y="582" font-size="16" fill="#4c6172" text-anchor="end" font-weight="500">6 H</text>
+    <line x1="105" x2="1230" y1="576.0" y2="576.0" stroke="#cdd6db" stroke-width="1"/>
+    <text x="82" y="649" font-size="16" fill="#4c6172" text-anchor="end" font-weight="500">7 H</text>
+    <line x1="105" x2="1230" y1="643.0" y2="643.0" stroke="#cdd6db" stroke-width="1"/>
+    <text x="82" y="716" font-size="16" fill="#4c6172" text-anchor="end" font-weight="500">8 H</text>
+    <line x1="105" x2="1230" y1="710.0" y2="710.0" stroke="#cdd6db" stroke-width="1"/>
+    <text x="82" y="783" font-size="16" fill="#4c6172" text-anchor="end" font-weight="500">9 H</text>
+    <line x1="105" x2="1230" y1="777.0" y2="777.0" stroke="#cdd6db" stroke-width="1"/>
+    <text x="213" y="145" font-size="23" fill="#20394e" text-anchor="middle" font-weight="600">H01</text>
+    <line x1="213" x2="213" y1="174.0" y2="329.4" stroke="#a4b5bd" stroke-width="3"/>
+    <line x1="213" x2="213" y1="174.0" y2="241.0" stroke="#27586d" stroke-width="12"/>
+    <line x1="172.0" x2="254.0" y1="315.4" y2="315.4" stroke="#ad671b" stroke-width="6"/>
+    <text x="261" y="321.37" font-size="17" fill="#ad671b" text-anchor="start" font-weight="600">2.11</text>
+    <text x="213" y="398.45000000000005" font-size="17" fill="#647785" text-anchor="middle" font-weight="500">腰下无定稿</text>
+    <text x="213" y="815" font-size="18" fill="#20394e" text-anchor="middle" font-weight="500">现版半身</text>
+    <text x="438" y="145" font-size="23" fill="#20394e" text-anchor="middle" font-weight="600">R09</text>
+    <line x1="438" x2="438" y1="174.0" y2="681.2" stroke="#a4b5bd" stroke-width="3"/>
+    <line x1="438" x2="438" y1="174.0" y2="241.0" stroke="#27586d" stroke-width="12"/>
+    <line x1="397.0" x2="479.0" y1="344.2" y2="344.2" stroke="#ad671b" stroke-width="6"/>
+    <text x="486" y="350.18" font-size="17" fill="#ad671b" text-anchor="start" font-weight="600">2.54</text>
+    <line x1="403.0" x2="473.0" y1="407.2" y2="407.2" stroke="#875c91" stroke-width="6"/>
+    <line x1="411.0" x2="465.0" y1="611.5" y2="611.5" stroke="#16796f" stroke-width="6"/>
+    <line x1="405.0" x2="471.0" y1="681.2" y2="681.2" stroke="#243d58" stroke-width="6"/>
+    <text x="486" y="687.19" font-size="17" fill="#243d58" text-anchor="start" font-weight="600">7.57</text>
+    <text x="438" y="815" font-size="18" fill="#20394e" text-anchor="middle" font-weight="500">服装基准</text>
+    <text x="663" y="145" font-size="23" fill="#20394e" text-anchor="middle" font-weight="600">R11</text>
+    <line x1="663" x2="663" y1="174.0" y2="708.7" stroke="#a4b5bd" stroke-width="3"/>
+    <line x1="663" x2="663" y1="174.0" y2="241.0" stroke="#27586d" stroke-width="12"/>
+    <line x1="622.0" x2="704.0" y1="346.2" y2="346.2" stroke="#ad671b" stroke-width="6"/>
+    <text x="711" y="352.19" font-size="17" fill="#ad671b" text-anchor="start" font-weight="600">2.57</text>
+    <line x1="628.0" x2="698.0" y1="414.5" y2="414.5" stroke="#875c91" stroke-width="6"/>
+    <line x1="636.0" x2="690.0" y1="634.3" y2="634.3" stroke="#16796f" stroke-width="6"/>
+    <line x1="630.0" x2="696.0" y1="708.7" y2="708.7" stroke="#243d58" stroke-width="6"/>
+    <text x="711" y="714.6600000000001" font-size="17" fill="#243d58" text-anchor="start" font-weight="600">7.98</text>
+    <text x="663" y="815" font-size="18" fill="#20394e" text-anchor="middle" font-weight="500">修长比例</text>
+    <text x="888" y="145" font-size="23" fill="#20394e" text-anchor="middle" font-weight="600">R12</text>
+    <line x1="888" x2="888" y1="174.0" y2="720.7" stroke="#a4b5bd" stroke-width="3"/>
+    <line x1="888" x2="888" y1="174.0" y2="241.0" stroke="#27586d" stroke-width="12"/>
+    <line x1="847.0" x2="929.0" y1="342.8" y2="342.8" stroke="#ad671b" stroke-width="6"/>
+    <text x="936" y="348.84000000000003" font-size="17" fill="#ad671b" text-anchor="start" font-weight="600">2.52</text>
+    <line x1="853.0" x2="923.0" y1="409.2" y2="409.2" stroke="#875c91" stroke-width="6"/>
+    <line x1="861.0" x2="915.0" y1="636.3" y2="636.3" stroke="#16796f" stroke-width="6"/>
+    <line x1="855.0" x2="921.0" y1="720.7" y2="720.7" stroke="#243d58" stroke-width="6"/>
+    <text x="936" y="726.72" font-size="17" fill="#243d58" text-anchor="start" font-weight="600">≈8.2</text>
+    <text x="888" y="815" font-size="18" fill="#20394e" text-anchor="middle" font-weight="500">窄肩参考</text>
+    <text x="1113" y="145" font-size="23" fill="#20394e" text-anchor="middle" font-weight="600">H04 R02</text>
+    <line x1="1113" x2="1113" y1="174.0" y2="750.2" stroke="#a4b5bd" stroke-width="3"/>
+    <line x1="1113" x2="1113" y1="174.0" y2="241.0" stroke="#27586d" stroke-width="12"/>
+    <line x1="1072.0" x2="1154.0" y1="349.5" y2="349.5" stroke="#ad671b" stroke-width="6"/>
+    <text x="1161" y="355.54" font-size="17" fill="#ad671b" text-anchor="start" font-weight="600">2.62</text>
+    <line x1="1078.0" x2="1148.0" y1="419.2" y2="419.2" stroke="#875c91" stroke-width="6"/>
+    <line x1="1086.0" x2="1140.0" y1="659.8" y2="659.8" stroke="#16796f" stroke-width="6"/>
+    <line x1="1080.0" x2="1146.0" y1="750.2" y2="750.2" stroke="#243d58" stroke-width="6"/>
+    <text x="1161" y="756.1999999999999" font-size="17" fill="#243d58" text-anchor="start" font-weight="600">≈8.6</text>
+    <text x="1113" y="815" font-size="18" fill="#20394e" text-anchor="middle" font-weight="500">融合后比例</text>
+    <text x="48" y="870" font-size="19" fill="#20394e" text-anchor="start" font-weight="500">保留现版领肩和腰扣，重新确定腰下衣片与髋位。H04 为旧合成结果，不作为现版头部依据。</text>
+  </g>
+</svg>
