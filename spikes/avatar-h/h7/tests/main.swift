@@ -11,6 +11,7 @@ func refused(_ name: String, _ body: () throws -> Void) throws {
 }
 
 func run() throws {
+  runReaderChecks()
   let args = CommandLine.arguments
   try require(args.count == 7, "six package and pin paths")
   func url(_ i: Int) -> URL { URL(fileURLWithPath: args[i]) }
@@ -27,13 +28,19 @@ func run() throws {
   try Budget.admit(Budget.target - 2, 1, 1)
   try refused("one byte over") { try Budget.admit(Budget.target - 2, 1, 2) }
   try refused("overflow") { try Budget.admit(Int.max, Int.max, Int.max) }
-  for i in scene.pages.indices {
-    var broken = scene.pages
-    broken.remove(at: i)
+  for i in scene.layers.indices {
+    var missing = scene.layers
+    missing.remove(at: i)
     let partial = BookScene(
-      format: scene.format, base: scene.base, face: scene.face,
-      future: scene.future, pages: broken, entries: scene.entries)
-    try refused("missing page \(i)") { try partial.validate(player.stage) }
+      format: scene.format, base: scene.base, face: scene.face, layers: missing,
+      table: scene.table, data: scene.data)
+    try refused("missing layer \(i)") { try partial.validate(player.stage) }
+  }
+  for size in [1, 1024] {
+    let broken = BookScene(
+      format: scene.format, base: scene.base, face: scene.face, layers: scene.layers,
+      table: scene.table, data: scene.data.dropLast(size))
+    try refused("truncated payload") { try broken.validate(player.stage) }
   }
   try refused("preflight") { _ = try pass.load(.hold, old: Budget.target - pass.base) }
   let loader = Loader(pass)
@@ -48,7 +55,7 @@ func run() throws {
     let until = Date().addingTimeInterval(3)
     repeat {
       loader.poll(next)
-      if loader.mode == next { return }
+      if loader.mode == (next == .daily ? .daily : .open) { return }
       usleep(1000)
     } while Date() < until
     throw Failure("upload timeout")
@@ -65,13 +72,17 @@ func run() throws {
   try settle(.daily)
   // Compare every published surface to a known, non-empty frame using
   // actual Metal readbacks. Keep CPU digests only between swaps.
-  let cycle: [Reading] = [.open, .hold, .open, .daily, .hold, .daily]
+  let cycle: [Reading] = [.open, .pinch, .released, .open, .hold, .daily]
   var hashes = [Reading: String]()
   for i in 0..<72 {
     try autoreleasepool {
       let next = cycle[i % cycle.count]
       try settle(next)
-      let image = try sample(player, pass, loader.current, Acting(), 360)
+      var actor = Acting()
+      if next == .hold { actor.cue.fold = 1 }
+      if next == .pinch { actor.cue.leaf = 2.2 }
+      if next == .released { actor.cue.leaf = 6.35 }
+      let image = try sample(player, pass, loader.current, actor, 360)
       let bytes = Data(image.rgba)
       let hash = digest(bytes)
       try require(image.rgba[(180 + 360 * 185) * 4 + 3] > 245 && bytes.contains(255), "blank")
@@ -79,8 +90,8 @@ func run() throws {
       hashes[next] = hash
     }
   }
-  try require(Set(hashes.values).count == 3, "indistinguishable states")
-  print("72 Metal readbacks, three exact identities")
+  try require(Set(hashes.values).count == 5, "indistinguishable states")
+  print("72 Metal readbacks, five exact identities")
   try require(
     loader.close() && loader.refused == 0 && loader.peak <= Budget.target, "resource fence")
   let after = try player.sample(Pose(), Affect())

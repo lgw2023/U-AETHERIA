@@ -19,8 +19,9 @@ func sample(
     guard let t = pass.queue.device.makeTexture(descriptor: d), t.allocatedSize <= reserve,
       let cmd = pass.queue.makeCommandBuffer()
     else { throw Failure("audit") }
-    try player.encode(cmd, t, input.pose, input.affect, audit: true)
-    if let parts { try pass.encode(cmd, t, parts, input.offset, proof: true, foreground: only) }
+    try player.encode(cmd, t, input.pose, input.affect, audit: true) { draw in
+      if let parts { pass.append(draw, t, parts, input.cue, proof: true, foreground: only) }
+    }
     cmd.commit()
     cmd.waitUntilCompleted()
     try require(cmd.status == .completed, "audit GPU")
@@ -30,112 +31,78 @@ func sample(
   }
 }
 
-func auditBooks(_ player: StageH6, _ pass: ReadingPass, _ out: URL) throws {
+func auditBooks(_ player: StageH6, _ pass: ReadingPass, _ out: URL, movie: Bool = false) throws {
   try FileManager.default.createDirectory(at: out, withIntermediateDirectories: false)
   func save(_ im: Pixels, _ name: String) throws {
     try im.encode().write(to: out.appendingPathComponent(name + ".png"))
   }
-  print("device", pass.queue.device.name, "base", pass.base, "loading", player.loading)
   let idle = try player.sample(Pose(), Affect())
   try save(idle, "daily")
-  let baseline = try sample(player, pass, nil, Acting(), 540)
-  let hem = (719 * 540 + 225) * 4..<(719 * 540 + 320) * 4
-  var act = Acting()
-  let movie = FileManager.default.createFile(
-    atPath: out.appendingPathComponent("clip.rgba").path, contents: nil)
-  try require(movie, "movie")
-  let file = try FileHandle(forWritingTo: out.appendingPathComponent("clip.rgba"))
+  print("device", player.queue.device.name, pass.base, player.loading)
+  weak var first: MTLBuffer?
+  try autoreleasepool {
+    let pages = try pass.load(.open, old: 0)
+    first = pages.textures[0]
+    print("resident", pass.base + pages.cost, "peak", pages.peak)
+    var actor = Acting()
+    for (i, clock) in [
+      0.0, 0.65, 1.0, 1.25, 1.6, 2.16, 2.85, 3.7, 4.6, 5.14, 5.48, 5.75, 6.35, 6.9, 7.1, 7.42, 8.1,
+    ].enumerated() {
+      actor.cue = Cue(leaf: Float(clock))
+      try save(sample(player, pass, pages, actor), "turn" + String(i))
+    }
+    for i in 0...12 {
+      actor.cue = Cue(fold: Float(i) / 12)
+      try save(sample(player, pass, pages, actor), "fold" + String(i))
+    }
+    for i in 1...5 {
+      actor.cue = Cue(lift: Float(i) / 6)
+      try save(sample(player, pass, pages, actor), "lift" + String(i))
+    }
+    if !movie { return }
+    try movieAudit(player, pass, pages, out, idle)
+  }
+  try require(first == nil, "atlas still live")
+  let back = try player.sample(Pose(), Affect())
+  try save(back, "return")
+  try require(idle.rgba == back.rgba, "E01")
+  print("E01 identical")
+}
+
+func movieAudit(
+  _ player: StageH6, _ pass: ReadingPass, _ pages: SetOfParts, _ out: URL, _ idle: Pixels
+) throws {
+  let path = out.appendingPathComponent("movie.rgba")
+  try require(FileManager.default.createFile(atPath: path.path, contents: nil), "clip")
+  let file = try FileHandle(forWritingTo: path)
   defer { try? file.close() }
-  var gaps = "frame,breath,offsetY,lastY,clearRows,waistChanges\n"
-  var weakPages = [() -> Bool]()
-  for (segment, mode) in [Reading.daily, .open, .hold, .open, .daily].enumerated() {
-    try require(weakPages.allSatisfy { $0() }, "unretired audit page")
-    try autoreleasepool {
-      let pages = mode == .daily ? nil : try pass.load(mode, old: 0)
-      weakPages = (pages?.textures ?? []).map { t in { [weak t] in t == nil } }
-      print("segment", segment, "resident", pass.base + (pages?.cost ?? 0))
-      let still = try sample(player, pass, pages, Acting())
-      try require(still.rgba.contains(255), "empty output")
-      if segment == 1 || segment == 2 { try save(still, segment == 1 ? "A" : "B") }
-      if segment == 4 {
-        try save(still, "return")
-        try require(still.rgba == idle.rgba, "neutral drift")
-      }
-      if segment == 1 {
-        var test = Acting()
-        for i in 0...361 {
-          for _ in 0..<2 { test.step(.open, 1, nil, 0, 1 / 120) }
-          if i >= 360 {
-            let sign = i == 360 ? -1.0 : 1.0
-            test.pose.breath = sign
-            test.pose.shoulders = sign
-            test.offset = Acting.shift(sign, -sign, sign)
-          }
-          let fg = try sample(player, pass, pages, test, 1152, true)
-          let full = try sample(player, pass, pages, test)
-          var last = 0
-          var delta = 0
-          for y in 1280..<1536 {
-            for x in 550..<613 where fg.rgba[(1152 * y + x) * 4 + 3] >= 128 { last = y }
-            if y >= 1364 {
-              for x in 480..<686 {
-                let j = (1152 * y + x) * 4
-                if full.rgba[j..<(j + 4)] != idle.rgba[j..<(j + 4)] { delta += 1 }
-              }
-            }
-          }
-          gaps += "\(i),\(test.pose.breath),\(test.offset.y),\(last),\(1363-last),\(delta)\n"
-          try require(
-            (1330...1362).contains(last) && delta == 0,
-            "contact or waist drift \(i) \(last) \(delta)")
-        }
-        try gaps.write(
-          to: out.appendingPathComponent("clearance.csv"), atomically: true, encoding: .utf8)
-      }
-      if segment == 2 {
-        var faces = Set<String>()
-        var mouths = Set<String>()
-        for i in 1...12 {
-          var pose = Acting()
-          for _ in 0..<80 { pose.step(.hold, i, nil, 0, 1 / 120) }
-          pose.pose = Pose()
-          pose.offset = .zero
-          let shot = try sample(player, pass, pages, pose)
-          faces.insert(digest(Data(shot.crop([398, 480, 390, 256]).rgba)))
-          try save(shot, "E" + String(i))
-        }
-        for i in 0..<9 {
-          var pose = Acting()
-          for _ in 0..<80 { pose.step(.hold, 5, i, 1, 1 / 120) }
-          pose.pose = Pose(mouth: 1)
-          let shot = try sample(player, pass, pages, pose)
-          mouths.insert(digest(Data(shot.crop([530, 677, 115, 55]).rgba)))
-          try save(shot, "speech" + String(i))
-          for _ in 0..<36 {
-            let before = pose.energy
-            pose.step(.hold, 5, nil, 0, 1 / 120)
-            try require(pose.energy <= before, "energy")
-          }
-          try require(pose.energy == 0, "release")
-        }
-        print("unique", faces.count, mouths.count)
-        try require(faces.count == 12 && mouths.count == 9, "facial slots")
-      }
-      for frame in 0..<[90, 270, 300, 120, 60][segment] {
-        let slot = segment == 2 && (55..<217).contains(frame) ? (frame - 55) / 18 : nil
-        for _ in 0..<2 {
-          act.step(
-            mode, [5, 2, 8, 9][min(3, frame / 75)], slot,
-            slot == nil ? 0 : 0.82 + 0.17 * sin(Double(frame) * 0.26), 1 / 120)
-        }
-        let shot = try sample(player, pass, pages, act, 540)
-        try require(shot.rgba[hem] == baseline.rgba[hem], "scaled hem changed")
-        for j in stride(from: 3, to: 540 * 16 * 4, by: 4) {
-          try require(shot.rgba[j] == 0, "opaque canvas edge")
-        }
-        try file.write(contentsOf: Data(shot.rgba))
+  var actor = Acting()
+  let baseline = try sample(player, pass, nil, actor, 540)
+  let belt = (719 * 540 + 225) * 4..<(719 * 540 + 320) * 4
+  var rows =
+    "frame,page,line,point,remaining,action,serial,turn,fold,commits,recalls,restores,emotion,phoneme,energy\n"
+  for f in 0..<(Program.length / 2) {
+    for i in 0..<2 {
+      Program.demo(2 * f + i, &actor.reader)
+      actor.step()
+    }
+    let r = actor.reader
+    let image = try sample(player, pass, r.entry == 0 ? nil : pages, actor, 540)
+    if image.rgba[belt] != baseline.rgba[belt] {
+      // At entry/exit the book passes in front of the fixed belt.
+      let fg = try sample(player, pass, pages, actor, 540, true)
+      for j in stride(from: belt.lowerBound, to: belt.upperBound, by: 4) where fg.rgba[j + 3] == 0 {
+        try require(
+          image.rgba[j..<(j + 4)] == baseline.rgba[j..<(j + 4)], "visible hem at " + String(f))
       }
     }
+    try require(image.rgba[(270 + 540 * 265) * 4 + 3] > 220, "blank")
+    rows +=
+      "\(f),\(r.cursor.page),\(r.cursor.line+1),\(r.cursor.point),\(r.cursor.remaining),\(r.action),\(r.serial),\(r.turn),\(r.fold),\(r.committed),\(r.reversals),\(r.restores),\(actor.affect.plate),\(actor.affect.phoneme),\(actor.energy)\n"
+    try file.write(contentsOf: Data(image.rgba))
   }
-  print("return E01 identical, 840 frames")
+  let r = actor.reader
+  try require(r.committed == 1 && r.reversals == 1 && r.restores == 1 && r.markErrors == 0, "demo")
+  try rows.write(to: out.appendingPathComponent("score.csv"), atomically: true, encoding: .utf8)
+  print("demo", r.committed, r.reversals, r.restores, r.markErrors)
 }

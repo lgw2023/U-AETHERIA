@@ -12,8 +12,9 @@ final class ReadingPass {
     base = player.resident
     scene = source
     let gpu = player.queue.device
-    let file = Bundle.main.executableURL!.deletingLastPathComponent().appendingPathComponent(
-      "H7.metal")
+    let file = (Bundle.main.resourceURL ?? Bundle.main.executableURL!.deletingLastPathComponent())
+      .appendingPathComponent(
+        "H7.metal")
     let lib = try gpu.makeLibrary(source: String(contentsOf: file, encoding: .utf8), options: nil)
     func pipeline(_ format: MTLPixelFormat) throws -> MTLRenderPipelineState {
       let d = MTLRenderPipelineDescriptor()
@@ -28,7 +29,7 @@ final class ReadingPass {
 
   func encode(
     _ cmd: MTLCommandBuffer, _ out: MTLTexture, _ parts: SetOfParts,
-    _ shift: SIMD2<Float>, proof: Bool = false, foreground: Bool = false,
+    _ cue: Cue, proof: Bool = false, foreground: Bool = false,
     warm: Bool = false
   ) throws {
     let pass = MTLRenderPassDescriptor()
@@ -38,17 +39,27 @@ final class ReadingPass {
     guard let draw = cmd.makeRenderCommandEncoder(descriptor: pass) else {
       throw Failure("book pass")
     }
-    draw.setRenderPipelineState(proof ? audit : display)
-    let y = out.height * 940 / 1536
-    draw.setScissorRect(MTLScissorRect(x: 0, y: y, width: out.width, height: out.height - y))
-    for (i, t) in parts.textures.enumerated() { draw.setFragmentTexture(t, index: i) }
-    parts.boxes.withUnsafeBytes {
-      draw.setFragmentBytes($0.baseAddress!, length: $0.count, index: 0)
-    }
-    var control = SIMD4<Float>(shift.x, shift.y, proof ? 1 : 0, foreground ? 1 : 0)
-    draw.setFragmentBytes(&control, length: 16, index: 1)
-    draw.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
+    append(draw, out, parts, cue, proof: proof, foreground: foreground)
     draw.endEncoding()
+  }
+
+  func append(
+    _ draw: MTLRenderCommandEncoder, _ out: MTLTexture, _ parts: SetOfParts,
+    _ cue: Cue, proof: Bool = false, foreground: Bool = false
+  ) {
+    draw.setRenderPipelineState(proof ? audit : display)
+    let y = out.height * 856 / 1536
+    draw.setScissorRect(MTLScissorRect(x: 0, y: y, width: out.width, height: out.height - y))
+    for (i, t) in parts.textures.enumerated() {
+      draw.setFragmentBuffer(t, offset: 0, index: i)
+    }
+    var controls = cue
+    let rigid = (cue.fold == 0 || cue.fold == 1) && (cue.leaf <= 0.091 || cue.leaf >= 7.65)
+    controls.reserved = rigid ? 1 : 0
+    controls.flags = SIMD2(proof ? 1 : 0, foreground ? 1 : 0)
+    draw.setFragmentBytes(&controls, length: MemoryLayout<Cue>.stride, index: 2)
+    draw.setVertexBytes(&controls, length: MemoryLayout<Cue>.stride, index: 3)
+    draw.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: rigid ? 6 : 6 * 96 * 68)
   }
 
   func load(_ mode: Reading, old: Int) throws -> SetOfParts {
@@ -63,7 +74,7 @@ final class ReadingPass {
       guard let t = queue.device.makeTexture(descriptor: d), t.allocatedSize <= 65536,
         let cmd = queue.makeCommandBuffer()
       else { throw Failure("probe") }
-      try encode(cmd, t, p, .zero, warm: true)
+      try encode(cmd, t, p, Cue(), warm: true)
       cmd.commit()
       cmd.waitUntilCompleted()
       try require(cmd.status == .completed, "probe failed")
@@ -97,7 +108,8 @@ final class Loader {
   private func retire(_ set: SetOfParts?) {
     for t in set?.textures ?? [] { checks.append({ [weak t] in t == nil }) }
   }
-  func poll(_ next: Reading) {
+  func poll(_ intent: Reading) {
+    let next: Reading = intent == .daily ? .daily : .open
     if wanted != next {
       wanted = next
       token += 1

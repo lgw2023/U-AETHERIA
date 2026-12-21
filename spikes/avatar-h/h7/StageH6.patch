@@ -8,10 +8,11 @@
 +    private var faceKey: Pose?
 @@ -31 +30,0 @@
 -        meshKey = nil
-@@ -51,3 +50,7 @@
+@@ -51,4 +50,8 @@
 -        guard let vertices = gpu.makeBuffer(length:rig.bind.count*16,options:.storageModeShared)
 -            else { throw Failure("vertex pool") }
 -        stream = vertices
+-        let file = dir.appendingPathComponent("H6.metal")
 +        let pins = ["neck","head","starL","crown","dropL","root","chest",
 +                    "shoulderL","lockL","browL","eyeL","shoulderR","lockR","browR","eyeR","ribbonL"]
 +        try require(Rig.columns == 144 && Rig.rows == 192 && rig.size == SIMD2(1152,1536),"lattice")
@@ -19,6 +20,7 @@
 +            guard let p = package.stage.anchors[key], p.count == 2 else { throw Failure("skin pin") }
 +            return SIMD2(Float(p[0]),Float(p[1]))
 +        } + Array(repeating:.zero,count:6)
++        let file = (Bundle.main.resourceURL ?? dir).appendingPathComponent("H6.metal")
 @@ -64 +67 @@
 -            d.vertexFunction = lib.makeFunction(name:"skinVertex")
 +            d.vertexFunction = lib.makeFunction(name:"welded7")
@@ -58,6 +60,9 @@
 -    // the stream or the single composition surface.
 +    // Each command owns a snapshot of its pose. Composition is ordered on
 +    // one tracked queue, so no CPU stream or spare is needed.
+@@ -220 +195 @@
+-                _ affect: Affect, audit: Bool) throws {
++                _ affect: Affect, audit: Bool, extra: ((MTLRenderCommandEncoder)->Void)? = nil) throws {
 @@ -222,7 +197,6 @@
 -        var geometry = pose
 -        geometry.x = 0; geometry.y = 0; geometry.blink = 0; geometry.mouth = 0; geometry.smile = 0
@@ -77,12 +82,15 @@
 @@ -246 +221 @@
 -        draw.setVertexBuffer(stream,offset:0,index:1)
 +        skin.withUnsafeBytes { draw.setVertexBytes($0.baseAddress!,length:$0.count,index:1) }
-@@ -277 +252 @@
+@@ -250,0 +226 @@
++        extra?(draw)
+@@ -277 +253 @@
 -        let cache = painted && (affect.plate > 0 || affect == Affect())
 +        let cache = painted && (affect.plate > 0 || affect == Affect() || pose.mouth > 0)
-@@ -344 +319 @@
+@@ -344 +320 @@
 -                paint("s"+Painted.speech[slot],1,"mouth")
 +                paint("s"+Painted.speech[slot],pose.mouth,"mouth")
-@@ -349 +324 @@
+@@ -349 +325,2 @@
 -        if !cache && affect != Affect() {
-+        if affect.plate == 0 && affect != Affect() {
++        if affect.plate == 0 && (affect.squeeze != 0 || affect.crescent != 0 || affect.left != 0 ||
++            affect.right != 0 || affect.inner != 0 || affect.corners != 0 || affect.blush != 0) {
