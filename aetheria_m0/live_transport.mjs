@@ -535,7 +535,7 @@ if (env.AETHERIA_LIVE_CONFIG) {
     const body = JSON.parse(options.body)
     const headers = new Headers(options.headers)
     if (headers.get('x-api-key') !== env[env.AETHERIA_LIVE_REF] ||
-        body.model !== env.AETHERIA_LIVE_MODEL || body.max_tokens !== Number(env.AETHERIA_LIVE_TOKENS) ||
+        body.model !== 'deepseek-flash' || body.model !== env.AETHERIA_LIVE_MODEL || body.max_tokens !== Number(env.AETHERIA_LIVE_TOKENS) ||
         body.stream !== true || (body.tools ?? []).length ||
         !body.messages.some(m => m.role === 'user' && m.content.some(b => b.type === 'text' && b.text === admission.text)))
       throw Error('route_mismatch')

@@ -13,6 +13,7 @@ const env = process.env
 const cli = process.argv[2]
 const bridge = new Socket({ fd: Number(env.AETHERIA_SPIKE_FD), readable: true, writable: true })
 const model = env.AETHERIA_LIVE_MODEL
+if (model !== 'deepseek-flash') throw Error('route_mismatch')
 const maxTokens = Number(env.AETHERIA_LIVE_TOKENS)
 const { DeepSeekAdapter, resolveAdapterOptions } = await publicPackage(cli, '@deepseek-ai/dsh-llm-deepseek')
 const options = resolveAdapterOptions({

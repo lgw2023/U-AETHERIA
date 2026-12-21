@@ -66,7 +66,7 @@ def native(opts, core, out, *, synthetic=False, endpoint=None, categories=None, 
         if synthetic:
             args.provider_port = endpoint.server_port
         elif categories is not None:
-            cfg = configure(core, endpoint, calls=24, categories=categories, model="a12-fixture")
+            cfg = configure(core, endpoint, calls=24, categories=categories, model="deepseek-flash")
             stack.enter_context(patch.dict(os.environ, {cfg["credential_ref"]: endpoint.key}))
         credentials = {}
         if host_credentials is not None:

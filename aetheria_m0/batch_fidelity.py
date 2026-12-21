@@ -2,10 +2,10 @@
 from hashlib import sha256
 import json
 
+from .model_policy import FLASH as MODEL
 from .evidence_verifier import exact, require, string
 from .identity import Rejected
 
-MODEL = "deepseek-v4-pro"
 SCHEMA = "memory_fidelity_v2"
 IDENTITY_CHECKS = ("named", "unique", "consistent", "ordinary")
 CHOICE = """Use like only for explicitly expressed liking or preference. Use habit for a
