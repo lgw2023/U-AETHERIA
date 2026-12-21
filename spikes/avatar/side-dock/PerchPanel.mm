@@ -31,7 +31,7 @@ static NSRect safeArea(NSScreen *screen) {
     DockWhisperItem *_completion;
     BOOL _outsidePress;
     PerchView *_perch;
-    NSTimer *_transition;
+    NSTimer *_transition, *_discard;
     DockHotKey *_hotKey;
     id<DockChatService> _service;
     id<DockProactiveService> _proactive;
@@ -381,6 +381,9 @@ static NSRect safeArea(NSScreen *screen) {
         _perch.chat.toggleBlade = ^{ [weak toggleBlade]; };
         _perch.chat.collapse = ^{ [weak collapse]; };
     }
+    [_discard invalidate];
+    _discard = nil;
+    [_perch.chat restoreExpandedViews];
     if (!_transition) _restFrame = self.frame;
     anchor.peakCenter.y = NSMidY(_restFrame);
     _openFrame = perch::expandedFrame(anchor, _perch.dualPose);
@@ -468,7 +471,17 @@ static NSRect safeArea(NSScreen *screen) {
     [self drawExpansion:_expanded ? 1 : 0 frame:_expanded ? _openFrame : _restFrame];
     if (_expanded && _openingMemory) _perch.chat.feedback(DockRemembered);
     _openingMemory = NO;
-    if (!_expanded) _perch.chat.blade = NO;
+    if (!_expanded) {
+        _perch.chat.blade = NO;
+        [_discard invalidate];
+        __weak PerchPanel *weak = self;
+        _discard = [NSTimer scheduledTimerWithTimeInterval:.35 repeats:NO block:^(NSTimer *timer) {
+            PerchPanel *panel = weak;
+            if (!panel || panel->_discard != timer) return;
+            panel->_discard = nil;
+            if (!panel->_expanded) [panel->_perch.chat discardExpandedViews];
+        }];
+    }
     [self syncSuppression];
     // A side change or display reflow also finishes geometry. Only an actual
     // open should take key focus from another app or replace a field editor.
@@ -867,6 +880,8 @@ static NSRect safeArea(NSScreen *screen) {
     [_tracking invalidate];
     _tracking = nil;
     _perch.motionPaused = YES;
+    [_discard invalidate];
+    _discard = nil;
     _perch.chat = nil;
     _service = nil;
     _services = nil;

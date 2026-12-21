@@ -420,6 +420,8 @@ static void copyText(NSString *text, NSPasteboard *board, DockHaptics *haptics) 
 @property(nonatomic) DockMessage *message;
 @property(nonatomic) NSTextField *divider;
 @property(nonatomic, readonly) NSButton *chip;
+@property(nonatomic, readonly) DockBookmark *card;
+- (void)prepareCard;
 @property(nonatomic) BOOL opened;
 @property(nonatomic) CGFloat reveal;
 @property(nonatomic, copy) void (^resize)(void);
@@ -427,6 +429,7 @@ static void copyText(NSString *text, NSPasteboard *board, DockHaptics *haptics) 
 @end
 
 @implementation DockRow {
+    BOOL _light;
     DockStack *_actions;
     NSButton *_pinAction, *_copyAction;
     DockMarkdown *_rich;
@@ -448,26 +451,34 @@ static void copyText(NSString *text, NSPasteboard *board, DockHaptics *haptics) 
     [super updateTrackingAreas];
     for (NSTrackingArea *area in self.trackingAreas)
         if (area.owner == self) [self removeTrackingArea:area];
-    if (_actions) [self addTrackingArea:[[NSTrackingArea alloc] initWithRect:NSZeroRect
+    if (!_message.fromUser) [self addTrackingArea:[[NSTrackingArea alloc] initWithRect:NSZeroRect
         options:NSTrackingInVisibleRect|NSTrackingMouseEnteredAndExited|NSTrackingActiveAlways owner:self userInfo:nil]];
 }
-- (void)mouseEntered:(NSEvent *)event { _actions.hidden = NO; }
-- (void)mouseExited:(NSEvent *)event { _actions.hidden = YES; }
-- (void)pinReply:(id)sender { if (_pinReply) _pinReply(self); }
-- (void)copyReply:(id)sender { copyText(_message.text,_pasteboard,_haptics); }
-- (void)setMessage:(DockMessage *)message {
-    _message = message;
-    if (!message.fromUser && !_actions) {
+- (void)styleActions:(CGFloat)width {
+    _actions.frame = NSMakeRect(width-48,0,47,21);
+    _pinAction.contentTintColor = _copyAction.contentTintColor = lilac(_light);
+    glass(_actions,10,lilac(_light,.09),lilac(_light,.18));
+}
+- (void)mouseEntered:(NSEvent *)event {
+    if (_message.fromUser) return;
+    if (!_actions) {
         _actions = [DockStack new];
         [self addSubview:_actions];
-        _actions.hidden = YES;
         _pinAction = button(_actions,self,@selector(pinReply:),@"钉为便签");
         _copyAction = button(_actions,self,@selector(copyReply:),@"复制回复");
         symbol(_pinAction,@"pin",11);
         symbol(_copyAction,@"doc.on.doc",11);
         _pinAction.frame = NSMakeRect(1,0,22,21);
         _copyAction.frame = NSMakeRect(24,0,22,21);
+        [self styleActions:NSWidth(self.bounds)];
     }
+    _actions.hidden = NO;
+}
+- (void)mouseExited:(NSEvent *)event { _actions.hidden = YES; }
+- (void)pinReply:(id)sender { if (_pinReply) _pinReply(self); }
+- (void)copyReply:(id)sender { copyText(_message.text,_pasteboard,_haptics); }
+- (void)setMessage:(DockMessage *)message {
+    _message = message;
     if (message.attachments.count) {
         _tags = [DockStack new];
         [self addSubview:_tags];
@@ -485,7 +496,12 @@ static void copyText(NSString *text, NSPasteboard *board, DockHaptics *haptics) 
     DockMemoryCard *memory = message.memory;
     if (!memory || _chip) return;
     _chip = button(self, self, @selector(toggleMemory:), @"查看记忆");
-    _card = [[DockBookmark alloc] initWithMemory:memory archived:NO];
+}
+
+// Most inline citations never open. Avoid building their text and controls.
+- (void)prepareCard {
+    if (_card || !_message.memory) return;
+    _card = [[DockBookmark alloc] initWithMemory:_message.memory archived:NO];
     __weak DockRow *weak = self;
     _card.resize = ^{ weak.resize(); };
     [self addSubview:_card];
@@ -502,11 +518,8 @@ static void copyText(NSString *text, NSPasteboard *board, DockHaptics *haptics) 
     BOOL user = _message.fromUser;
     CGFloat w = user ? std::min(ceil(_copy.intrinsicContentSize.width) + 4, width * .8) : MAX(1,width - 55);
     CGFloat h = measure(_copy, w);
-    if (!user) {
-        _actions.frame = NSMakeRect(width-48,0,47,21);
-        _pinAction.contentTintColor = _copyAction.contentTintColor = lilac(light);
-        glass(_actions,10,lilac(light,.09),lilac(light,.18));
-    }
+    _light = light;
+    if (_actions) [self styleActions:width];
     _copy.textColor = ink(light, user ? .88 : 1);
     CGFloat inset = _divider ? 22 : 0;
     _divider.frame = NSMakeRect(1,0,width-4,16);
@@ -548,6 +561,7 @@ static void copyText(NSString *text, NSPasteboard *board, DockHaptics *haptics) 
     glass(_chip, 12.5, lilac(light,.12), lilac(light,.34));
     _chip.layer.masksToBounds = NO;
     h += 32;
+    if (_reveal && !_card) [self prepareCard];
     CGFloat full = [_card arrange:width-8 light:light];
     _card.frame = NSMakeRect(2,h+7,width-8,round(full * _reveal));
     _card.hidden = !_reveal;
@@ -583,6 +597,9 @@ static void copyText(NSString *text, NSPasteboard *board, DockHaptics *haptics) 
     NSButton *_send, *_dialogue, *_memories, *_title, *_create;
     DockStack *_tabs, *_threads, *_timeline, *_searchBar;
     DockConstellation *_sky;
+    NSString *_savedTopic;
+    NSDictionary<NSNumber *, NSNumber *> *_openCards;
+    NSPoint _savedScroll;
     DockBookmark *_preview;
     NSSegmentedControl *_mode;
     NSScrollView *_drawer, *_archive;
@@ -850,6 +867,48 @@ static void copyText(NSString *text, NSPasteboard *board, DockHaptics *haptics) 
 
 - (void)expand:(id)sender { if (_toggleBlade) _toggleBlade(); }
 
+// Keep the editor (including undo/selection), drafts, notes and service.
+// Only the current conversation has a view tree. Stable message indices
+// recover its open citations without retaining rows or code panels.
+- (void)discardExpandedViews {
+    if (!self.hidden || _stream || _listening || _openCards) return;
+    if (_sky) _savedTopic = _sky.topic;
+    _timeline.subviews = @[];
+    _sky = nil;
+    _preview = nil;
+    _empty = nil;
+    _threads.subviews = @[];
+    _commands.rows.subviews = @[];
+    _create = nil;
+    _savedScroll = _flow.documentVisibleRect.origin;
+    NSMutableDictionary *cards = [NSMutableDictionary dictionary];
+    NSUInteger index = 0;
+    for (DockRow *row in _stack.subviews) {
+        if (row.opened) cards[@(index)] = @(row.card.disclosed);
+        ++index;
+    }
+    _openCards = cards;
+    _stack.subviews = @[];
+}
+
+- (void)restoreExpandedViews {
+    if (!_openCards) return;
+    NSUInteger index = 0;
+    for (DockMessage *message in _service.currentConversation.messages) {
+        DockRow *row = [self append:message];
+        NSNumber *details = _openCards[@(index++)];
+        if (details && message.memory) {
+            row.opened = YES;
+            row.reveal = 1;
+            [row prepareCard];
+            row.card.disclosed = details.boolValue;
+        }
+    }
+    _openCards = nil;
+    [self arrange:NO];
+    [_stack scrollPoint:_savedScroll];
+}
+
 - (void)setBlade:(BOOL)blade {
     _blade = blade;
     _choosing = _browsing = NO;
@@ -905,7 +964,8 @@ static void copyText(NSString *text, NSPasteboard *board, DockHaptics *haptics) 
 - (void)populateArchive {
     _timeline.subviews = @[];
     __weak DockChatView *weak = self;
-    NSString *topic = _sky.topic;
+    NSString *topic = _sky.topic ?: _savedTopic;
+    _savedTopic = nil;
     _sky = nil;
     _preview = nil;
     NSArray *hits = [_service memoriesMatching:_search.stringValue];
@@ -1139,7 +1199,7 @@ static void copyText(NSString *text, NSPasteboard *board, DockHaptics *haptics) 
         [CATransaction commit];
     }
     CGFloat y = fade;
-    for (DockRow *row in _stack.subviews) {
+    for (DockRow *row in _stack.subviews) @autoreleasepool {
         CGFloat height = [row arrange:w-4 light:_light];
         if (_stream && row == _stack.subviews.lastObject) {
             if (_spark.superview != row) [row addSubview:_spark];

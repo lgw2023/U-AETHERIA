@@ -33,5 +33,7 @@ typedef NS_ENUM(NSInteger, DockFeedback) {
 @property(nonatomic, readonly) NSArray<DockAttachment *> *draftAttachments;
 - (BOOL)attach:(NSArray<DockAttachment *> *)items;
 - (void)removeAttachment:(NSButton *)sender;
+- (void)discardExpandedViews;
+- (void)restoreExpandedViews;
 - (void)stop;
 @end

@@ -87,8 +87,14 @@
 // Use the real window notification path. Never change display preferences.
 @interface ScalePanel : PerchPanel
 @property(nonatomic) CGFloat simulatedScale;
+@property(nonatomic) BOOL stationary;
 @end
 @implementation ScalePanel
+// Keep the monitors installed. During the idle interval only, hold the
+// synthetic pointer still regardless of unrelated desktop movement.
+- (void)observeMovement:(NSPoint)point {
+    if (!_stationary) [super observeMovement:point];
+}
 - (CGFloat)backingScaleFactor { return _simulatedScale ?: super.backingScaleFactor; }
 @end
 
@@ -425,11 +431,12 @@ void testWhisper() {
         assert(p.expanded && chat.pinned);
         press(chat,@"取消固定");
         if (side == PerchRight) {
-            NSView *body = findControl(chat,@"故事里的小船");
-            NSView *tech = findControl(chat,@"Perch Mock");
-            assert(body && tech && body.hiddenOrHasHiddenAncestor && tech.hiddenOrHasHiddenAncestor);
+            assert(!findControl(chat,@"故事里的小船") && !findControl(chat,@"Perch Mock"));
             press(chat,@"查看记忆");
             spin(.25);
+            NSView *body = findControl(chat,@"故事里的小船");
+            NSView *tech = findControl(chat,@"Perch Mock");
+            assert(body && tech);
             assert(!body.hiddenOrHasHiddenAncestor && tech.hiddenOrHasHiddenAncestor);
             press(chat,@"技术详情");
             spin(.25);
@@ -1635,7 +1642,8 @@ void changeScale(ScalePanel *panel, PerchView *v, CGFloat scale) {
     CALayer *star = [v valueForKey:@"beacon"];
     NSVisualEffectView *glass = [v valueForKey:@"glass"];
     NSImage *oldMask = glass.maskImage;
-    id oldGlow = star.contents;
+    CALayer *bloom = [v valueForKey:@"bloom"];
+    id oldGlow = star.contents, oldBloom = bloom.contents;
     NSRect frame = panel.frame, bounds = star.frame;
     CGFloat old = star.contentsScale;
     panel.simulatedScale = scale;
@@ -1643,7 +1651,9 @@ void changeScale(ScalePanel *panel, PerchView *v, CGFloat scale) {
     CGFloat actual = panel.backingScaleFactor;
     assert(NSEqualRects(panel.frame,frame) && NSEqualRects(star.frame,bounds));
     assert(star.contentsScale==actual && CGImageGetWidth((__bridge CGImageRef)star.contents)==28*actual);
-    if (old!=actual) assert(glass.maskImage!=oldMask && oldGlow!=star.contents);
+    assert(bloom.contentsScale==actual && CGImageGetWidth((__bridge CGImageRef)bloom.contents)==144*actual);
+    if (old!=actual) assert(glass.maskImage && glass.maskImage!=oldMask &&
+                            oldGlow!=star.contents && oldBloom!=bloom.contents);
     for (NSString *name in @[@"fill",@"arc",@"line",@"glintMask",@"gripLight",@"palmLight"]) {
         CALayer *layer = [v valueForKey:name];
         if (!layer) { assert(!v.dualPose); continue; }
@@ -1683,37 +1693,44 @@ void chaos(ScalePanel *p, PerchView *v, DockRuntimeServices *services) {
     DockSound *audio = [[DockSound alloc] initOffline];
     [p setValue:audio forKey:@"audio"];
     id<DockChatService> service = services.chat;
+    NSUInteger originalThreads = service.conversations.count;
     assert([service memoriesMatching:@""].count==36 && [p valueForKey:@"proactive"]==services.proactive);
-    [services.proactive preview];
-    DockWhisperPanel *pill = [p valueForKey:@"pill"];
-    assertButton([pill valueForKey:@"ink"],@"轻语");
-    [p toggleChat:nil];
-    [p resetPosition:nil];
-    DockChatView *chat = v.chat;
-    assert(chat.voiceService==services.voice && [chat valueForKey:@"service"]==service);
-    [v layoutSubtreeIfNeeded];
-    for (NSString *label in @[@"固定展开",@"展开侧刃",@"收起  Esc",@"语音预览  ⌥V"])
-        assertButton(findControl(chat,label),label);
-    assertButton(findControl(chat,@"查看记忆"),@"记忆");
-    DockMarkdown *md = [DockMarkdown new];
-    [md arrange:DockCodeDemo() width:300 light:NO];
-    assertButton(findControl(md,@"复制代码"),@"复制代码");
-    [chat.editor setMarkedText:@"wan" selectedRange:NSMakeRange(3,0) replacementRange:NSMakeRange(NSNotFound,0)];
-    assert(chat.editor.hasMarkedText);
-    for (NSString *k in @[@"1",@"2",@"f",@"n",@".",@"m"])
-        assert(![p handlePanelKey:shortcut(p,k,[k isEqual:@"m"])]);
-    [chat.editor unmarkText];
-    [p collapse];
-    [p resetPosition:nil];
-    assert(![p handlePanelKey:shortcut(p,@"2")]);
+    DockChatView *chat;
+    @autoreleasepool {
+        [services.proactive preview];
+        DockWhisperPanel *pill = [p valueForKey:@"pill"];
+        assertButton([pill valueForKey:@"ink"],@"轻语");
+        [p toggleChat:nil];
+        [p resetPosition:nil];
+        chat = v.chat;
+        assert(chat.voiceService==services.voice && [chat valueForKey:@"service"]==service);
+        [v layoutSubtreeIfNeeded];
+        for (NSString *label in @[@"固定展开",@"展开侧刃",@"收起  Esc",@"语音预览  ⌥V"])
+            assertButton(findControl(chat,label),label);
+        assertButton(findControl(chat,@"查看记忆"),@"记忆");
+        DockMarkdown *md = [DockMarkdown new];
+        [md arrange:DockCodeDemo() width:300 light:NO];
+        assertButton(findControl(md,@"复制代码"),@"复制代码");
+        [chat.editor setMarkedText:@"wan" selectedRange:NSMakeRange(3,0) replacementRange:NSMakeRange(NSNotFound,0)];
+        assert(chat.editor.hasMarkedText);
+        for (NSString *k in @[@"1",@"2",@"f",@"n",@".",@"m"])
+            assert(![p handlePanelKey:shortcut(p,k,[k isEqual:@"m"])]);
+        [chat.editor unmarkText];
+        [p collapse];
+        [p resetPosition:nil];
+        assert(![p handlePanelKey:shortcut(p,@"2")]);
+    }
     uint32_t seed = 0x59a19;
     auto roll = [&] (int n) { seed = 1664525*seed+1013904223; return (seed>>8)%n; };
-    auto cmd = ^(NSString *key) { assert([p performKeyEquivalent:shortcut(p,key)]); };
+    auto cmd = ^(NSString *key) {
+        @autoreleasepool { assert([p performKeyEquivalent:shortcut(p,key)]); }
+    };
     auto mute = ^{ [p sendEvent:shortcut(p,@"m",YES)]; };
     NSLog(@"BEGIN 50 rounds, seed 0x59a19, local voice, offline AVAudioEngine");
     for (int round=0;round<50;round++) @autoreleasepool {
         v.motionPaused = NO;
         [p toggleChat:nil];
+        assert(![p valueForKey:@"discard"]);
         // Wait for a delivered spring frame, not a fixed wall-clock guess.
         spin(.025+roll(20)/1000.);
         if (!v.expansion) [[p valueForKey:@"transition"] fire];
@@ -1726,20 +1743,26 @@ void chaos(ScalePanel *p, PerchView *v, DockRuntimeServices *services) {
         [p toggleChat:nil];
         [p resetPosition:nil];
         assert(p.expanded && p.isKeyWindow && !p.blade);
-        [p toggleBlade];
-        spin(.03);
-        if (NSWidth(p.frame)==perch::expandedWidth) [[p valueForKey:@"transition"] fire];
-        assert(NSWidth(p.frame)>perch::expandedWidth && [p valueForKey:@"transition"]);
-        [p toggleBlade];
-        NSMenuItem *item = [NSMenuItem new];
-        item.tag = v.dockSide==PerchLeft ? PerchRight : PerchLeft;
-        [p selectSide:item];
-        item.tag = v.materialMode==PerchDark ? PerchLight : PerchDark;
-        [p selectAppearance:item];
-        assert(!p.blade && ![p valueForKey:@"transition"]);
-        assert(v.materialMode==item.tag && v.dockSide==(round%2 ? PerchRight : PerchLeft));
-        changeScale(p,v,1);
-        changeScale(p,v,2);
+        @autoreleasepool {
+            [p toggleBlade];
+            spin(.03);
+            // A first frame rounded to whole points may still have the initial width.
+            for (int i=0; i<8 && NSWidth(p.frame)==perch::expandedWidth && [p valueForKey:@"transition"]; ++i)
+                spin(.005);
+            if (!(NSWidth(p.frame)>perch::expandedWidth && [p valueForKey:@"transition"]))
+                NSLog(@"round %d, frame %@ transition %@ paused %d expanded %d",round,NSStringFromRect(p.frame),[p valueForKey:@"transition"],v.motionPaused,p.expanded);
+            assert(NSWidth(p.frame)>perch::expandedWidth && [p valueForKey:@"transition"]);
+            [p toggleBlade];
+            NSMenuItem *item = [NSMenuItem new];
+            item.tag = v.dockSide==PerchLeft ? PerchRight : PerchLeft;
+            [p selectSide:item];
+            item.tag = v.materialMode==PerchDark ? PerchLight : PerchDark;
+            [p selectAppearance:item];
+            assert(!p.blade && ![p valueForKey:@"transition"]);
+            assert(v.materialMode==item.tag && v.dockSide==(round%2 ? PerchRight : PerchLeft));
+            @autoreleasepool { changeScale(p,v,1); }
+            @autoreleasepool { changeScale(p,v,2); }
+        }
         BOOL soundFirst = roll(2);
         if (soundFirst) mute();
         [p startFocus:600+roll(1200)];
@@ -1749,65 +1772,70 @@ void chaos(ScalePanel *p, PerchView *v, DockRuntimeServices *services) {
         mute();
         assert(audio.running && [audio renderOffline]);
         cmd(@"n");
+        @autoreleasepool { spin(.002); }
         assert(p.firstResponder==chat.editor && !service.initialMessages.count);
         NSString *created = service.currentConversation.identifier;
-        FeedFixture *drag = [FeedFixture new];
-        drag.draggingLocation = NSMakePoint(NSMidX(v.bounds),NSMidY(v.bounds));
-        NSMutableArray *payload = [NSMutableArray array];
-        for (NSString *text in @[@"笔记",@"https://example.org/",@"草稿"]) {
-            NSPasteboardItem *part = [NSPasteboardItem new];
-            assert([part setString:text forType:NSPasteboardTypeString]);
-            [payload addObject:part];
+        @autoreleasepool {
+            FeedFixture *drag = [FeedFixture new];
+            drag.draggingLocation = NSMakePoint(NSMidX(v.bounds),NSMidY(v.bounds));
+            NSMutableArray *payload = [NSMutableArray array];
+            for (NSString *text in @[@"笔记",@"https://example.org/",@"草稿"]) {
+                NSPasteboardItem *part = [NSPasteboardItem new];
+                assert([part setString:text forType:NSPasteboardTypeString]);
+                [payload addObject:part];
+            }
+            assert([drag.draggingPasteboard writeObjects:payload]);
+            id<NSDraggingInfo> info = (id)drag;
+            assert([v draggingEntered:info] && [v prepareForDragOperation:info] && [v performDragOperation:info]);
+            assert(chat.draftAttachments.count==3 && !v.feeding);
+            enter(p,@"继续");
+            assert(chat.streaming && !chat.draftAttachments.count);
+            id stream = [chat valueForKey:@"stream"];
+            NSTimer *streamTimer = [stream valueForKey:@"timer"];
+            [streamTimer fire];
+            cmd(@".");
+            assert(!streamTimer.valid && !chat.streaming);
+            [chat.editor insertText:@"/" replacementRange:NSMakeRange(0,chat.editor.string.length)];
+            NSView *commands = [chat valueForKey:@"commands"];
+            assert(!commands.hidden);
+            [p sendEvent:key(p,9,NSEventModifierFlagOption)];
+            assert(chat.listening && commands.hidden);
+            assertButton([chat valueForKey:@"mic"],@"完成口述");
+            [p sendEvent:key(p,53)];
+            assert(!chat.listening && !commands.hidden);
+            [p sendEvent:key(p,53)];
+            assert(p.expanded && commands.hidden);
+            enter(p,@"/临时");
+            assert(chat.ephemeral);
+            cmd(@"2");
+            assert(!p.blade && chat.ephemeral);
+            enter(p,@"/临时");
+            assert(!chat.ephemeral && [created isEqual:service.currentConversation.identifier]);
         }
-        assert([drag.draggingPasteboard writeObjects:payload]);
-        id<NSDraggingInfo> info = (id)drag;
-        assert([v draggingEntered:info] && [v prepareForDragOperation:info] && [v performDragOperation:info]);
-        assert(chat.draftAttachments.count==3 && !v.feeding);
-        enter(p,@"继续");
-        assert(chat.streaming && !chat.draftAttachments.count);
-        id stream = [chat valueForKey:@"stream"];
-        NSTimer *streamTimer = [stream valueForKey:@"timer"];
-        [streamTimer fire];
-        cmd(@".");
-        assert(!streamTimer.valid && !chat.streaming);
-        [chat.editor insertText:@"/" replacementRange:NSMakeRange(0,chat.editor.string.length)];
-        NSView *commands = [chat valueForKey:@"commands"];
-        assert(!commands.hidden);
-        [p sendEvent:key(p,9,NSEventModifierFlagOption)];
-        assert(chat.listening && commands.hidden);
-        assertButton([chat valueForKey:@"mic"],@"完成口述");
-        [p sendEvent:key(p,53)];
-        assert(!chat.listening && !commands.hidden);
-        [p sendEvent:key(p,53)];
-        assert(p.expanded && commands.hidden);
-        enter(p,@"/临时");
-        assert(chat.ephemeral);
-        cmd(@"2");
-        assert(!p.blade && chat.ephemeral);
-        enter(p,@"/临时");
-        assert(!chat.ephemeral && [created isEqual:service.currentConversation.identifier]);
-        cmd(@"2");
-        assert(p.blade && [[chat valueForKey:@"browsing"] boolValue]);
-        [p resetPosition:nil];
-        cmd(@"1");
-        assert(![[chat valueForKey:@"browsing"] boolValue] && p.firstResponder==chat.editor);
-        cmd(@"f");
-        NSTextField *search = [chat valueForKey:@"search"];
-        assert(search.currentEditor && search.currentEditor==p.firstResponder);
-        NSString *term = @[@"薄荷",@"海岸",@"晚舟"][roll(3)];
-        [(NSTextView *)search.currentEditor insertText:term replacementRange:NSMakeRange(0,search.stringValue.length)];
-        DockConstellation *sky = [chat valueForKey:@"sky"];
-        assert(sky.targets.count==36 && sky.matches.count==12);
-        NSUInteger index = sky.matches.firstIndex+roll(12);
-        [sky highlight:index];
-        assert(!NSIsEmptyRect(sky.labelRects[index].rectValue));
-        id star = sky.accessibilityChildren[sky.subviews.count+index];
-        assertButton(star,term);
-        assert([star accessibilityPerformPress]);
-        assert(![created isEqual:service.currentConversation.identifier]);
-        NSView *stack = [chat valueForKey:@"stack"];
-        NSUInteger message = 23-2*(index%12);
-        assert([[stack.subviews[message] valueForKey:@"opened"] boolValue]);
+        @autoreleasepool {
+            cmd(@"2");
+            assert(p.blade && [[chat valueForKey:@"browsing"] boolValue]);
+            [p resetPosition:nil];
+            cmd(@"1");
+            assert(![[chat valueForKey:@"browsing"] boolValue] && p.firstResponder==chat.editor);
+            cmd(@"f");
+            NSTextField *search = [chat valueForKey:@"search"];
+            assert(search.currentEditor && search.currentEditor==p.firstResponder);
+            NSString *term = @[@"薄荷",@"海岸",@"晚舟"][roll(3)];
+            [(NSTextView *)search.currentEditor insertText:term replacementRange:NSMakeRange(0,search.stringValue.length)];
+            DockConstellation *sky = [chat valueForKey:@"sky"];
+            assert(sky.targets.count==36 && sky.matches.count==12);
+            NSUInteger index = sky.matches.firstIndex+roll(12);
+            [sky highlight:index];
+            assert(!NSIsEmptyRect(sky.labelRects[index].rectValue));
+            id star = sky.accessibilityChildren[sky.subviews.count+index];
+            assertButton(star,term);
+            assert([star accessibilityPerformPress]);
+            assert(![created isEqual:service.currentConversation.identifier]);
+            NSView *stack = [chat valueForKey:@"stack"];
+            NSUInteger message = 23-2*(index%12);
+            assert([[stack.subviews[message] valueForKey:@"opened"] boolValue]);
+        }
         if (soundFirst) [p endFocus];
         mute();
         if (!soundFirst) [p endFocus];
@@ -1822,11 +1850,18 @@ void chaos(ScalePanel *p, PerchView *v, DockRuntimeServices *services) {
         [p updatePointer:[p convertPointToScreen:NSMakePoint(v.dockSide==PerchLeft ? 130 : 2,2)]];
         assert(p.ignoresMouseEvents);
         verifyIdle(p,v,audio);
-        if (round%10==9) NSLog(@"PASS %d/50, transparent corner, non-key, zero outstanding timers",round+1);
+        if (round%10==9) NSLog(@"PASS %d/50, transparent corner, non-key, only deferred view cleanup pending",round+1);
     }
+    p.stationary = YES;
     changeScale(p,v,0);
-    spin(1);
+    @autoreleasepool { spin(1); }
     verifyIdle(p,v,audio);
+    assert(![p valueForKey:@"discard"] && ![chat valueForKey:@"sky"] && ![chat valueForKey:@"preview"]);
+    for (NSString *key in @[@"stack",@"timeline",@"threads"])
+        assert(![(NSView *)[chat valueForKey:key] subviews].count);
+    assert(service.conversations.count==originalThreads+50 && service.currentConversation.messages.count==24);
+    if (v.dualPose) assert(v.slotCount==7);
+    NSLog(@"PASS released expanded views and timers, retained 50 new conversations");
 }
 
 void measureIdle(PerchPanel *panel, PerchView *view, id<DockProactiveService> mock,
@@ -1882,7 +1917,7 @@ void measureIdle(PerchPanel *panel, PerchView *view, id<DockProactiveService> mo
     [prefs removePersistentDomainForName:domain];
     assert(!panel.visible && !panel.isKeyWindow && !panel.canBecomeKeyWindow);
     assert(!view.feedTarget && !view.feeding && !view.chat && !view.registeredDraggedTypes.count);
-    for (NSString *key in @[@"motion",@"tracking",@"proximity",@"transition",@"globalMonitor",@"buttonMonitor",@"localMonitor",@"hotKey"])
+    for (NSString *key in @[@"motion",@"tracking",@"proximity",@"transition",@"globalMonitor",@"buttonMonitor",@"localMonitor",@"hotKey",@"discard"])
         assert(![panel valueForKey:key]);
     assert(![view valueForKey:@"releaseMood"] && ![view valueForKey:@"blink"]);
     assert(![panel valueForKey:@"pill"] && ![panel valueForKey:@"expiry"] && !mock.deliver);
@@ -1895,14 +1930,18 @@ void testChaos(NSDictionary *images, BOOL measure) {
     [prefs setBool:NO forKey:@"hotKeyEnabled"];
     [prefs setBool:NO forKey:@"haptics"];
     [prefs setBool:YES forKey:@"constellation"];
-    PerchView *v = [[PerchView alloc] initWithImages:images];
+    PerchView *v;
+    @autoreleasepool { v = [[PerchView alloc] initWithImages:images]; }
     if (images.count) {
         assert(v.dualPose && v.slotCount==7);
         NSLog(@"PASS loaded 9/9 poses and expression slots");
     }
     DockRuntimeServices *services = fixtureServices(scaleArchive(NO));
-    ScalePanel *panel = [[ScalePanel alloc] initWithPerch:v preferences:prefs services:services];
-    [panel present];
+    ScalePanel *panel;
+    @autoreleasepool {
+        panel = [[ScalePanel alloc] initWithPerch:v preferences:prefs services:services];
+        [panel present];
+    }
     @autoreleasepool { chaos(panel,v,services); }
     if (measure) measureIdle(panel,v,services.proactive,prefs,domain,180,NO);
     else {
@@ -2420,6 +2459,47 @@ static void checkSky(DockConstellation *sky) {
     assert(visible>=3 && visible<sky.targets.count);
 }
 
+static void testDiscard() {
+    DockMockChatService *service = scaleArchive(NO);
+    [service appendOpening:[[DockMessage alloc] initWithText:DockCodeDemo() fromUser:NO memory:nil]];
+    [service saveDraft:@"继续写"];
+    DockChatView *chat = [[DockChatView alloc] initWithServices:fixtureServices(service)];
+    chat.reducedMotion = YES;
+    NSView *stack = [chat valueForKey:@"stack"];
+    DockAttachment *attachment = [[DockAttachment alloc] initWithKind:DockText name:@"手记" detail:@"文本"
+        preview:@"草稿" thumbnail:nil];
+    assert([chat attach:@[attachment]]);
+    pinThree(chat);
+    press(chat,@"查看记忆");
+    press(chat,@"技术详情");
+    chat.blade = YES;
+    press(chat,@"切换会话");
+    press(chat,@"记忆星匣");
+    NSSegmentedControl *mode = [chat valueForKey:@"mode"];
+    mode.selectedSegment = 1;
+    [mode sendAction:mode.action to:mode.target];
+    press([chat valueForKey:@"sky"],@"旅行手帐");
+    chat.blade = NO;
+    chat.hidden = YES;
+    assert(stack.subviews.count==25 && findControl(stack,@"复制代码"));
+    [chat discardExpandedViews];
+    [chat discardExpandedViews];
+    assert(!stack.subviews.count && ![chat valueForKey:@"sky"] && ![chat valueForKey:@"preview"]);
+    assert(![(NSView *)[chat valueForKey:@"threads"] subviews].count);
+    CFTimeInterval start = CACurrentMediaTime();
+    [chat restoreExpandedViews];
+    NSLog(@"restore 25 rows including code %.2f ms",1000*(CACurrentMediaTime()-start));
+    [chat restoreExpandedViews];
+    chat.hidden = NO;
+    assert(stack.subviews.count==25 && findControl(stack,@"复制代码"));
+    NSView *details = findControl(stack,@"Perch Mock");
+    assert(details && !details.hiddenOrHasHiddenAncestor);
+    assert([chat.editor.string isEqual:@"继续写"] && chat.draftAttachments.firstObject==attachment && chat.noteCount==3);
+    chat.blade = YES;
+    press(chat,@"记忆星匣");
+    assert([(DockConstellation *)[chat valueForKey:@"sky"] targets].count==12);
+}
+
 static void testScaleArchive() {
     DockChatView *chat = [[DockChatView alloc] initWithServices:fixtureServices(scaleArchive(NO))];
     chat.blade = YES;
@@ -2562,7 +2642,7 @@ int main() {
         NSArray *args = NSProcessInfo.processInfo.arguments;
         if (args.count==5 && ([args[1] isEqual:@"--m9-idle"] || [args[1] isEqual:@"--m9-chaos"])) {
             NSDictionary *images = @{@"avatarImage":args[2],@"expandedAvatarImage":args[3],@"expressionDir":args[4]};
-            testHUD(images);
+            @autoreleasepool { testHUD(images); [CATransaction flush]; }
             testChaos(images,[args[1] isEqual:@"--m9-idle"]);
             return 0;
         }
@@ -2576,6 +2656,7 @@ int main() {
         if (args.count==5 && [args[1] isEqual:@"--m91"])
             testHUD(@{@"avatarImage":args[2],@"expandedAvatarImage":args[3],@"expressionDir":args[4]});
         testAcoustics();
+        @autoreleasepool { testDiscard(); }
         testScaleArchive();
         puts("PASS mirrored HUD bounds, 36-star label lanes, topic reset, RMS/DC/dB, crossfades and chime tail");
         if (args.count>1 && [args[1] isEqual:@"--m91"]) return 0;

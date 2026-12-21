@@ -464,8 +464,10 @@ static BOOL chatSheet(NSString *dir, NSDictionary *images, SheetKind kind) {
             } else if (kind==Notes) {
                 NSView *stack = [chat valueForKey:@"stack"];
                 for (int n : {1,3}) {
+                    [stack.subviews[n] mouseEntered:[NSEvent new]];
                     NSButton *pin = findButton(stack.subviews[n],@"钉为便签");
                     [pin sendAction:pin.action to:pin.target];
+                    [stack.subviews[n] mouseExited:[NSEvent new]];
                 }
                 if (chat.noteCount!=2) ok = NO;
                 if (col) {

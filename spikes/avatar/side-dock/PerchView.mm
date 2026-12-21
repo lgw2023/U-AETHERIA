@@ -418,6 +418,12 @@ static CALayer *contactLight(NSArray<NSValue *> *spans, CGFloat length, BOOL ver
     _pixelScale = scale;
     [CATransaction begin];
     [CATransaction setDisableActions:YES];
+    // The tint mask shares the plate's CGImage. Drop both owners in the
+    // same disabled transaction before creating any new-scale raster.
+    _glass.maskImage = nil;
+    _beacon.contents = _bloom.contents = nil;
+    _gripLight.contents = _gripLight.sublayers.firstObject.mask.contents = nil;
+    _palmLight.contents = _palmLight.sublayers.firstObject.mask.contents = nil;
     _catchMask.contentsScale = scale;
     for (CALayer *layer in @[_fill,_line,_halo,_refraction,_glintMask,_arc,_reception,
                             _beacon,_bloom,_clock,_sound,_count,_hint]) layer.contentsScale = scale;
