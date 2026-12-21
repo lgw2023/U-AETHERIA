@@ -58,6 +58,17 @@ class FormatRetry(unittest.IsolatedAsyncioTestCase):
         raw = '{"schema":"memory_fidelity_v2","reviews":[{"id":1,"id":2,"verdict":"pass"}]}'
         self.assertIsNone(retry.failure("batch_fidelity", raw))
 
+    async def test_reflection_mood_enum_is_schema_not_evidence(self):
+        data = dict(schema="companionship_v1", mood="warm", positive=False, summary="有点紧张",
+                    corrections=dict(interaction_preference=False, expression_style=False), proposal=None)
+        raw = json.dumps(data)
+        bad = json.dumps(dict(data, mood="gentle"))
+        self.assertEqual(await self.run_case("reflection", bad, raw), raw)
+        self.assertIn("mood", self.calls[1][1])
+        self.assertEqual(self.metrics[-1]["retry_recovered"], 1)
+        with self.assertRaises(Rejected):
+            retry.failure("reflection", json.dumps(dict(data, mood="gentle", stops=[{"slot": 1}])))
+
     async def test_cap(self):
         with self.assertRaises(Rejected):
             await self.run_case("chapters", "{", "{}", "{")

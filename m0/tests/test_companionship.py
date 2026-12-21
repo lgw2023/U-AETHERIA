@@ -256,6 +256,29 @@ class Entries(unittest.IsolatedAsyncioTestCase):
         self.assertIn("栖光已回应", opening)
         self.assertIn("晚安", opening)
 
+    def test_open_signal_extends_a_witnessed_subject_without_date_metadata(self):
+        scope = scopes_card(self.store, self.char)
+        sid = self.open_scope(scope)
+        text = "新作投给星潮摄影展。星潮摄影展明天下午公布入围名单。"
+        self.add(scope, sid, text)
+        self.open_scope(self.scope)
+        topic = next(continuity.sources(self.store, self.request, continuity.grant(self.store, self.request)))
+        group, _ = chapters.group(dict(kind="chapter", topic="星潮摄影展", interpretation=None, points=[
+            dict(id=1, layer="fact", quote="新作投给星潮摄影展"),
+            dict(id=1, layer="feeling", quote="星潮摄影展明天下午公布入围名单")]), [topic])
+        with self.db:
+            chapters.save(self.persona, self.pair, 1, [topic], ([group], []), self.now, new_id())
+            ledger.apply(self.persona, self.pair, 1, [topic], [topic],
+                         dict(positive=False, mood="warm", summary=text, corrections=[]), self.now)
+            cid, _, data = next(d for d in ledger.observations(self.db, self.pair) if d[2]["source"] == topic.source)
+            data.update(signals=dict(event="open", quote="星潮摄影展明天下午公布入围名单"),
+                        addressed=True, responded_checked=True)
+            self.db.execute("UPDATE evolution_candidates SET reason=? WHERE id=?", (json.dumps(data), cid))
+        request = replace(self.request, user_input="下午好")
+        opening = projection.project(self.store, request, self.now, True)[0]["recent"][0]["summary"]
+        self.assertIn("星潮摄影展明天下午公布入围名单", opening)
+        self.assertIn("栖光已回应", opening)
+
     def test_local_and_global_brakes(self):
         self.surface("通勤", "上下班搭乘地铁公交", "brief")
         self.surface("方案讨论", "方案讨论", "detail")

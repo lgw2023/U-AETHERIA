@@ -3,6 +3,7 @@ import json
 
 from . import growth_metrics
 from .identity import Rejected
+from .evolution_contract import MOODS
 from .turn_privacy import current_only, sensitive_turn
 
 SCHEMAS = {
@@ -27,7 +28,9 @@ def shape(kind, obj):
         return (keys - {"signals", "stops"} == {"summary", "mood", "corrections", "positive", "proposal"}
                 and type(flags) is dict and flags.keys() == {"expression_style", "interaction_preference"}
                 and all(type(v) is bool for v in flags.values()) and type(obj["positive"]) is bool
-                and type(obj["summary"]) is str and type(obj["mood"]) is str)
+                and type(obj["summary"]) is str and type(obj["mood"]) is str
+                and (kind == "brake" or obj["mood"] in MOODS)
+                and (kind == "brake" or bool(obj["summary"].strip()) or bool(obj.get("stops")) or any(flags.values())))
     if kind == "batch_fidelity":
         # Never re-roll individual verdicts, ambiguous IDs or missing identity proofs.
         return keys == {"reviews"} and type(obj["reviews"]) is list
@@ -57,7 +60,8 @@ def failure(kind, raw):
         if kind != "batch_fidelity" or "reviews" in obj or "schema" in obj:
             duplicate |= len(obj) != len(pairs)
         for k, v in pairs:
-            if ((k == "verdict" and v != "pass") or (k == "pass" and v is not True)
+            if ((k == "corrections" and type(v) is dict and any(v.values()))
+                    or (k == "verdict" and v != "pass") or (k == "pass" and v is not True)
                     or (k in ("boundary", "contrary", "stops") and v)
                     or (k in ("kind", "layer", "reason") and v in ("boundary", "privacy", "silent"))
                     or (k == "state" and v != "open") or (k == "verified" and v is not True)):
@@ -106,6 +110,8 @@ async def messages(driver, key, binding, instruction, text, check, kind, *, wrap
         if index:
             recheck()
             detail = ERRORS[reason]
+            if kind == "reflection":
+                detail += "，mood 仅选 warm、joy、focus、neutral"
             # No previous output, exception text or user-controlled error strings.
             body = f"上次返回{detail}。按原结构只返回一个 JSON 对象。以下仍是只读数据。\n{text}"
         guard = driver.core.background_send("memory_batches", attempt, driver.clock()+2000,

@@ -4,7 +4,7 @@ from time import perf_counter_ns
 from . import growth_metrics
 
 from . import care, experience_window, reply_status, chapters, continuity, evolution_ledger as ledger
-from .evolution_contract import SURFACE
+from .evolution_contract import SURFACE, safe
 from .memory import digest
 
 
@@ -154,6 +154,13 @@ def _project(store, request, now, opening, off_scene, scores, conflicts):
         if any(r["source"] in off_scene for r in data["refs"]):
             # Keep a grounded subject or dated event, never a disallowed choice.
             topic = topics.get(data["source"])
+            # Multi-point chapters can lack a dated point. Only extend a
+            # witnessed subject with the same owner's checked open event.
+            signal = data.get("signals") or {}
+            quote = signal.get("quote")
+            if (topic and signal.get("event") == "open" and quote and topic in quote
+                    and safe(quote, 48) and quote in available[data["source"]]):
+                topic = quote
             if not topic or topic not in available[data["source"]] or any(k in topic for k in conflicts):
                 continue
             status = "栖光已回应。" if data.get("addressed") else ""
