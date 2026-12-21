@@ -4,8 +4,8 @@ from datetime import date, timedelta
 import json
 
 from . import care, evolution_ledger as ledger
-from .evidence_verifier import exact, record, require
-from .evolution_contract import DEEP, safe
+from .evidence_verifier import exact, record, require, string
+from .evolution_contract import DEEP, REFLECTION, safe
 from .memory import digest
 from .natural_recall import pairs
 
@@ -63,7 +63,7 @@ support 必须全是该章 observation 的编号。contrary 列所有反例编�
 core_trait、values、self_definition、boundaries。场景最多12字，value 最多16字，anchor 逐字摘自 profile。
 禁止迎合、许诺、隐私、标签或改变权限。不能把用户喜好或要求当作角色特质，证据不足就填 null。"""
 
-INSTRUCTION = BASE_INSTRUCTION.replace('"groups":[', '"evidence":[1,2],"groups":[') + """
+M6A_INSTRUCTION = BASE_INSTRUCTION.replace('"groups":[', '"evidence":[1,2],"groups":[') + """
 最后核对：reviewing 中每项均检查新发言有没有明确要求停止、拒绝某习惯或设置边界。只要有，
 必须标为 boundary，绝不可降为 contrary；后者只用于没设限但实际选择相反做法。单次玩笑一律忽略。
 项目标题只取原话项目名，不追加类别词；多次共同使用特定做法且有采纳反馈时优先给 habit 审阅提案。
@@ -74,11 +74,19 @@ INSTRUCTION = BASE_INSTRUCTION.replace('"groups":[', '"evidence":[1,2],"groups":
 一条话既有新经历又提问时，只引用新增陈述。points 只可引用 evidence 内的编号。这条限制优先于单节点保留。
 习惯的 scene 用支持原话中具体活动的共同原词，禁止跨活动概括；只有同一活动中的选择才算反例或重新采纳。"""
 
+INSTRUCTION = (M6A_INSTRUCTION
+    .replace("一个待本人审阅的提案", "每个领域各一份独立提案")
+    .replace("value 最多16字，anchor 逐字摘自 profile", "value 用完整句描述互动默契，最多160字。anchor 说明如何符合人设，可依据共同经历")
+    .replace("简介原词", "与人设一致的依据")) + """
+proposal 可以是数组（至多六个），不同活动域分别提案，不混用编号。请逐一检查所有活动，已有 reviewing 的无需重复提案。
+每份再加 title（最多16字的检索短标题）、domain（最多32字的活动域同义情境，不含做法）、verified（布尔）。
+仅在逐条核对反例、没有与手动设定或角色锚点冲突、没有相反证据时 verified=true。
+兴趣与习惯不必源自简介，可来自长期共同经历。每份的 scene 用对应活动原词。"""
 THINKING = "disabled"
 
 
 def approval(binding):
-    return digest([SCHEMA, INSTRUCTION, binding, ledger.MODEL, THINKING])
+    return digest([SCHEMA, INSTRUCTION, REFLECTION, binding, ledger.MODEL, THINKING])
 
 
 def reviewed_cut(db, scope, binding):
@@ -86,6 +94,8 @@ def reviewed_cut(db, scope, binding):
     row = care.read(db, scope, "chapters")
     if type(row.get("after")) is not int or row["after"] < 0:
         return
+    if row.get("approval") == digest([SCHEMA, M6A_INSTRUCTION, binding, ledger.MODEL, THINKING]):
+        return row["after"]
     if any(row.get("approval") == digest([SCHEMA, text, binding, ledger.MODEL])
            for text in (M5_INSTRUCTION, BASE_INSTRUCTION)):
         return row["after"]
@@ -199,10 +209,14 @@ def group(raw, lines):
 
 
 def anchored(p, lines, chapters):
-    exact(p, "field", "value", "scene", "support", "contrary", "check", "until", "subject", "anchor")
+    extras = ("title", "domain", "verified") if "verified" in p else ()
+    if extras:
+        require(p["verified"] is True and safe(p["title"], 16) and safe(p["domain"], 32))
+    exact(p, *extras, "field", "value", "scene", "support", "contrary", "check", "until", "subject", "anchor")
     require(p["field"] in DEEP and p["subject"] == "character" and p["contrary"] == [])
-    require(all(safe(p[k], n) for k, n in (("value", 16), ("scene", 12), ("check", 100),
-                                          ("until", 80), ("anchor", 80))))
+    require(safe(p["value"], 320) and safe(p["scene"], 12))
+    # Free-form model explanations never enter storage or a subsequent prompt.
+    require(all(len(string(p[k])) <= n for k, n in (("check", 100), ("until", 80), ("anchor", 80))))
     require(type(p["support"]) is list and all(type(i) is int for i in p["support"]))
     ids = set(p["support"])
     require(any(ids <= set(obs) and (p["field"] in ("habit", "interest")
@@ -210,7 +224,15 @@ def anchored(p, lines, chapters):
     support = [lines[i-1] for i in ids]
     if p["field"] in ("habit", "interest"):
         scene = p["scene"].removesuffix("时").strip()
-        require(len(scene) >= 2 and any(scene in r.text for r in support))
+        require(len(scene) >= 2)
+        if not all(scene in r.text for r in support):
+            # A generated activity label can include an extra verb. Only shorten
+            # to a unique span witnessed by every supporting original.
+            common = {scene[a:b] for a in range(len(scene)) for b in range(a+2, len(scene)+1)
+                      if all(scene[a:b] in r.text for r in support)}
+            longest = {word for word in common if len(word) == max(map(len, common))}
+            require(len(longest) == 1)
+            p = dict(p, scene=longest.pop())
     days = {date.fromisoformat(r.day) for r in support}
     require(len(days) >= 3 and (max(days)-min(days)).days >= 14 and len({r.conversation for r in support}) >= 3)
     return p
@@ -222,7 +244,18 @@ def response(raw):
     return record(raw, SCHEMA)
 
 
-def parse(raw, lines):
+def prior_layers(previous, lines):
+    """Previously admitted, unchanged owner sources only. Never authorize new points."""
+    hashes = {r["source"]: r["hash"] for r in previous.get("refs", [])}
+    positions = {line.source: i for i, line in enumerate(lines, 1)
+                 if line.seq <= previous.get("cursor", 0) and hashes.get(line.source) == line.checksum
+                 and line.binding == previous.get("binding")}
+    return {(positions[p["source"]], p["layer"]) for g in previous.get("groups", [])
+            if g["kind"] == "chapter" for p in g["points"]
+            if p["source"] in positions and p["layer"] in ("resonance", "observation")}
+
+
+def parse(raw, lines, prior=()):
     obj = response(raw)
     obj.pop("signals", None)
     exact(obj, "schema", "evidence", "groups", "proposal")
@@ -238,7 +271,9 @@ def parse(raw, lines):
             points = item["points"]
             require(type(points) is list and 1 <= len(points) <= 10)
             require(all(type(p["id"]) is int and 1 <= p["id"] <= len(lines) for p in points))
-            admitted = [p for p in points if p["id"] in evidence]
+            admitted = [p for p in points if (p["id"] in evidence or
+                        (item["kind"] == "chapter" and (p["id"], p["layer"]) in prior))
+                        and p["layer"] != "boundary"]
             if not admitted:
                 excluded += 1
                 continue
@@ -252,11 +287,18 @@ def parse(raw, lines):
             chapters.append(observations)
     # An all-invalid reply must not replace good evidence or suppress repair for a week.
     require(groups or excluded == len(obj["groups"]))
-    try:
-        proposal = anchored(obj["proposal"], lines, chapters)
-    except (ValueError, TypeError, KeyError):
-        proposal = None
-    return groups, proposal
+    multiple = type(obj["proposal"]) is list
+    proposals = obj["proposal"] if multiple else [obj["proposal"]]
+    accepted = []
+    if any(p.get("layer") == "boundary" for g in obj["groups"] if isinstance(g, dict)
+           and isinstance(g.get("points"), list) for p in g["points"] if isinstance(p, dict)):
+        proposals = []  # a boundary is never a positive observation
+    for candidate in proposals[:6]:
+        try:
+            accepted.append(anchored(candidate, lines, chapters))
+        except (ValueError, TypeError, KeyError):
+            continue
+    return groups, accepted if multiple else next(iter(accepted), None)
 
 
 def prune(data, live):
@@ -323,7 +365,8 @@ def save(persona, scope, permission, lines, result, now, key):
                         key, now, "accepted", extractor=SCHEMA)
     if proposal:
         focus = [r for r in lines if r.source in new]
-        ledger.propose(persona, scope, permission, lines, focus, dict(info, chapter=cid), proposal, now)
+        for item in proposal if isinstance(proposal, list) else [proposal]:
+            ledger.propose(persona, scope, permission, lines, focus, dict(info, chapter=cid), item, now)
 
 
 def latest(db, scope):
@@ -411,12 +454,10 @@ def project(db, scope, query, include, originals, off_scene, scores=None, confli
 
 
 def reviewing(persona, scope, permission):
-    for field, (_, version) in persona.values(scope, permission, persona.current(scope)).items():
-        row = ledger.origin(persona, scope, version)
-        if field in ("habit", "interest") and row and row["extractor"] == ledger.SCHEMA:
-            meta = json.loads(row["reason"])
-            if meta.get("chapter") and not meta.get("suspended"):
-                yield row["id"], meta["support"]
+    for item in ledger.learned(persona, scope, permission):
+        if item["field_id"] in ledger.entries.DAILY:
+            row = persona.candidate(scope, item["candidate_id"])
+            yield row["id"], json.loads(row["reason"])["support"]
 
 
 def signals(raw, payload, lines):
@@ -446,7 +487,11 @@ def soften(persona, scope, ids, lines, events, now):
         current = lines[index-1].ref()
         contrasts = [r for r in contrasts if r["source"] in valid and r != current]
         meta["contrasts"] = [] if kind == "reaffirm" else contrasts + [current]
-        if kind == "boundary" or len(meta["contrasts"]) >= 2:
+        if kind == "boundary":
+            ledger.brake(persona, scope, row["permission_version"], [(meta.get("entry", row["id"]), False)],
+                         lines[index-1])
+            continue
+        if len(meta["contrasts"]) >= 2:
             meta["suspended"] = True
         persona.db.execute("UPDATE evolution_candidates SET reason=?,version=version+1 WHERE id=?",
                            (json.dumps(meta), row["id"]))

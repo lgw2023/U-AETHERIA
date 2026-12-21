@@ -19,7 +19,7 @@ from .social_companion import SocialCompanion
 from .social_evidence import SocialEvidence
 from .social_projection import LocalSocialProjection
 
-VERSION = 29
+VERSION = 30
 QUEUE_LIMIT = 32
 IN_FLIGHT = ("dispatching", "running", "cancelling")
 

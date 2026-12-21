@@ -6,6 +6,26 @@ from .evolution_contract import SURFACE
 from .memory import digest
 
 
+def matches(entry, query, scores):
+    if not query:
+        return False
+    scene = entry["pair"]["scene"].removesuffix("时").strip()
+    if len(scene) >= 2 and scene in query:
+        return True
+    return (scores or {}).get(("scene", entry["id"], entry["version"]), 0.) >= .55
+
+
+def scene_vectors(encoder, entries, cache, text):
+    """Use only the activity domain, never the style or the requested behavior."""
+    query = encoder.embed(text, True)
+    scores = {}
+    for key, domain in entries:
+        if key not in cache:
+            cache[key] = encoder.embed(domain)
+        scores[key] = float(query @ cache[key])
+    return scores
+
+
 def scene_hint(scene, value):
     return f"{scene.removesuffix('时')}时，{value}"
 
@@ -52,55 +72,66 @@ def project(store, request, now, opening, *, off_scene=None, scores=None, confli
         refs.update((r["source"], r) for r in missing)
         return True
 
+    on_scene = set()
+    from . import emotion, relationship
     deep = False
     traits = []
-    for field, (raw, origin) in persona.values(scope, auth[1], version).items():
-        candidate = ledger.origin(persona, scope, origin)
-        if not candidate or candidate["extractor"] != ledger.SCHEMA or (pending and field in SURFACE):
-            continue
+    query = request.user_input or ""
+    items = list(ledger.entries.items(persona, scope, auth[1], version))
+    if off_scene is None:
+        off_scene = set()
+    blocked = {(e["field_id"], e["pair"]["scene"], e["target"]) for e in items if e["state"] != "active"}
+    domains = {e["pair"]["scene"] for e in items if e["pair"]["scene"] in query}
+    targets = {}
+    for e in items:
+        targets.setdefault((e["field_id"], e["pair"]["scene"]), set()).add(e["target"])
+    for entry in items:
+        field = entry["field_id"]
+        item = entry["pair"]
+        match = matches(entry, query, scores)
+        candidate = persona.candidate(scope, entry["candidate_id"])
         meta = json.loads(candidate["reason"])
-        if meta.get("chapter") and not chapters.consent(db, scope, auth[2]):
+        if entry["state"] != "active" or field in SURFACE and (field, item["scene"], entry["target"]) in blocked:
             continue
-        if meta.get("suspended"):
-            continue
-        item = json.loads(raw)
-        if field in SURFACE or field in ("habit", "interest"):
-            # A shared style word or a similar activity is insufficient. Omit
-            # the trait and its receipt entirely without the reviewed scene.
-            scene = item["scene"].removesuffix("时").strip()
-            if len(scene) < 2 or scene not in (request.user_input or ""):
+        if field in SURFACE or field in ledger.entries.DAILY:
+            if not match or domains and item["scene"] not in domains:
                 continue
-        if not any(k in str(item) for k in conflicts) and include(meta):
+            siblings = targets[field, item["scene"]]
+            if len(siblings) > 1 and (not entry["target"] or entry["target"] not in query):
+                continue
+            if pending and field in SURFACE:
+                continue
+        if any(k in str(item) for k in conflicts):
+            continue
+        if not query and entry["manual"]:
+            continue
+        if include(meta):
             traits.append([candidate["id"], candidate["version"]])
             deep |= bool(meta.get("chapter"))
             hints.append(scene_hint(item["scene"], item["value"]))
-    # Never export the archive to the separate proactive purpose.
-    if off_scene is None:
-        off_scene = set()
-    archive = chapters.project(db, scope, request.user_input, include, originals, off_scene, scores, conflicts) if request.user_input else []
-    days, mood_seen = set(), False
-    for _, _, data in ledger.observations(db, scope):
+            on_scene.update(meta["support"])
+    archive = chapters.project(db, scope, query, include, originals, off_scene, scores, conflicts) if query else []
+    off_scene.difference_update(on_scene)
+    # One batched source read, including the full dated relationship history.
+    candidates = [data for _, _, data in ledger.observations(db, scope)
+                  if data["binding"] == auth[2] and data["profile"] == auth[3]]
+    available = ledger.live_originals(db, scope, auth, [r for d in candidates for r in d["refs"]], now)
+    observations = []
+    for data in sorted(candidates, key=lambda d: d["at"], reverse=True):
+        if not all(r["source"] in available for r in data["refs"]):
+            continue
+        refs.update((r["source"], r) for r in data["refs"])
+        observations.append(data)
         conversation = data["conversation"]
-        summary = (conversation != auth[0] and len(summaries) < (4 if opening else 2) and conversation not in summaries
-                   and not any(k in data["summary"] for k in conflicts)
-                   and not any(r["source"] in off_scene for r in data["refs"]))
-        warm = data["positive"] and len(days) < 7 and data["day"] not in days
-        if mood_seen and not summary and not warm:
-            continue
-        if not include(data):
-            continue
-        if summary:
+        if (conversation != auth[0] and len(summaries) < (4 if opening else 2) and conversation not in summaries
+                and not any(k in data["summary"] for k in conflicts)
+                and not any(r["source"] in off_scene for r in data["refs"])):
             summaries[conversation] = data
-        if warm:
-            days.add(data["day"])
-        if not mood_seen:
-            mood_seen = True
-            if tone := ledger.affect(data["mood"], now-data["at"]):
-                hints.append(tone)
-        if len(days) == 7 and len(summaries) == (4 if opening else 2):
-            break
-    if tone := ledger.warmth(len(days)):
-        hints.append(tone)
+    social = relationship.profile(observations)
+    social_hints = [hint for hint in relationship.guidance(social, proactive=not query)
+                    if not any(k in hint for k in conflicts)]
+    affect = list(emotion.guidance(observations, now, opening))
+    hints = (social_hints + affect + hints)[:16]
     if hints or summaries or archive:
         payload = dict(tone=hints, recent=[dict(day=d["day"], summary=d["summary"]) for d in summaries.values()])
         if archive:

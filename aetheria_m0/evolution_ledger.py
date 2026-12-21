@@ -2,8 +2,9 @@
 import json
 from datetime import date
 
-from .continuity import SQL, ordinary
-from .evolution_contract import MOODS, SCHEMA, SURFACE, MODEL
+from .continuity import SQL, ordinary, allowed_pair
+from .evolution_contract import SCHEMA, SURFACE, MODEL, signals
+from . import persona_entries as entries
 from .identity import Rejected, new_id, now_ms
 from .memory import VISIBILITY, digest
 
@@ -38,7 +39,8 @@ def live_originals(db, scope, authority, refs, now):
     rows = db.execute(SQL + " AND original.binding_hash=g.binding_hash AND x.source_event_id IN (SELECT value FROM json_each(?))",
                       (*scope, conversation, permission, binding, now, now, json.dumps(list(expected))))
     return {row["source_event_id"]: row["content"] for row in rows
-            if row["source_hash"] == expected[row["source_event_id"]] and ordinary(row["content"], row["source_hash"])}
+            if row["source_hash"] == expected[row["source_event_id"]] and ordinary(row["content"], row["source_hash"])
+            and (not row["dialogue"] or allowed_pair(row))}
 
 
 def valid(persona, scope, candidate):
@@ -93,86 +95,93 @@ def insert(persona, scope, permission, field, value, data, signature, when, stat
     return cid
 
 
-def brake(persona, scope, permission, fields):
-    """A direct correction rolls back just the automatic field and locks it, atomically."""
-    for key in fields:
-        version = persona.current(scope)
-        values = persona.values(scope, permission, version)
-        item = values.get(key)
-        if not item or locked(persona, scope, key):
-            continue
-        row = origin(persona, scope, item[1])
-        if not row or row["extractor"] != SCHEMA:
-            continue
-        del values[key]
-        persona.db.execute(f"""UPDATE evolution_candidates SET status='invalid',version=version+1
-            WHERE {SCOPE} AND extractor=? AND id IN
-            (SELECT candidate_id FROM evolution_candidate_changes WHERE field_id=?) AND status='accepted'""",
-            (*scope, SCHEMA, key))
-        version = persona.write_version(scope, version, values, "rollback", restored=item[1]-1)
-        change = dict(action="lock", field_id=key, locked=True, expected_persona_version=version)
-        persona._control_locked(scope, permission, new_id(), change, digest(change))
-
-
 def locked(persona, scope, key):
     return any(f["locked"] for f in persona.fields(scope) if f["id"] == key)
 
 
+def learned(persona, scope, permission):
+    # Send only automatic descriptors. Never include local edits in the model input.
+    return [item for item in entries.items(persona, scope, permission)
+            if item["state"] == "active" and not item["manual"] and not item["locked"]
+            and not locked(persona, scope, item["field_id"])]
+
+
+def brake(persona, scope, permission, stops, source):
+    """The worker resolves ephemeral slot numbers against its reviewed snapshot."""
+    available = learned(persona, scope, permission)
+    for key, entire in stops:
+        hit = next((x for x in available if x["id"] == key), None)
+        if not hit:
+            continue
+        field = hit["field_id"]
+        current = persona.current(scope)
+        rows = entries.revisions(persona, scope, current)
+        version = persona.write_version(scope, current, persona.values(scope, permission, current),
+                                        "rollback", restored=current)
+        for item in available:
+            if item["id"] != key and not (entire and item["field_id"] == field):
+                continue
+            row = rows[item["id"]]
+            entries.append(persona, scope, row, version, state="withdrawn", locked=1)
+            candidate = persona.candidate(scope, row["candidate_id"])
+            meta = json.loads(candidate["reason"])
+            meta.update(contrasts=[source.ref()], suspended=True)
+            persona.db.execute("UPDATE evolution_candidates SET reason=?,version=version+1 WHERE id=?",
+                               (json.dumps(meta), row["candidate_id"]))
+        if entire:
+            change = dict(action="lock", field_id=field, locked=True, expected_persona_version=version)
+            persona._control_locked(scope, permission, new_id(), change, digest(change))
+
+
 def propose(persona, scope, permission, lines, focus, data, proposal, now):
-    from .persona import value_json
-    key = proposal["field"]
+    key, scene, value = (proposal[k] for k in ("field", "scene", "value"))
     db = persona.db
-    if locked(persona, scope, key) or db.execute("""
+    version = persona.current(scope)
+    fields = persona.values(scope, permission, version)
+    if (key in fields or locked(persona, scope, key) or persona.paused(scope)
+            or proposal["contrary"] or not proposal["check"].strip()):
+        return
+    support = [lines[i-1] for i in sorted(set(proposal["support"]))]
+    sessions = {r.conversation for r in support}
+    if not set(support).intersection(focus) or len(sessions) < 2:
+        return
+    title, target = proposal.get("title", scene), proposal.get("target", "")
+    entry = entries.identity(scope, key, scene, target, title)
+    for item in entries.items(persona, scope, permission, version):
+        if item["field_id"] != key:
+            continue
+        same_scene = item["pair"]["scene"].removesuffix("时") == scene.removesuffix("时")
+        if (item["id"] == entry or same_scene and
+                (item["manual"] or item["locked"] or key in SURFACE and item["target"] == target)):
+            return
+    if db.execute("""
         SELECT 1 FROM evolution_candidates c JOIN evolution_candidate_changes d ON d.candidate_id=c.id
         WHERE (c.owner_id,c.character_id,d.field_id)=(?,?,?) AND c.status IN ('rejected','pending')
-    """, (*scope, key)).fetchone():
+          AND CASE WHEN json_valid(c.reason) THEN coalesce(json_extract(c.reason,'$.entry')=?,1) ELSE 1 END
+    """, (*scope, key, entry)).fetchone():
         return
-    support = [lines[i-1] for i in set(proposal["support"])]
-    if not set(support).intersection(focus) or len({r.conversation for r in support}) < 2:
-        return
-    version = persona.current(scope)
-    values = persona.values(scope, permission, version)
-    old = values.get(key)
-    prior = origin(persona, scope, old[1]) if old else None
-    if old and (not prior or prior["extractor"] != SCHEMA or key not in SURFACE):
-        return
-    # The scan is transient. Free-form checks can mention uncited context.
-    data = dict(data, refs=[r.ref() for r in support])
-    meta = dict(data, support=[r.source for r in support], check="本轮未报告相反证据", until="来源失效或出现相反选择",
-                anchor=proposal["anchor"], direction=proposal["value"])
-    scene, value = proposal["scene"], proposal["value"]
-    if key in SURFACE:
-        if db.execute("""
-            SELECT 1 FROM evolution_candidates c JOIN evolution_candidate_changes d ON c.id=d.candidate_id
-            WHERE (c.owner_id,c.character_id,d.field_id,c.extractor)=(?,?,?,?)
-              AND json_extract(c.reason,'$.day')=?
-        """, (*scope, key, SCHEMA, data["day"])).fetchone():
-            return
-        level = 1
-        if prior:
-            previous = json.loads(prior["reason"])
-            if (previous["direction"] != value or previous["level"] >= 2
-                    or json.loads(old[0])["scene"] != scene
-                    or not any(r.source not in previous["support"] for r in support if r in focus)):
-                return
-            level += previous["level"]
-            meta["refs"] = list({r["source"]: r for r in previous["refs"] + data["refs"]}.values())
-            meta["support"] = list(dict.fromkeys(previous["support"] + meta["support"]))
-        meta.update(level=level)
-        value = ("略微" if level == 1 else "通常") + SURFACE[key][value]
+    automatic = key in SURFACE
+    if automatic:
+        value = "略微" + SURFACE[key][value]
     else:
         days = {date.fromisoformat(r.day) for r in support}
-        profile = persona.identity.get(scope[1])
-        if (len(days) < 3 or (max(days)-min(days)).days < 7 or len({r.conversation for r in support}) < 3
-                or proposal["anchor"] not in profile["description"]):
+        if len(days) < 3 or (max(days)-min(days)).days < 14 or len(sessions) < 3:
             return
-    signature = digest([SCHEMA, key, sorted(meta["support"])])
+        if not data.get("chapter"):
+            # Historical review records predate the chapter contract.
+            if not data.get("binding") or not proposal["anchor"]:
+                return
+        automatic = key in entries.DAILY and bool(data.get("chapter")) and proposal.get("verified") is True
+    meta = dict(data, refs=[r.ref() for r in support], support=[r.source for r in support],
+                check="已核对，无相反证据", until="来源失效或出现相反选择", entry=entry,
+                title=title, target=target, domain=proposal.get("domain", scene), contrasts=[])
+    signature = digest([SCHEMA, entry, sorted(meta["support"])])
     if db.execute("SELECT 1 FROM evolution_candidates WHERE signature=?", (signature,)).fetchone():
         return
-    suggestion = value_json(dict(scene=scene, value=value))
+    suggestion = entries.pair(dict(scene=scene, value=value))
     cid = insert(persona, scope, permission, key, suggestion, meta, signature, now, "pending")
-    if key in SURFACE:
-        persona.write_version(scope, version, dict(values, **{key: (suggestion, version+1)}), "auto", candidate=cid)
+    if automatic:
+        entries.accept(persona, scope, version, fields, persona.candidate(scope, cid), True)
         db.execute("UPDATE evolution_candidates SET status='accepted',version=version+1 WHERE id=?", (cid,))
     return cid
 
@@ -180,8 +189,8 @@ def propose(persona, scope, permission, lines, focus, data, proposal, now):
 def apply(persona, scope, permission, lines, focus, result, now):
     if persona.paused(scope):
         raise Rejected("automatic_unavailable")
-    if result["corrections"]:
-        brake(persona, scope, permission, result["corrections"])
+    if result.get("resolved"):
+        brake(persona, scope, permission, result["resolved"], focus[0])
     if "summary" not in result:
         return
     from .batch_memory import day
@@ -193,9 +202,14 @@ def apply(persona, scope, permission, lines, focus, result, now):
     from .reply_status import summary
     observation = dict(data, at=at, conversation=latest.conversation, source=latest.source, day=latest.day,
                        summary=summary(latest.text, result["mood"]), mood=result["mood"], positive=result["positive"])
+    if result.get("signals"):
+        try:
+            observation["signals"] = signals(result["signals"], latest.text)
+        except (TypeError, KeyError, ValueError):
+            pass  # An invalid optional signal never becomes a relationship fact.
     insert(persona, scope, permission, "energy", "{}", observation,
            digest([OBSERVATION, latest.source]), now, "accepted")
-    if not result["corrections"] and result.get("proposal"):
+    if not result.get("resolved") and not result["corrections"] and result.get("proposal"):
         return propose(persona, scope, permission, lines, focus, data, result["proposal"], now)
 
 
@@ -205,18 +219,6 @@ def observations(db, scope):
         (*scope, OBSERVATION))
     for cid, when, reason in rows:
         yield cid, when, json.loads(reason)
-
-
-def affect(mood, age):
-    if mood == "neutral" or age < 0 or age >= 7_200_000:
-        return ""
-    weight = 2 ** (-age / 1_800_000)
-    return ("稍带" if weight <= .5 else "自然流露") + MOODS[mood]
-
-
-def warmth(days):
-    return ("称呼自然熟悉。开心时可借共同经历接梗，低落时先陪伴不逗趣。尊重边界，不盲从" if days >= 7 else
-            "可以略熟络，尊重称呼习惯" if days >= 3 else "")
 
 
 def retire_invalid(db, now):

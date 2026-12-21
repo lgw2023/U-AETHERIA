@@ -32,12 +32,27 @@ async def scenario(s, realtime):
         await completed(s, await submit(s, text))
         return s.endpoint.archives[text]
 
-    async def process(answer):
-        s.endpoint.responder = lambda *_: json.dumps(answer, ensure_ascii=False)
+    async def process(answer, handoff=False):
+        sent, release = Event(), Event()
+
+        def provider(*_):
+            sent.set()
+            if handoff:
+                release.wait(8)
+            return json.dumps(answer, ensure_ascii=False)
+
+        s.endpoint.responder = provider
         last = driver.batches.task
         driver.tick()
         task = driver.batches.task
         assert task and task is not last, list(map(dict, s.db.execute("SELECT * FROM memory_inbox")))
+        if handoff:
+            try:
+                assert await asyncio.to_thread(sent.wait, 5)
+                switch()
+                driver.evolution.invalidate()
+            finally:
+                release.set()
         await asyncio.wait_for(task, 12)
         row = s.db.execute("SELECT * FROM memory_batches ORDER BY rowid DESC LIMIT 1").fetchone()
         assert row["state"] in ("done", "reflected"), dict(row)
@@ -60,7 +75,7 @@ async def scenario(s, realtime):
             answer["proposal"] = dict(field="expression_style", value="brief", scene="通勤", support=[1, 2],
                                       contrary=[], check="两次通勤均一致", until="离开通勤场景",
                                       subject="interaction", anchor="")
-        assert await process(answer) == MODEL
+        assert await process(answer, handoff=True) == MODEL
         assert secret not in str(s.endpoint.requests[-1])
         switch()
     sent, release = Event(), Event()

@@ -6,7 +6,7 @@ import sqlite3
 from . import chapters, continuity, evolution_ledger as ledger
 from .batch_memory import day
 from .cognitive import LiveMemoryContextRequest
-from .evolution_contract import INSTRUCTION, MODEL, SCHEMA, SURFACE, parse, safe
+from .evolution_contract import REFLECTION, MODEL, SCHEMA, SURFACE, corrections, parse
 from .hybrid_recall import epoch
 from .identity import Rejected
 from .memory import digest
@@ -27,24 +27,6 @@ def select(lines, conversation, mode):
         sessions.setdefault(line.conversation, line)
     recent = list(sessions.values())[:8]
     return tuple(dict.fromkeys((*focus, *related, *recent))), focus
-
-
-def memories(db, lines, now):
-    # Only standalone approved owner facts. Never cross a parent identity or a second source.
-    refs = [r.source for r in lines]
-    rows = db.execute("""
-        SELECT e.source_event_id,v.content FROM memory_evidence e
-        JOIN memory_source_links l ON l.evidence_id=e.id JOIN memory_versions v USING(memory_id,version)
-        JOIN eligible_assisted_recall a USING(memory_id,version) JOIN memory_items i ON i.id=v.memory_id
-        JOIN memory_subjects s ON s.id=i.subject_actor_id AND s.character_id=i.character_id
-        JOIN memory_version_policy p USING(memory_id,version)
-        WHERE e.source_event_id IN (SELECT value FROM json_each(?)) AND s.kind='owner'
-        AND p.category='preference' AND p.denied=0 AND a.receipt=p.chat_receipt
-        AND v.valid_from<=? AND (v.valid_until IS NULL OR v.valid_until>?)
-        AND NOT EXISTS (SELECT 1 FROM memory_source_links k WHERE k.memory_id=v.memory_id
-                        AND k.version=v.version AND k.evidence_id<>l.evidence_id) LIMIT 6
-    """, (json.dumps(refs), now, now))
-    return [dict(id=refs.index(event)+1, owner_fact=text) for event, text in rows if safe(text, 160)]
 
 
 def stamp(db, scope):
@@ -82,7 +64,7 @@ class Worker:
         ).fetchone()
         current_stamp = stamp(d.db, scope)
         changed = current_stamp[2:4] != before[2:4] if sent else current_stamp != before
-        if self.key.startswith("chapter_") and not chapters.consent(d.db, scope, digest(binding)):
+        if not chapters.consent(d.db, scope, digest(binding)):
             raise Rejected("authorization_changed")
         if (not current or current["id"] != grant_id or setting["mode"] != "local"
                 or (not sent and (d.core.active or d.core.store.queued())) or not d.batches.available(scope, now)
@@ -133,12 +115,13 @@ class Worker:
         persona = d.core.store.persona
         binding = json.loads(grant["binding"])
         if (binding.get("evolution") != SCHEMA or persona.paused(scope[:2])
+                or not chapters.consent(db, scope, grant["binding_hash"])
                 or d.batches.summary(grant)["used"] >= binding["batch_limit"]):
             return
         rows = db.execute("""
             SELECT n.source_event_id,n.quiet_since,x.conversation_id,n.state FROM memory_inbox n
             JOIN continuous_grants g ON g.id=n.grant_id JOIN experience_sources x USING(source_event_id)
-            WHERE g.binding_hash=? AND n.state IN ('done','pending') ORDER BY x.history_seq DESC
+            WHERE g.binding_hash=? AND n.state IN ('done','pending','dialogue') ORDER BY x.history_seq DESC
         """, (grant["binding_hash"],)).fetchall()
         available = None
         attempted = dict(db.execute("""SELECT attempt_id,sent_at FROM memory_batches
@@ -152,12 +135,12 @@ class Worker:
                 key += "_unsent"
             if key in attempted:
                 continue
-            learned = {}
-            for field, (value, origin) in persona.values(scope[:2], setting["permission_version"],
-                                                         persona.current(scope[:2])).items():
-                row = ledger.origin(persona, scope[:2], origin)
-                if field in SURFACE and row and row["extractor"] == SCHEMA:
-                    learned[field] = json.loads(value)
+            learned = ledger.learned(persona, scope[:2], setting["permission_version"])
+            self.slots = [item["id"] for item in learned]
+            self.learned_refs = [ref for item in learned
+                                 for ref in json.loads(persona.candidate(scope[:2], item["candidate_id"])["reason"])["refs"]]
+            learned = [dict(slot=i, field=item["field_id"], target=item["target"], **item["pair"])
+                       for i, item in enumerate(learned, 1)]
             if mode == "brake" and not learned:
                 continue
             request = LiveMemoryContextRequest(scope, "", d.core.recipient, d.core.live.snapshot())
@@ -173,16 +156,12 @@ class Worker:
                 r for r in available if r.conversation != conversation or r == target), conversation, mode)
             if not focus or focus[0].source != event:
                 continue
-            profile = persona.identity.get(scope[1])
-            description = profile["description"]
-            payload = dict(mode=mode, learned=learned, focus=list(range(1, len(focus)+1)),
-                           profile=description if mode == "reflect" and description and safe(description, 500) else "",
-                           memories=memories(db, lines, now) if mode == "reflect" else [],
-                           completed=[dict(id=i, session=r.conversation, day=r.day, owner=r.text)
-                                      for i, r in enumerate(lines, 1)])
-            aliases = {c: i for i, c in enumerate(dict.fromkeys(r.conversation for r in lines), 1)}
-            for item in payload["completed"]:
-                item["session"] = aliases[item["session"]]
+            aliases = {}
+            records = [dict(id=i, session=aliases.setdefault(r.conversation, len(aliases)+1),
+                            day=r.day, owner=r.text) for i, r in enumerate(lines, 1)]
+            # Keep the focus as a complete source. A bare numeric pointer was
+            # sometimes read as an empty message, or as an index into user facts.
+            payload = dict(mode=mode, learned=learned, completed=records[1:], focus=records[:1])
             return self.start(key, scope, grant, binding, payload, lines, focus, permission, now)
         if not brake_only:
             self.consolidate(scope, grant, binding, now)
@@ -227,6 +206,7 @@ class Worker:
         if db.execute("SELECT 1 FROM memory_batches WHERE attempt_id=?", (key,)).fetchone():
             return
         self.review_ids = list(reviews)
+        self.prior = chapters.prior_layers(previous, lines)
         self.start(key, scope, grant, binding, chapters.payload(lines, profile["description"], cursor, reviews.values()),
                    lines, (), permission, now)
 
@@ -235,6 +215,12 @@ class Worker:
         db.execute("INSERT INTO memory_batches VALUES (?,?,?,?,?,?,NULL,'running')",
                    (key, grant["id"], grant["binding_hash"], MODEL, day(now), now))
         self.snapshot = (scope, grant["id"], binding, stamp(db, scope), [r.ref() for r in lines])
+        if focus:
+            seen = {r.source for r in lines}
+            for ref in self.learned_refs:
+                if ref["source"] not in seen:
+                    self.snapshot[4].append(ref)
+                    seen.add(ref["source"])
         self.key = key
         self.task = d.batches.task = asyncio.create_task(self.run(key, payload, lines, focus, permission))
         self.task.add_done_callback(lambda task: self.retire() if task is self.task else None)
@@ -246,18 +232,16 @@ class Worker:
         try:
             self.check()
             chapter = payload["mode"] == "chapters"
-            outbound = binding
-            if chapter:
-                approval = chapters.consent(d.db, scope, permission[1])
-                if not approval:
-                    raise Rejected("authorization_changed")
-                outbound = dict(binding, chapter_approval=approval["approval"])
+            approval = chapters.consent(d.db, scope, permission[1])
+            if not approval:
+                raise Rejected("authorization_changed")
+            outbound = dict(binding, chapter_approval=approval["approval"])
             guard = d.core.background_send("memory_batches", key, d.clock()+2000, self.check, d.clock)
             async with asyncio.timeout(150 if chapter else 90):
                 raw = await d.core.gateway.messages(
-                    key, outbound, chapters.INSTRUCTION if chapter else INSTRUCTION,
+                    key, outbound, chapters.INSTRUCTION if chapter else REFLECTION,
                     json.dumps(payload, ensure_ascii=False), guard)
-            result = chapters.parse(raw, lines) if chapter else parse(raw, payload["mode"], len(lines))
+            result = chapters.parse(raw, lines, self.prior) if chapter else parse(raw, payload["mode"], len(lines))
             with d.db:
                 d.db.execute("BEGIN IMMEDIATE")
                 self.check()
@@ -265,7 +249,13 @@ class Worker:
                                         AND sent_at IS NOT NULL""", (key,)).fetchone():
                     return
                 if chapter:
-                    events = list(chapters.signals(raw, payload, lines))
+                    try:
+                        events = list(chapters.signals(raw, payload, lines))
+                    except (TypeError, ValueError, KeyError):
+                        # An unknown slot cannot change a trait, nor discard
+                        # separately verified original quotes and their cursor.
+                        events = []
+                        result = (result[0], None)
                     chapters.soften(d.core.store.persona, scope[:2], self.review_ids, lines, events, d.clock())
                     chapters.save(d.core.store.persona, scope[:2], permission[0], lines, result, d.clock(), key)
                     d.batches.end(key, "consolidated")
@@ -273,6 +263,11 @@ class Worker:
                 if (result.get("proposal") and result["proposal"]["field"] not in SURFACE
                         and chapters.consent(d.db, scope, permission[1])):
                     result["proposal"] = None
+                try:
+                    result["resolved"] = [(self.slots[i-1], entire) for i, entire in
+                                          corrections(result.get("stops", []), self.slots, focus[0].text)]
+                except (ValueError, TypeError, KeyError):
+                    result["proposal"] = None  # no mutation from a fabricated or ambiguous slot
                 ledger.apply(d.core.store.persona, scope[:2], permission[0], lines, focus, result, d.clock())
                 d.batches.end(key, "reflected")
         except Rejected as exc:

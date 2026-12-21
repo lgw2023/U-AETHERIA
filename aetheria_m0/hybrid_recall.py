@@ -661,8 +661,9 @@ class Recall:
         if not index or not index.current(access, store.cognitive.clock()):
             return None
         episodes, scores = ((), {}) if decision.recall else await self.episodes.lookup(self, store, request)
+        scores.update(await self.episodes.scenes(self, store, request))
         if not index.count:
-            if episodes:
+            if episodes or scores:
                 return Prepared(index, Ranking((), (), (), (), ()), request.user_input, decision, deadline, episodes, scores)
             return None
         args = (index, request.user_input, decision.recall)

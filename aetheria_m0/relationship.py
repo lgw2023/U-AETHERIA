@@ -232,3 +232,49 @@ class Relationship:
             after = self.at_version(key, permission, row["version"], now).get(dimension)
             items.append({**dict(row), "before":before, "after":after})
         return {"items":items, "next_cursor":rows[limit-1]["version"] if len(rows)>limit else None}
+
+
+def profile(observations):
+    """Natural chat only. Observations arrive newest first, already reauthorized."""
+    dates, collaboration, jokes = set(), set(), set()
+    codes, boundaries = {}, {}
+    humor = None
+    for item in observations:
+        day = item["day"]
+        dates.add(day)
+        signal = item.get("signals", {})
+        if signal.get("cooperate"):
+            collaboration.add(day)
+        if signal.get("humor"):
+            if humor is None:
+                humor = signal["humor"]
+            if signal["humor"] > 0:
+                jokes.add(day)
+        for key, dest in (("code", codes), ("boundary", boundaries)):
+            if signal.get(key):
+                dest.setdefault(signal[key], item["source"])
+    return dict(days=len(dates), months=len({day[:7] for day in dates}),
+                collaboration=len(collaboration), humor=humor or 0, jokes=len(jokes),
+                codes=codes, boundaries=boundaries)
+
+
+def guidance(state, *, proactive=False):
+    if state["boundaries"]:
+        if proactive:
+            yield "尊重既有界限，不追问，不开玩笑"
+        else:
+            for boundary in state["boundaries"]:
+                yield f"优先遵守对方界限「{boundary}」"
+    days = state["days"]
+    if days >= 3:
+        milestone = f'，跨{state["months"]}个月' if state["months"] > 1 else ""
+        yield f"相识互动{days}天{milestone}，自然熟络，不报数字，不越界"
+    if state["collaboration"]:
+        yield f'已有{state["collaboration"]}天共同取舍，讨论时延续合作者口吻，保留独立判断'
+    if not state["boundaries"] and state["humor"] > 0:
+        yield f'有{state["jokes"]}天接梗反馈，气氛合适才轻松打趣'
+    elif state["humor"] < 0:
+        yield "避免打趣或吐槽"
+    if not proactive and not state["boundaries"] and state["humor"] >= 0:
+        for code in list(state["codes"])[:2]:
+            yield f"有共同暗号「{code}」，相关时才接梗"

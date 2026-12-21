@@ -163,7 +163,9 @@ def compose(self, request, timestamp, identity, policy, restricted, conversation
     if "episodes" in optional:
         order = tuple(n for k in order for n in (("episodes", k) if k == "conversation" else (k,)))
     # Last priority. A trimmed style leaves the old budget and hash untouched.
-    style = None if restricted or "companionship" in optional else self.local_emotion_style(scope)
+    from .evolution_ledger import active
+    style = None if restricted or "companionship" in optional or (
+        schema_query is not None and active(self.store.db, scope[:2])) else self.local_emotion_style(scope)
     public = {k: v for k, v in request.route.items() if k != "grant"}
     if (style and schema_query is not None and style_grant(public, request.recipient.grant)
             and timestamp < style.reference["valid_until"]):
