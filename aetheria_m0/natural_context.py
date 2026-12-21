@@ -119,7 +119,7 @@ def natural_context(self, request, schema_query, prepared):
         if guidance:
             optional["companionship"] = block("companionship", (ContextUnit(*guidance),))
     if not restricted and route_memory_enabled(request.route) and getattr(prepared, "episodes", ()):
-        from .continuity import valid
+        from .continuity import valid_at_snapshot
         from .hybrid_recall import authority
         if (prepared.query == request.user_input and prepared.decision == schema_query
                 and prepared.index.current(authority(self.store, request), timestamp)):
@@ -131,7 +131,7 @@ def natural_context(self, request, schema_query, prepared):
                     continue
                 kept = [(part, ref) for part, ref in zip(item["excerpts"], refs, strict=True)
                         if ref["source"] not in off_scene and not any(name in str(part) for name in conflicts)
-                        and valid(self.store, scope, policy["permission_version"], [ref], timestamp)]
+                        and valid_at_snapshot(self.store, scope, policy["permission_version"], [ref], timestamp, blocked)]
                 if not kept:
                     continue
                 item = dict(item, excerpts=[part for part, _ in kept])

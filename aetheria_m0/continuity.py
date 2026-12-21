@@ -78,6 +78,11 @@ def dependencies(store, scope, operation, now, legacy):
 
 def valid(store, scope, version, refs, now):
     blocked = projection_gate.denied(store.db, scope) if refs else ()
+    return valid_at_snapshot(store, scope, version, refs, now, blocked)
+
+
+def valid_at_snapshot(store, scope, version, refs, now, blocked):
+    """Reuse one immutable exclusion set during synchronous assembly only."""
     pending = [(r, True) for r in refs]
     seen = set()
     while pending:
