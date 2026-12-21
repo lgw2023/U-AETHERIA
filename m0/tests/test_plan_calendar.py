@@ -27,6 +27,20 @@ class PlanCalendar(unittest.TestCase):
             self.assertEqual(item["event"], dict(actor="owner", phase="planned", follow_up=delay >= 0))
         self.assertIsNone(schedule(dict(plan, valid_at=plan["valid_at"] + 1), self.received))
 
+    def test_clock_only_quote_requires_the_same_attached_day(self):
+        data = dict(self.plan, quote="我今天16:00去印刷厂取样书，请在15:30提醒我带上取件单。",
+                    content="我今天16:00去印刷厂取样书。", time_quote="16:00")
+        plan = anchor(data, self.received)
+        self.assertEqual(schedule(plan, self.received), "2026-12-31")
+        self.assertEqual(plan["time_quote"], "今天")
+        for change in (dict(content="我明天16:00去取样书"), dict(content="16:00去取样书"),
+                       dict(quote="今天看展，16:00取样书"), dict(quote="今天16:00或明天16:00"),
+                       dict(quote="今天16:00:20取样书"), dict(time_quote="15:30"),
+                       dict(quote="今天16:00去取样书，16:00开会"), dict(quote="可能今天16:00去取样书"),
+                       dict(quote="今天25:00取样书", content="今天25:00取样书", time_quote="25:00")):
+            item = dict(data, **change)
+            self.assertIs(anchor(item, self.received), item)
+
     def test_only_unique_days(self):
         for word, day in (("后天", 2), ("下周一", 4), ("下星期天", 10)):
             self.assertEqual(resolve(word, self.received)[1].day, day)
