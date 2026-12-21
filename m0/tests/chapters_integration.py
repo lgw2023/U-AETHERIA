@@ -25,7 +25,20 @@ async def scenario(s, realtime):
     assert grant["batch"]["chapters"] == chapters.SCHEMA
     assert preview["chapter_thinking"] == "disabled" and preview["chapter_after"] is None
     active = d.grant(d.current())
-    old = digest([chapters.SCHEMA, chapters.BASE_INSTRUCTION, active["binding_hash"], chapters.ledger.MODEL])
+    from hashlib import sha256
+    assert sha256(chapters.M5_INSTRUCTION.encode()).hexdigest() == "506d34dfd2b3679f693a791badec0b0760751e5a2cc9856eb45db4cf1deda5e0"
+    for text in (chapters.BASE_INSTRUCTION, chapters.M5_INSTRUCTION):
+        old = digest([chapters.SCHEMA, text, active["binding_hash"], chapters.ledger.MODEL])
+        with s.db:
+            care.write(s.db, s.scope, "chapters", approval=old, after=17)
+        assert not chapters.consent(s.db, s.scope, active["binding_hash"])
+        assert chapters.reviewed_cut(s.db, s.scope, "other-binding") is None
+        assert cognition(s, "evolution_review", **policy)["chapter_after"] == 17
+    for changed in (text+"!", ""):
+        with s.db:
+            care.write(s.db, s.scope, "chapters", approval=digest(
+                [chapters.SCHEMA, changed, active["binding_hash"], chapters.ledger.MODEL]), after=17)
+        assert cognition(s, "evolution_review", **policy)["chapter_after"] is None
     with s.db:
         care.write(s.db, s.scope, "chapters", approval=old, after=0)
     assert not chapters.consent(s.db, s.scope, active["binding_hash"])
