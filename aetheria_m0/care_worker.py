@@ -144,11 +144,13 @@ class CareWorker:
         paired = care.read(self.db, scope, "dialogue")
         cross = (authority and paired.get("purpose") == "paired_history_v2"
                  and paired.get("binding") == authority[2] and paired.get("permission") == authority[1])
+        from .projection_gate import denied, permits
+        blocked = denied(self.db, scope)
         for cid, at, data in evolution_ledger.observations(self.db, scope[:2]):
             if at < since:
                 break
             if ((data["conversation"] != scope[2] and not cross) or data.get("responded_checked")
-                    or data["at"] < since
+                    or not permits(blocked, data["refs"]) or data["at"] < since
                     or not evolution_ledger.eligible(self.db, scope[:2], authority, data["refs"], now)):
                 continue
             if self.db.execute("SELECT 1 FROM memory_batches WHERE attempt_id=? AND state<>'running'",

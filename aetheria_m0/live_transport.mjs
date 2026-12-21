@@ -431,6 +431,7 @@ async function sendCurrent(url, options, recordRequest) {
 }
 
 export function checkRecall(db, session) {
+  const denied = db.prepare(readFileSync(new URL('./projection_gate.sql', import.meta.url), 'utf8'))
   const pending = [session]
   let destination
   const seen = new Set()
@@ -445,6 +446,14 @@ export function checkRecall(db, session) {
     const manifest = JSON.parse(snapshot.get(current)?.metadata ?? '{}').cognitive_manifest
     if (!manifest) continue
     destination ??= manifest.conversation_id
+    const blocked = new Set(denied.all(manifest.owner_id, manifest.character_id).map(r => r.source))
+    const veto = ref => blocked.has(ref.source)
+    if (blocked.size && (
+      manifest.care_sources?.some(veto) || manifest.episode_sources?.some(veto) ||
+      manifest.growth_sources?.some(r => r.sources.some(veto)) ||
+      manifest.included_refs.conversation?.some(r => r.experience_refs?.some(id => blocked.has(id))) ||
+      manifest.included_refs.memory?.some(r => [r, ...(r.progress_sources ?? [])].some(
+        item => item.evidence?.some(e => blocked.has(e.source_event_id)))))) throw Error('source_use_revoked')
     for (const ref of manifest.care_sources ?? []) {
       const args = [manifest.owner_id, manifest.character_id]
       const grant = db.prepare(`SELECT result FROM proactive_receipts WHERE owner_id=? AND character_id=?

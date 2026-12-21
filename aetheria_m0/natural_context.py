@@ -47,6 +47,8 @@ def natural_context(self, request, schema_query, prepared):
     timestamp = self.clock()
     scope, budget = request.scope, request.budget
     identity, policy = self.live_permission(scope, request.recipient, request.route)
+    from . import projection_gate
+    blocked = projection_gate.denied(self.store.db, scope)
     sensitive = sensitive_turn(request.user_input)
     restricted = current_only(request.user_input) or sensitive
     if restricted:
@@ -60,7 +62,8 @@ def natural_context(self, request, schema_query, prepared):
         # its citations, only from this projection. Never edit stored history.
         from .turn_privacy import isolation
         kept = [unit for unit in conversation.units
-                if not any(isolation(item["text"], assistant=item["role"] == "assistant")
+                if blocked.isdisjoint(unit.reference["experience_refs"])
+                and not any(isolation(item["text"], assistant=item["role"] == "assistant")
                            for item in unit.value["entries"])]
         if len(kept) != len(conversation.units):
             skipped["sensitive"] = len(conversation.units) - len(kept)
@@ -74,7 +77,7 @@ def natural_context(self, request, schema_query, prepared):
         "conversation": conversation,
     }
     structured = None
-    off_scene = set()
+    off_scene = set(blocked)
     conflicts = prepared.index.conflicts if prepared else ()
     if route_memory_enabled(request.route):
         projected = []
@@ -90,6 +93,8 @@ def natural_context(self, request, schema_query, prepared):
                     pass
                 structured.scored = prepared.index.count
                 structured.matched = len(prepared.ranking.hybrid)
+        if blocked:
+            projected = [pair for pair in projected if projection_gate.memory(blocked, pair[1])]
         # Choose by retrieval priority first. Keep the small-ledger prefix stable
         # on the wire without changing rank diagnostics or signed item mappings.
         if len(projected) > 5 and budget.maximum == 24_576:

@@ -62,11 +62,14 @@ class Window:
             state["humor"] = 1
 
 
-def window(store, scope, auth, now):
+def window(store, scope, auth, now, blocked=None):
+    if blocked is None:
+        from .projection_gate import denied
+        blocked = denied(store.db, scope)
     db = store.db
     consent = care.read(db, scope, "dialogue")
     revision = care.read(db, scope, "experience").get("revision", 0)
-    stamp = (scope, tuple(auth[1:]), epoch(db), db.execute("PRAGMA data_version").fetchone()[0], consent, revision)
+    stamp = (scope, blocked, tuple(auth[1:]), epoch(db), db.execute("PRAGMA data_version").fetchone()[0], consent, revision)
     cache = getattr(store, "_experience", None)
     head = db.execute("SELECT coalesce(max(rowid),0) FROM evolution_candidates").fetchone()[0]
     if (not cache or cache.stamp != stamp or not cache.since <= now < cache.until or head < cache.cursor):
@@ -91,7 +94,7 @@ def window(store, scope, auth, now):
                 (*scope, *auth[:3], now, now, json.dumps(sources))))
             for rowid, data in chunk:
                 if (data["binding"] == auth[2] and data["profile"] == auth[3] and data["refs"]
-                        and all(admitted.get(r["source"]) == r["hash"] for r in data["refs"])):
+                        and all(r["source"] not in blocked and admitted.get(r["source"]) == r["hash"] for r in data["refs"])):
                     cache.add(rowid, data)
         cache.cursor = head
     store._experience = cache

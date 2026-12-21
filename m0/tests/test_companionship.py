@@ -279,9 +279,47 @@ class Entries(unittest.IsolatedAsyncioTestCase):
         self.assertIn("星潮摄影展明天下午公布入围名单", opening)
         self.assertIn("栖光已回应", opening)
 
-    def test_local_and_global_brakes(self):
+    async def test_lock_invalidates_prepared_pair_counters_and_receipt_without_erasing_controls(self):
+        from aetheria_m0 import projection_gate, experience_window
+        rows = self.grow("木刻", field="habit")
+        with self.db:
+            for r in rows:
+                ledger.apply(self.persona, self.pair, 1, [r], [r],
+                             dict(positive=False, mood="joy", summary=r.text, corrections=[]), self.now)
+        key = self.rules()["木刻"]["id"]
+        request = replace(self.request, user_input="聊木刻")
+        doc, receipt = projection.project(self.store, request, self.now, True)
+        self.assertIn("木刻", str(doc))
+        self.assertTrue(projection.live(self.store, self.scope, receipt, self.now))
+        self.control("lock", entry_id=key, locked=True)
+        blocked = projection_gate.denied(self.db, self.scope)
+        self.assertEqual(blocked, {r.source for r in rows})
+        self.assertFalse(projection.live(self.store, self.scope, receipt, self.now))
+        self.assertFalse(continuity.valid(self.store, self.scope, 1, [rows[0].ref()], self.now))
+        self.assertNotIn("木刻", str((await self.ask(request)).document))
+        self.assertFalse(experience_window.window(self.store, self.pair, ledger.active(self.db, self.pair), self.now).dates)
+        for sources in ({"care_sources": [rows[1].ref()]},
+                        {"included_refs": {"memory": [{"evidence": [{"source_event_id": rows[1].source}]}]}},
+                        {"included_refs": {"conversation": [{"experience_refs": [rows[2].source]}]}}):
+            self.assertFalse(projection_gate.live(blocked, sources))
+        self.control("lock", entry_id=key, locked=False)
+        self.assertIn("木刻", self.tone("木刻"))
+
+    def test_shared_witness_cannot_bypass_lock_in_another_entry(self):
         self.surface("通勤", "上下班搭乘地铁公交", "brief")
         self.surface("方案讨论", "方案讨论", "detail")
+        self.control("lock", entry_id=self.rules()["通勤"]["id"], locked=True)
+        self.assertNotIn("多解释", self.tone("方案讨论"))
+
+    def test_local_and_global_brakes(self):
+        # Independent habits must use independent witnesses. A shared witness
+        # is tested separately above and cannot serve as a second read path.
+        first, second = self.lines[:2], self.lines[2:]
+        self.lines = first
+        self.surface("通勤", "上下班搭乘地铁公交", "brief")
+        self.lines = second
+        self.surface("方案讨论", "方案讨论", "detail")
+        self.lines = first
         self.assertIn("多解释", self.tone("方案讨论"))
         key = self.rules()["通勤"]["id"]
         with self.db:

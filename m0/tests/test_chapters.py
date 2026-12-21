@@ -378,13 +378,20 @@ class Archive(unittest.IsolatedAsyncioTestCase):
         memory.review(self.char, mid, new_id(), dict(action="forget", expected_version=1))
         with self.db:
             ledger.retire_invalid(self.db, self.now)
-        for version in (1, 2):
-            self.control("rollback", target_version=version)
+        for version in (None, 1, 2):
+            if version:
+                self.control("rollback", target_version=version)
             after = project(self.store, self.request, self.now, True)[0]
             self.assertNotIn(text, str(after))
             self.assertIn("无糖豆浆", str(after))
-            self.assertEqual(before["archive"][0], after["archive"][0])
-            self.assertIn("互动8天", str(after["tone"]))
+            if version == 1:
+                # Rolling back the trait also withdraws its three support
+                # turns. The independently witnessed breakfast must survive.
+                self.assertNotIn("先听环境声", str(after))
+                self.assertIn("互动5天", str(after["tone"]))
+            else:
+                self.assertEqual(before["archive"][0], after["archive"][0])
+                self.assertIn("互动8天", str(after["tone"]))
         self.assertIn("互动9天", str(before["tone"]))
         for row in self.db.execute("SELECT reason FROM evolution_candidates"):
             self.assertNotIn(event, row[0])
