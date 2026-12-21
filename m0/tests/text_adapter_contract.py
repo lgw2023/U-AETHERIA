@@ -20,7 +20,7 @@ def frames(events, sep="\r\n"):
 
 
 def fixtures():
-    start = event("message_start", message=dict(id="response", model="deepseek-v4-flash-fixture-alias",
+    start = event("message_start", message=dict(id="response", model="deepseek-flash",
                                                 usage=dict(cache_read_input_tokens=3)))
     first = event("content_block_start", index=4, content_block=dict(type="text", text="首"))
     second = event("content_block_start", index=9, content_block=dict(type="text", text="次"))

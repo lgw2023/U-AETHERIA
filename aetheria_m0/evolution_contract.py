@@ -1,11 +1,11 @@
-"""Strict, read-only Pro contract. Surface outputs are bounded directions, never executable text."""
+"""Strict, read-only Flash contract. Surface outputs are bounded directions, never executable text."""
 from hashlib import sha256
 
+from .model_policy import FLASH as MODEL
 from .evidence_verifier import exact, record, require, string
 from .turn_privacy import current_only, sensitive_turn
 
 SCHEMA = "companionship_v1"
-MODEL = "deepseek-v4-pro"
 SURFACE = {
     "expression_style": {"brief": "精简，先说重点", "detail": "多解释一点", "light": "轻松些", "gentle": "语气柔和些"},
     "interaction_preference": {"listen": "先听，少追问", "ask": "先问一句澄清", "direct": "直接给出建议"},

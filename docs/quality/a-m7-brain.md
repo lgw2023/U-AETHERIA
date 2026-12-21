@@ -23,3 +23,7 @@ Core 的标准错误由本机 Host 日志接收。只汇总 growth_v2 前缀后�
 timeout 表示超时，format 格式错误，stale_id 无效编号，boundary 边界或反例，window 切窗失效，invalidated 授权或快照失效，cancelled 任务取消，transport 传输失败，storage 持久化失败，scene_unanchored 场景无原文锚点，evidence 证据错误，empty 无新增可存证据。projection 的 us 用于统计 P50、P95，off_scene 为该轮剔除集合的去重来源数。日志不写对话、提案、编号或散列。
 
 四周按周复核事实归因、跨窗连续性、个性化可撤回性、情绪与界限。发现隐私串用、遗忘复活或越权立即暂停对应链路。P2 和工具执行须另行评估与授权。
+
+## 单一模型与授权迁移
+
+A 线前台、提取、复核、反思、章节与关怀均只允许 DeepSeek V4.1 Flash 1214（本机 API ID 为 `deepseek-flash`），测试共用这一限制。旧版说明中的后台模型安排已废止。加载配置、校验批次和实际发送时均检查绑定，任一角色不匹配就拒绝请求。更换绑定时停用旧授权，新授权须再次核对历史起点、用途、类别与批次额度。只读备份不作为运行配置。

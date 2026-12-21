@@ -137,7 +137,7 @@ async def cancel_during_chat(dsh, emit):
             for name in ("memory_extract", "proactive"):
                 release = s.endpoint.hold(name, before_text=True)
                 try:
-                    body = json.dumps(dict(model="fixture", messages=[dict(role="user", content=name)])).encode()
+                    body = json.dumps(dict(model="deepseek-flash", messages=[dict(role="user", content=name)])).encode()
                     task = asyncio.create_task(gateway.run(name, lambda: gateway.transport.post(
                         f"http://127.0.0.1:{s.endpoint.server_port}/v1/messages", name,
                         {"x-api-key":s.endpoint.key}, body, lambda: None, 65536)))

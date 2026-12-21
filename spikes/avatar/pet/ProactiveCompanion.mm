@@ -721,7 +721,7 @@ static NSString *clockText(id number) {
     if (![care[@"review"] isKindOfClass:NSString.class]) return;
     NSAlert *alert = [NSAlert new];
     alert.messageText = @"开启日程关怀？";
-    alert.informativeText = @"本机只判断是否在场、空闲，不读取屏幕。V4 Pro 使用已确认的本人日程、后续原话及近期摘要和语气。对应回复只供核对是否已回应。与持续记忆共用每日额度。";
+    alert.informativeText = @"本机只判断是否在场、空闲，不读取屏幕。DeepSeek V4.1 Flash 1214 使用已确认的本人日程、后续原话及近期摘要和语气。对应回复只供核对是否已回应。与持续记忆共用每日额度。";
     [alert addButtonWithTitle:@"开启"]; [alert addButtonWithTitle:@"取消"];
     NSDictionary *prior = _settings;
     [alert beginSheetModalForWindow:_settingsWindow completionHandler:^(NSModalResponse result) {

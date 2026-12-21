@@ -1,4 +1,4 @@
-"""Exercise serial Pro consolidation, the chat wire, and async source-only repair."""
+"""Exercise serial Flash consolidation, the chat wire, and async source-only repair."""
 import asyncio
 import json
 from pathlib import Path
@@ -102,7 +102,7 @@ async def scenario(s, realtime):
     data = json.loads(chapters.latest(s.db, s.scope[:2])["reason"])
     assert len(data["groups"][0]["points"]) == 2 and "第0版" not in str(data)
     assert [sum(r["fresh"] for r in batch) for batch in originals] == [2, 1]
-    print("Pro gate, incremental originals, cross-month SDK archive and local repair OK")
+    print("Flash gate, incremental originals, cross-month SDK archive and local repair OK")
 
 
 if __name__ == "__main__":

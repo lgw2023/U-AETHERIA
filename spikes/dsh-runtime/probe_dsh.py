@@ -14,7 +14,7 @@ import time
 from isolation import isolated_env
 from wire import Reader, send
 
-MODEL = "deepseek-v4-flash"
+MODEL = "deepseek-flash"
 
 
 def check(condition, label):
