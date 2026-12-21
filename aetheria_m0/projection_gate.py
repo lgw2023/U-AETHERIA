@@ -25,3 +25,43 @@ def live(blocked, manifest):
             and permits(blocked, manifest.get("episode_sources", ()))
             and permits(blocked, manifest.get("care_sources", ()))
             and all(permits(blocked, r["sources"]) for r in manifest.get("growth_sources", ())))
+
+
+def withdraw(db, scope, correction, witnesses):
+    """Only opaque source ids. A veto must outlive erasure of candidate metadata."""
+    from . import care
+    from .memory import digest
+    sources = sorted({correction.source, *witnesses})
+    care.write(db, (*scope[:2], correction.conversation), "withdraw/" + digest(sources),
+               blocked_sources=sources)
+
+
+def repeated(text, correction, lines):
+    """Find verbatim snippets in two distinct, earlier sessions. These are
+    provisional review targets only. No local match can authorize a veto.
+    """
+    prior = [r for r in lines if r.seq < correction.seq]
+    if not text or text not in correction.text or len({r.conversation for r in prior}) < 2:
+        return
+    groups = {}
+    for i in range(len(text)-3):
+        token = text[i:i+4]
+        if not token.isalnum():
+            continue
+        hits = [r for r in prior if token in r.text]
+        if len({r.conversation for r in hits}) < 2:
+            continue
+        while i + len(token) < len(text) and len(token) < 32:
+            extended = text[i:i+len(token)+1]
+            if not extended.isalnum() or not all(extended in r.text for r in hits):
+                break
+            token = extended
+        key = frozenset(r.source for r in hits)
+        if len(token) > len(groups.get(key, "")):
+            groups[key] = token
+    for sources, token in groups.items():
+        yield token, sources
+
+
+def prior_witnesses(boundary, correction, lines):
+    return {source for _, refs in repeated(boundary, correction, lines) for source in refs}

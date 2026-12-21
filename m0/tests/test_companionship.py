@@ -232,6 +232,28 @@ class Entries(unittest.IsolatedAsyncioTestCase):
         self.assertIn("摄影", self.tone("摄影"))
         self.assertEqual(self.rules()["木刻"]["state"], "withdrawn")
 
+    async def test_unpromoted_withdrawal_survives_retirement_and_spares_unrelated_turns(self):
+        from aetheria_m0 import projection_gate
+        for text in ("咱们做陶器先揉泥再拉坯。", "旅行前带好地图。", "陶器还是先揉泥再拉坯。",
+                     "先揉泥再拉坯这个习惯不要了。"):
+            scope = scopes_card(self.store, self.char)
+            self.add(scope, self.open_scope(scope), text)
+        self.open_scope(self.scope)
+        lines = list(continuity.sources(self.store, self.request, continuity.grant(self.store, self.request)))[:4]
+        stop, recent, trip, early = lines
+        signal = dict(cooperate=False, humor=0, code="", event="none", boundary=stop.text, quote="",
+                      valence=0, arousal=.3, confidence=.9)
+        with self.db:
+            ledger.apply(self.persona, self.pair, 1, lines, [stop],
+                         dict(positive=False, summary=stop.text, mood="neutral", signals=signal,
+                              corrections=[]), self.now)
+            ledger.retire_invalid(self.db, self.now)
+        self.assertEqual(projection_gate.denied(self.db, self.pair), {early.source, recent.source, stop.source})
+        self.assertTrue(continuity.valid(self.store, self.scope, 1, [trip.ref()], self.now))
+        self.assertNotIn("揉泥", str((await self.ask(replace(self.request, user_input="陶器"))).document))
+        for result, in self.db.execute("SELECT result FROM proactive_receipts"):
+            self.assertNotIn("揉泥", result)
+
     def test_dated_opening_preserves_subject_when_status_has_only_the_request(self):
         scope = scopes_card(self.store, self.char)
         sid = self.open_scope(scope)

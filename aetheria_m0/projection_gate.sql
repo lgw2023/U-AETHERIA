@@ -17,3 +17,6 @@ UNION SELECT x.source_event_id FROM scope JOIN memory_suppressed_turns s
 UNION SELECT x.source_event_id FROM scope JOIN conversation_turns q
   ON (q.owner_id,q.character_id)=(owner,actor) JOIN experience_sources x USING(operation)
   WHERE q.withdrawn_at IS NOT NULL
+UNION SELECT j.value FROM scope JOIN proactive_receipts p
+  ON (p.owner_id,p.character_id)=(owner,actor) JOIN json_each(p.result,'$.blocked_sources') j
+  WHERE p.request_key LIKE 'm4/'||actor||'/withdraw/%'

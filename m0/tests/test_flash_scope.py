@@ -51,3 +51,16 @@ class FlashScope(unittest.TestCase):
             self.assertIn("不得输出隐私", scoped)
         for prompt in care_contract.PURPOSES:
             self.assertEqual(prompt, flash_scope.select(prompt, "{}"))
+
+    def test_unpromoted_witness_needs_a_verified_boundary_and_distinct_sessions(self):
+        from aetheria_m0.projection_gate import prior_witnesses
+        def row(n, session, text):
+            return SimpleNamespace(source=n, seq=n, conversation=session, text=text)
+        old = row(1, 1, "先揉纸再铺色。")
+        other = row(2, 2, "准备铺色。")
+        recent = row(3, 3, "今天咱们还是先揉纸再铺色。")
+        stop = row(4, 4, "先揉纸再铺色的办法撤掉吧。")
+        same = row(5, 5, "先揉纸再铺色。")
+        self.assertFalse(prior_witnesses("这个办法", stop, [old, recent]))
+        self.assertFalse(prior_witnesses(stop.text, stop, [old, other]))
+        self.assertEqual(prior_witnesses(stop.text, stop, [old, recent, other, same]), {1, 3})

@@ -3,7 +3,7 @@ import asyncio
 import json
 import sqlite3
 
-from . import format_retry, growth_metrics, chapters, continuity, evolution_ledger as ledger
+from . import projection_gate, format_retry, growth_metrics, chapters, continuity, evolution_ledger as ledger
 from .batch_memory import day
 from .cognitive import LiveMemoryContextRequest
 from .evolution_contract import REFLECTION, MODEL, SCHEMA, SURFACE, corrections, parse
@@ -82,6 +82,7 @@ class Worker:
                 or (not sent and (d.core.active or d.core.store.queued())) or not d.batches.available(scope, now)
                 or d.core.store.persona.paused(scope[:2]) or changed
                 or current["binding_hash"] != digest(binding) or d.api_binding(ready=False)[1] != binding
+                or not projection_gate.permits(projection_gate.denied(d.db, scope), refs)
                 or not ledger.eligible(d.db, scope[:2], ledger.active(d.db, scope[:2]), refs, now)):
             raise Rejected("invalidated")
 
@@ -172,6 +173,17 @@ class Worker:
                 r for r in available if r.conversation != conversation or r == target), conversation, mode)
             if not focus or focus[0].source != event:
                 continue
+            # Repeated practices can be withdrawn before trait promotion.
+            # Reuse this reflection and its exact evidence, never send an
+            # extra request or turn a provisional slot into a persona entry.
+            self.provisional = {}
+            if mode == "reflect":
+                for token, sources in projection_gate.repeated(target.text, target, lines):
+                    if len(self.provisional) >= 3 or any(token in r["value"] for r in learned):
+                        continue
+                    slot = len(learned) + 1
+                    self.provisional[slot] = token, sources
+                    learned.append(dict(slot=slot, field="habit", target="", scene=token, value=token))
             aliases = {}
             records = [dict(id=i, session=aliases.setdefault(r.conversation, len(aliases)+1),
                             day=r.day, owner=r.text) for i, r in enumerate(lines, 1)]
@@ -320,12 +332,25 @@ class Worker:
                         and chapters.consent(d.db, scope, permission[1])):
                     result["proposal"] = None
                 try:
-                    result["resolved"] = [(self.slots[i-1], entire) for i, entire in
-                                          corrections(result.get("stops", []), self.slots, focus[0].text)]
+                    stops = result.get("stops", [])
+                    resolved = list(corrections(stops, payload["learned"], focus[0].text))
+                    provisional = set()
+                    for (i, _), stop in zip(resolved, stops, strict=True):
+                        if i in self.provisional:
+                            token, sources = self.provisional[i]
+                            if token not in stop["quote"]:
+                                raise ValueError("unbound correction")
+                            provisional.update(sources)
+                    result["resolved"] = [(self.slots[i-1], entire) for i, entire in resolved if i <= len(self.slots)]
+                    if provisional:
+                        projection_gate.withdraw(d.db, scope, focus[0], provisional)
+                        issues.add("boundary")
+                        result.pop("summary", None)
+                        valid = True
                 except (ValueError, TypeError, KeyError):
                     issues.add("stale_id")
                     result["proposal"] = None  # no mutation from a fabricated or ambiguous slot
-                valid = "summary" in result or bool(result.get("resolved"))
+                valid = valid or "summary" in result or bool(result.get("resolved"))
                 if result.get("resolved"):
                     issues.add("boundary")
                 ledger.apply(d.core.store.persona, scope[:2], permission[0], lines, focus, result, d.clock())

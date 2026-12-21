@@ -4,7 +4,7 @@ from datetime import date
 
 from .continuity import SQL, ordinary, allowed_pair
 from .evolution_contract import SCHEMA, SURFACE, MODEL, signals
-from . import persona_entries as entries
+from . import persona_entries as entries, projection_gate
 from .identity import Rejected, new_id, now_ms
 from .memory import VISIBILITY, digest
 
@@ -138,6 +138,7 @@ def brake(persona, scope, permission, stops, source):
             entries.append(persona, scope, row, version, state="withdrawn", locked=1)
             candidate = persona.candidate(scope, row["candidate_id"])
             meta = json.loads(candidate["reason"])
+            projection_gate.withdraw(persona.db, scope, source, meta["support"])
             meta.update(contrasts=[source.ref()], suspended=True)
             persona.db.execute("UPDATE evolution_candidates SET reason=?,version=version+1 WHERE id=?",
                                (json.dumps(meta), row["candidate_id"]))
@@ -252,6 +253,12 @@ def apply(persona, scope, permission, lines, focus, result, now):
             observation["signals"] = signals(result["signals"], latest.text)
         except (TypeError, KeyError, ValueError):
             pass  # An invalid optional signal never becomes a relationship fact.
+    boundary = observation.get("signals", {}).get("boundary")
+    if boundary and not result.get("resolved"):
+        witnesses = projection_gate.prior_witnesses(boundary, latest, lines)
+        if witnesses:
+            projection_gate.withdraw(persona.db, scope, latest, witnesses)
+            return
     insert(persona, scope, permission, "energy", "{}", observation,
            digest([OBSERVATION, latest.source]), now, "accepted")
     if not result.get("resolved") and not result["corrections"] and result.get("proposal"):
