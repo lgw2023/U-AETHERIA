@@ -93,6 +93,14 @@ class Calendar(unittest.TestCase):
             later["remind"] = None
             self.assertEqual(care.choose(policy, (), now, opening=True)[1]["mid"], "b")
 
+    def test_audit_reason_is_closed_and_never_confers_permission(self):
+        decision = {"schema": "care_audit_v1", "pass": False, "reason": "date"}
+        self.assertEqual(contract.audit_result(json.dumps(decision)), "reject_date")
+        self.assertFalse(contract.audited(json.dumps(decision)))
+        for change in ({"pass": True}, {"reason": "arbitrary text"}, {"reason": None}):
+            with self.assertRaises(ValueError):
+                contract.audited(json.dumps({**decision, **change}))
+
     def test_venue_is_required_only_when_grounded(self):
         plan = dict(self.plan, original="我明天15:00去攀岩馆上体验课。")
         row = dict(schema="care_calendar_v1", state="open", time="15:00", time_quote="15:00",

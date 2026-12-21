@@ -255,9 +255,9 @@ class CareWorker:
             raw = await self.core.gateway.messages(key, dict(binding, care_purpose=contract.PURPOSES[instruction]),
                                                    instruction, json.dumps(dict(payload, draft=message),
                                                    ensure_ascii=False), self.timed_guard(guard))
-        passed = contract.audited(raw)
-        self.mark("audit", "pass" if passed else "reject")
-        return passed
+        result = contract.audit_result(raw)
+        self.mark("audit", result)
+        return result == "pass"
 
     async def run(self):
         key, scope, _, _, purpose, data = self.job
@@ -288,9 +288,12 @@ class CareWorker:
             self.mark("response")
             stage = "recheck"
             if purpose == contract.BUBBLE:
-                from .proactive_generation import care_invitation
-                message = care_invitation(raw, payload)
-                self.mark("draft", "ready" if message else "silent_or_invalid")
+                from .proactive_generation import grounded_invitation, result_text
+                stage = "draft"
+                text = result_text(raw)
+                message = grounded_invitation(text, payload)
+                self.mark("draft", "ready" if message else ("ungrounded" if text else "silent"))
+                stage = "recheck"
                 if message:
                     stage = "audit"
                     if not await self.audit(binding, message, data["payload"]):

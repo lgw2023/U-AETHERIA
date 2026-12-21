@@ -60,7 +60,10 @@ def result_text(raw):
 
 def care_invitation(raw, payload):
     # Separate grant and instructions. No schedule may enter the ordinary greeting route.
-    text = result_text(raw)
+    return grounded_invitation(result_text(raw), payload)
+
+
+def grounded_invitation(text, payload):
     if not text or len(text) > 56 or payload["topic"] not in text:
         return
     if payload.get("venue") and payload["venue"] not in text:
