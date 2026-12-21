@@ -158,8 +158,6 @@ class Worker:
                                  for ref in json.loads(persona.candidate(scope[:2], item["candidate_id"])["reason"])["refs"]]
             learned = [dict(slot=i, field=item["field_id"], target=item["target"], **item["pair"])
                        for i, item in enumerate(learned, 1)]
-            if mode == "brake" and not learned:
-                continue
             request = LiveMemoryContextRequest(scope, "", d.core.recipient, d.core.live.snapshot())
             permission = continuity.grant(d.core.store, request)
             if not permission or permission[1] != grant["binding_hash"]:
@@ -167,7 +165,18 @@ class Worker:
             if available is None:
                 available = tuple(continuity.sources(d.core.store, request, permission, include_current=True, paired=True))
             target = next((r for r in available if r.source == event), None)
-            if not target or mode == "brake" and not needs_brake(target.text, learned):
+            if not target:
+                continue
+            self.provisional = {}
+            for token, source, mid, version, stance in projection_gate.active_targets(
+                    db, scope, permission[0], available, target, now):
+                if len(self.provisional) >= 8:
+                    break
+                slot = len(learned) + 1
+                self.provisional[slot] = token, {source}
+                self.learned_refs.append(next(r.ref() for r in available if r.source == source))
+                learned.append(dict(slot=slot, field=stance, target=token, scene=token, value=token))
+            if mode == "brake" and not needs_brake(target.text, learned):
                 continue
             lines, focus = select(tuple(
                 r for r in available if r.conversation != conversation or r == target), conversation, mode)
@@ -176,7 +185,6 @@ class Worker:
             # Repeated practices can be withdrawn before trait promotion.
             # Reuse this reflection and its exact evidence, never send an
             # extra request or turn a provisional slot into a persona entry.
-            self.provisional = {}
             if mode == "reflect":
                 for token, sources in projection_gate.repeated(target.text, target, lines):
                     if len(self.provisional) >= 3 or any(token in r["value"] for r in learned):
@@ -244,8 +252,19 @@ class Worker:
         self.review_ids = list(reviews)
         self.cursor = cursor
         self.prior = chapters.prior_layers(previous, lines)
-        self.start(key, scope, grant, binding, chapters.payload(lines, profile["description"], cursor, reviews.values()),
-                   lines, (), permission, now)
+        payload = chapters.payload(lines, profile["description"], cursor, reviews.values())
+        self.memory_slots = {}
+        for index, line in enumerate(lines, 1):
+            if line.seq <= cursor:
+                continue
+            for token, source, _, _, stance in projection_gate.active_targets(
+                    db, scope, permission[0], lines, line, now):
+                reviewing = payload.setdefault("reviewing", [])
+                slot = len(reviewing) + 1
+                support = [n for n, r in enumerate(lines, 1) if r.source == source]
+                reviewing.append(dict(slot=slot, support=support, target=token, field=stance))
+                self.memory_slots[slot] = index, source, token
+        self.start(key, scope, grant, binding, payload, lines, (), permission, now)
 
     def start(self, key, scope, grant, binding, payload, lines, focus, permission, now):
         d, db = self.driver, self.driver.db
@@ -357,6 +376,17 @@ class Worker:
                 if chapter:
                     try:
                         events = list(chapters.signals(raw, payload, lines))
+                        active = []
+                        for (i, slot, kind), signal in zip(events, chapters.response(raw)["signals"], strict=True):
+                            if slot in self.memory_slots:
+                                index, source, token = self.memory_slots[slot]
+                                if i != index or kind != "boundary" or token not in signal["quote"]:
+                                    raise ValueError("unbound memory")
+                                active.append((lines[i-1], source, token))
+                        for line, source, token in active:
+                            projection_gate.withdraw(d.db, scope, line, {source}, tokens=[token], now=d.clock())
+                            issues.add("boundary")
+                        events = [event for event in events if event[1] not in self.memory_slots]
                     except (TypeError, ValueError, KeyError):
                         # An unknown slot cannot change a trait, nor discard
                         # separately verified original quotes and their cursor.
@@ -375,16 +405,17 @@ class Worker:
                 try:
                     stops = result.get("stops", [])
                     resolved = list(corrections(stops, payload["learned"], focus[0].text))
-                    provisional = set()
+                    provisional, tokens = set(), []
                     for (i, _), stop in zip(resolved, stops, strict=True):
                         if i in self.provisional:
                             token, sources = self.provisional[i]
                             if token not in stop["quote"]:
                                 raise ValueError("unbound correction")
                             provisional.update(sources)
+                            tokens.append(token)
                     result["resolved"] = [(self.slots[i-1], entire) for i, entire in resolved if i <= len(self.slots)]
                     if provisional:
-                        projection_gate.withdraw(d.db, scope, focus[0], provisional)
+                        projection_gate.withdraw(d.db, scope, focus[0], provisional, tokens=tokens, now=d.clock())
                         issues.add("boundary")
                         result.pop("summary", None)
                         valid = True

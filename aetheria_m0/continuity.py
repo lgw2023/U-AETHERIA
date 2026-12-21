@@ -59,7 +59,9 @@ def dependencies(store, scope, operation, now, legacy):
         if not legacy and not metadata.get("experience_refs") and turn_snapshot_live(store, origin, metadata):
             return ()
         return None
-    if (not projection_gate.live(projection_gate.denied(store.db, scope), manifest)
+    blocked = projection_gate.denied(store.db, scope)
+    soft = projection_gate.ordinary_background(store, scope, manifest, blocked, now) if blocked else set()
+    if (not projection_gate.live(blocked - soft, manifest)
             or not store.cognitive.check(origin, manifest).allows()
             or not store.db.execute("SELECT 1 FROM conversations WHERE id=? AND context_generation=?",
                                     (origin[2], manifest.get("context_generation"))).fetchone()):
@@ -71,7 +73,17 @@ def dependencies(store, scope, operation, now, legacy):
             return None
     for ref in manifest.get("growth_sources", ()):
         moved = dict(ref, authority=[scope[2], *ref["authority"][1:]])
-        if not growth_live(store, scope, moved, now):
+        if soft and any(r["source"] in soft for r in ref["sources"]):
+            # Historical excerpts do not execute old style choices. Still
+            # reauthorize every original, including every retired source.
+            from . import evolution_ledger as ledger, chapters
+            auth = ledger.active(store.db, scope[:2])
+            if (not auth or list(auth) != moved["authority"] or store.persona.paused(scope[:2])
+                    or not ledger.eligible(store.db, scope[:2], auth, ref["sources"], now)
+                    or ref.get("chapterApproval") and (not chapters.consent(store.db, scope, auth[2])
+                        or ref["chapterApproval"] != chapters.approval(auth[2]))):
+                return None
+        elif not growth_live(store, scope, moved, now):
             return None
     return manifest.get("episode_sources", ())
 

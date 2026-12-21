@@ -524,6 +524,14 @@ def signals(raw, payload, lines):
     require(type(data) is list and len(data) <= 32)
     seen = set()
     for item in data:
+        # Recover an omitted slot only from a unique reviewed target
+        # inside the exact, fresh correction. Never guess a persona id.
+        if isinstance(item, dict) and item.keys() in ({"kind", "quote", "id"}, {"type", "quote", "id"}):
+            require(item.get("kind", item.get("type")) == "boundary" and type(item["quote"]) is str)
+            hits = [r["slot"] for r in payload.get("reviewing", ())
+                    if r.get("target") and r["target"] in item["quote"]]
+            require(len(hits) == 1)
+            item = dict(id=item["id"], quote=item["quote"], kind="boundary", slot=hits[0])
         exact(item, "slot", "id", "quote", "kind")
         slot, i = item["slot"], item["id"]
         require(type(slot) is int and 1 <= slot <= len(payload.get("reviewing", []))

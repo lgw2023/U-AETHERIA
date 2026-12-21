@@ -142,7 +142,8 @@ def brake(persona, scope, permission, stops, source):
             entries.append(persona, scope, row, version, state="withdrawn", locked=1)
             candidate = persona.candidate(scope, row["candidate_id"])
             meta = json.loads(candidate["reason"])
-            projection_gate.withdraw(persona.db, scope, source, meta["support"])
+            projection_gate.withdraw(persona.db, scope, source, meta["support"], now=getattr(persona, "clock", now_ms)(),
+                                     tokens=[meta["target"]] if meta.get("axis") == "code" else ())
             meta.update(contrasts=[source.ref()], suspended=True)
             persona.db.execute("UPDATE evolution_candidates SET reason=?,version=version+1 WHERE id=?",
                                (json.dumps(meta), row["candidate_id"]))

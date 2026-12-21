@@ -159,3 +159,28 @@ class Paired(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(item["axis"], "code")
         self.control("rollback", entry_id=item["id"])
         self.assertIn(line.source, projection_gate.denied(self.db, self.pair))
+
+    def test_boundary_recovers_only_a_unique_anchored_slot(self):
+        line = continuity.Line("s", "c", 2, "2026-12-21", "撤回先描边再上色", "h", "b")
+        payload = dict(originals=[dict(fresh=True)], reviewing=[dict(slot=1, target="先描边再上色", support=[2])])
+        raw = json.dumps(dict(schema=chapters.SCHEMA, signals=[dict(id=1, type="boundary", quote=line.text)]))
+        self.assertEqual(list(chapters.signals(raw, payload, [line])), [(1, 1, "boundary")])
+        payload["reviewing"].append(dict(slot=2, target="先描边", support=[3]))
+        with self.assertRaises(ValueError):
+            list(chapters.signals(raw, payload, [line]))
+
+    def test_background_never_overrides_forgetting(self):
+        sample = self.interaction(1, "灯罩", "我选磨砂", "能保留光影过渡")
+        primary, correction = sample["refs"]
+        line = continuity.Line(correction["source"], sample["session"], 2, sample["day"],
+                               "撤回灯罩", "", primary["binding"])
+        with self.db:
+            projection_gate.withdraw(self.db, self.pair, line, {primary["source"]}, tokens=["灯罩"], now=self.now)
+        manifest = dict(growth_sources=[dict(sources=sample["refs"])])
+        def permitted():
+            return projection_gate.ordinary_background(self.store, self.scope, manifest,
+                projection_gate.denied(self.db, self.scope), self.now)
+        self.assertEqual(permitted(), {primary["source"]})
+        with self.db:
+            self.db.execute("UPDATE conversation_turns SET withdrawn_at=1 WHERE conversation_id=?", (sample["session"],))
+        self.assertFalse(permitted())
