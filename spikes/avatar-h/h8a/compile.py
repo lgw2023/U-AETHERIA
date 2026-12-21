@@ -1,14 +1,16 @@
 """Offline R03 -> tightly cropped, independent tiled linear-light pyramids."""
+import argparse
 import base64
 import hashlib
 import json
-import sys
 from pathlib import Path
 
 import cv2 as cv
 import numpy as np
 
-MASTER = "4ab0a04ce72b26ce4d12a40159923c96088a592f3cb98213210ccd3f198964a9"
+MASTER = "078aad96cb995de2b3e9c7eebe2bab986c3e2ff2c0840b9a9fc3fcdf553cbb7f"
+BASE_ATLAS = "ee811762c44f06c8a36f0670bb2a65874ab083dce11231ee2c5af8df54d2e8de"
+ANKLES = {"shin.R", "shin.L", "boot.R", "boot.L"}
 NAMES = "tail.R tail.L shin.R shin.L boot.R boot.L strap.R shorts panel.R panel.L mantle chest sleeve.R sleeve.L".split()
 
 
@@ -51,7 +53,7 @@ def classify(rgba):
     return ids
 
 
-def layers(path):
+def layers(path, selected=None):
     data = path.read_bytes()
     if hashlib.sha256(data).hexdigest() != MASTER:
         raise ValueError("expected signed-off R03")
@@ -68,6 +70,8 @@ def layers(path):
     gain = np.clip((np.arange(2080)-724)/80, 0, 1)[:,None,None]*.18
     image[:,:,:3] = np.clip(image[:,:,:3]+gain*delta[:,:,:3], 0, image[:,:,3:])
     for i, name in enumerate(NAMES):
+        if selected is not None and name not in selected:
+            continue
         mask = ids == i
         yy, xx = np.where(mask)
         x,y = xx.min(), yy.min()
@@ -87,29 +91,86 @@ def layers(path):
         yield name, int(x), int(y), part
 
 
+def encode(block):
+    if not block[:, :, 3].any():
+        return None
+    pixels = block.copy()
+    pixels[:, :, :3] = np.sqrt(pixels[:, :, :3])
+    h, w = block.shape[:2]
+    return np.pad(np.rint(pixels*255).astype("uint8"),
+                  ((0, 16-h), (0, 16-w), (0, 0))).tobytes()
+
+
+def blocks(rect, part, *, incremental=True):
+    # Include the 5x5 sharpening kernel and the five-pixel occlusion pad.
+    # Bounds contain both ankle edits in the pinned 1600x4160 master.
+    x, y, w, h = rect
+    if part is not None:
+        px, py, image = part
+        if (px, py, *image.shape[:2]) != (x, y, h, w):
+            raise ValueError("changed layer registration")
+    if part is not None and incremental:
+        yy, xx = np.ogrid[y:y+h, x:x+w]
+        dirty = ((yy >= 1560) & (yy < 1744) &
+                 (((xx >= 272) & (xx < 366)) | ((xx >= 433) & (xx < 527))))
+    while True:
+        for row in range(0, h, 16):
+            for col in range(0, w, 16):
+                sl = np.s_[row:row+16, col:col+16]
+                if part is None or (incremental and not dirty[sl].any()):
+                    yield False, None
+                else:
+                    yield True, encode(image[sl])
+        if w == h == 1:
+            return
+        w, h = max(1, w//2), max(1, h//2)
+        if part is not None:
+            # Match the full compiler's area footprints, including odd mip sizes.
+            image = cv.resize(image, (w, h), interpolation=cv.INTER_AREA)
+        if part is not None and incremental:
+            dirty = cv.resize(dirty.astype("float32"), (w, h), interpolation=cv.INTER_AREA) > 0
+
+
+def retouch(path, base):
+    raw = base.read_bytes()
+    if hashlib.sha256(raw).hexdigest() != BASE_ATLAS:
+        raise ValueError("expected accepted R03 atlas")
+    atlas = json.loads(raw)
+    old = np.frombuffer(base64.b64decode(atlas["table"]), dtype="<u2")
+    colors = base64.b64decode(atlas["colors"])
+    parts = {name: (x, y, a) for name, x, y, a in layers(path, ANKLES)}
+    table, tiles = [], []
+    for name, rect in zip(NAMES, atlas["rects"], strict=True):
+        changed = 0
+        for dirty, new in blocks(rect, parts.get(name)):
+            i = int(old[len(table)])
+            prior = colors[(i-1)*1024:i*1024] if i else None
+            if dirty and prior != new:
+                changed += 1
+            else:
+                new = prior
+            if new:
+                tiles.append(new)
+            table.append(len(tiles) if new else 0)
+        print(name, "changed", changed)
+    if len(table) != len(old) or len(tiles) > 5120:
+        raise ValueError("invalid tile count")
+    print("tiles", len(tiles), "table", len(table))
+    atlas.update(source=MASTER, table=base64.b64encode(np.array(table, dtype="<u2")).decode(),
+                 colors=base64.b64encode(b"".join(tiles)).decode())
+    return atlas
+
+
 def compile_atlas(path):
     table, tiles, rects = [], [], []
     for name,x,y,a in layers(path):
         h,w = a.shape[:2]
         rects.append([x,y,w,h])
         before = len(tiles)
-        while True:
-            # Each reduction precedes tiling. Encode sqrt(linear premul) for dark cloth.
-            pixels = a.copy()
-            pixels[:,:,:3] = np.sqrt(pixels[:,:,:3])
-            p = np.pad(np.rint(pixels*255).astype('uint8'),((0,-h%16),(0,-w%16),(0,0)))
-            for row in range(0,h,16):
-                for col in range(0,w,16):
-                    block = p[row:row+16,col:col+16]
-                    if block[:,:,3].any():
-                        tiles.append(block.tobytes())
-                        table.append(len(tiles))
-                    else:
-                        table.append(0)
-            if w==h==1:
-                break
-            w,h = max(1,w//2),max(1,h//2)
-            a = cv.resize(a, (w,h), interpolation=cv.INTER_AREA)
+        for _, block in blocks(rects[-1], (x, y, a), incremental=False):
+            if block:
+                tiles.append(block)
+            table.append(len(tiles) if block else 0)
         print(name,rects[-1],len(tiles)-before)
     if len(tiles)>5120 or len(table)>65536:
         raise ValueError("budget")
@@ -120,6 +181,11 @@ def compile_atlas(path):
 
 
 if __name__ == '__main__':
-    package = compile_atlas(Path(sys.argv[1]))
-    with open(sys.argv[2],'x') as f:
-        json.dump(package,f,separators=(',',':'))
+    parser = argparse.ArgumentParser()
+    parser.add_argument("master", type=Path)
+    parser.add_argument("out", type=Path)
+    parser.add_argument("--base", type=Path, help="reuse accepted R03 sparse blocks")
+    args = parser.parse_args()
+    package = retouch(args.master, args.base) if args.base else compile_atlas(args.master)
+    with args.out.open("x") as f:
+        json.dump(package, f, separators=(",", ":"))

@@ -14,7 +14,7 @@ struct Atlas: Decodable {
     let sig = try P256.Signing.ECDSASignature(derRepresentation:
       snapshot(url.appendingPathExtension("sig"),128))
     try require(digest(pub) == "7ebb8f22b3281abf04f74ef1afbc4c6705c5dbfe95232bddda545009ff71b1be" &&
-      digest(bytes) == "ee811762c44f06c8a36f0670bb2a65874ab083dce11231ee2c5af8df54d2e8de",
+      digest(bytes) == "a1dc7514f638f8b267838a7a44952db2107fd58dbd5a88e9dfa4992154879342",
       "R03 issuer or revision")
     let verifier = try P256.Signing.PublicKey(x963Representation:pub)
     try require(verifier.isValidSignature(sig,for:bytes), "R03 signature")
@@ -25,7 +25,7 @@ struct Atlas: Decodable {
 
   func pack() throws -> Data {
     try require(version == "H8A.1" &&
-      source == "4ab0a04ce72b26ce4d12a40159923c96088a592f3cb98213210ccd3f198964a9" &&
+      source == "078aad96cb995de2b3e9c7eebe2bab986c3e2ff2c0840b9a9fc3fcdf553cbb7f" &&
       names.joined(separator:" ") == "tail.R tail.L shin.R shin.L boot.R boot.L strap.R shorts panel.R panel.L mantle chest sleeve.R sleeve.L" &&
       rects.count == names.count && colors.count <= 5120*1024 && table.count <= 131072,
       "invalid atlas")
