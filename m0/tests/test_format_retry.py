@@ -120,3 +120,17 @@ class FormatRetry(unittest.IsolatedAsyncioTestCase):
                     '{"reason":"privacy"}', '{"summary":"我的银行卡密码是123456。"}'):
             with self.assertRaises(Rejected):
                 retry.failure("chapters", raw)
+
+    async def test_extraction_overflow_retries_before_source_validation_only(self):
+        seven = [{"source": i % 3 + 1, "state": "confirmed"} for i in range(7)]
+        def batch(items):
+            return json.dumps(dict(schema="memory_batch_v1", items=items))
+        raw = batch(seven[:6])
+        self.assertEqual(await self.run_case("extraction", batch(seven), raw), raw)
+        self.assertIn("6", self.calls[1][1])
+        self.assertEqual([r["lane"] for r in self.metrics], ["extraction"] * 2)
+        self.assertEqual(self.metrics[-1]["retry_recovered"], 1)
+        for veto in (dict(basis="sensitive"), dict(state="ended"), dict(kind="boundary")):
+            with self.assertRaisesRegex(Rejected, "invalid_output"):
+                retry.failure("extraction", batch([veto, *seven]))
+        self.assertIsNone(retry.failure("extraction", batch([dict(source=999)])))

@@ -7,6 +7,7 @@ from .evolution_contract import MOODS
 from .turn_privacy import current_only, sensitive_turn
 
 SCHEMAS = {
+    "extraction": "memory_batch_v1",
     "chapters": "chapters_v2", "reflection": "companionship_v1", "brake": "companionship_v1",
     "batch_fidelity": "memory_fidelity_v2", "owner_schedule": "care_calendar_v1",
     "response_status": "reply_status_v1", "opening_mention": "care_mention_v1",
@@ -20,6 +21,8 @@ def shape(kind, obj):
     if type(obj) is not dict or (schema and obj.get("schema") != schema):
         return False
     keys = obj.keys() - {"schema"}
+    if kind == "extraction":
+        return keys == {"items"} and type(obj["items"]) is list and len(obj["items"]) <= 6
     if kind == "chapters":
         return keys == {"evidence", "groups", "proposals", "signals"} and all(
             type(obj[k]) is list or (k == "proposals" and obj[k] is None) for k in keys)
@@ -64,7 +67,8 @@ def failure(kind, raw):
                     or (k == "verdict" and v != "pass") or (k == "pass" and v is not True)
                     or (k in ("boundary", "contrary", "stops") and v)
                     or (k in ("kind", "layer", "reason") and v in ("boundary", "privacy", "silent"))
-                    or (k == "state" and v != "open") or (k == "verified" and v is not True)):
+                    or (k == "basis" and v in ("sensitive", "uncertain", "reported"))
+                    or (k == "state" and v != ("confirmed" if kind == "extraction" else "open")) or (k == "verified" and v is not True)):
                 veto = True
         return obj
 
@@ -95,7 +99,7 @@ def receipt(db, attempt, now):
 
 
 async def messages(driver, key, binding, instruction, text, check, kind, *, wrap=lambda guard: guard):
-    lane = kind if kind in ("chapters", "brake", "reflection", "batch_fidelity") else "care"
+    lane = kind if kind in ("chapters", "brake", "reflection", "batch_fidelity", "extraction") else "care"
     reason = None
 
     def recheck():
@@ -110,6 +114,8 @@ async def messages(driver, key, binding, instruction, text, check, kind, *, wrap
         if index:
             recheck()
             detail = ERRORS[reason]
+            if kind == "extraction":
+                detail += "，items 必须是数组，至多 6 项，每项带 stance"
             if kind == "reflection":
                 detail += "，mood 仅选 warm、joy、focus、neutral"
             # No previous output, exception text or user-controlled error strings.

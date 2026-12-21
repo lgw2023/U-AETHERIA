@@ -234,11 +234,10 @@ class Scheduler:
             text = json.dumps(
                 [dict(source=i, text=row["content"]) for i, row in enumerate(messages, 1)], ensure_ascii=False
             )
-            guard = d.core.background_send(
-                "memory_batches", key, d.clock() + 2000, lambda: self.validate(key, binding), d.clock
-            )
+            from . import format_retry
             async with asyncio.timeout(90):
-                output = await d.core.gateway.messages(key, binding, protocol.INSTRUCTION, text, guard)
+                output = await format_retry.messages(d, key, binding, protocol.INSTRUCTION, text,
+                                                     lambda: self.validate(key, binding), "extraction")
             self.validate(key, binding)
             bases = {}
             proposals = protocol.parse(output, messages, bases=bases)
