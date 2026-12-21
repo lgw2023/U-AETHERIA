@@ -34,12 +34,19 @@ def items(persona, scope, permission, version=None):
             continue
         meta = json.loads(candidate["reason"])
         value = json.loads(row["value"])
-        yield dict(id=row["entry_id"], field_id=row["field_id"], candidate_id=cid, version=row["version"],
+        extra = {}
+        if meta.get("axis"):
+            from .organic import strength
+            from .identity import now_ms
+            confidence = strength(meta, getattr(persona, "clock", now_ms)())
+            extra = dict(axis=meta["axis"], origin=meta["origin"], confidence=confidence,
+                         excluded=[s["topic"] for s in meta["exceptions"]])
+        yield dict(**extra, id=row["entry_id"], field_id=row["field_id"], candidate_id=cid, version=row["version"],
                    title=meta.get("title", value["scene"]), target=meta.get("target", ""),
                    domain=meta.get("domain", value["scene"]) if not row["manual"] else value["scene"],
                    locked=bool(row["locked"]), manual=bool(row["manual"]), pair=value,
                    state="withdrawn" if meta.get("suspended") else row["state"],
-                   support=len(meta["refs"]), contrary=len(meta.get("contrasts", [])))
+                   support=len(meta.get("samples", meta["refs"])), contrary=len(meta.get("contrasts", [])))
 
 
 def append(persona, scope, row, version, **changes):
@@ -76,7 +83,11 @@ def control(persona, scope, permission, change, current, fields):
     if field["locked"] or row["locked"] and action != "lock":
         raise Rejected("field_locked")
     changes, restored = {}, None
-    if action == "lock":
+    if action == "rollback" and json.loads(persona.candidate(scope, row["candidate_id"])["reason"]).get("axis"):
+        # Explicit retirement must not expose a prior automatic revision.
+        restored = row["version"] - 1
+        changes.update(state="withdrawn", locked=1)
+    elif action == "lock":
         if type(change["locked"]) is not bool:
             raise Rejected("invalid_request")
         changes.update(locked=change["locked"])

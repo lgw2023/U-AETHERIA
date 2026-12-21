@@ -108,3 +108,54 @@ class Paired(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(format_retry.failure("organic", json.dumps(dict(
             schema="organic_v1", verdict="unrelated", scene="", direction=""))))
         self.assertIn("exchange", evolution_contract.REFLECTION)
+
+    async def test_scoped_projection_and_user_retirement(self):
+        from aetheria_m0 import evolution_projection
+        from aetheria_m0.living_state import combine
+        a, b, item = self.grow()
+        req = replace(self.request, user_input="比较作品你喜欢哪一个？")
+        payload, proof = evolution_projection.project(self.store, req, self.now, True)
+        self.assertIn("偏爱保留", payload["state"]["choice"])
+        self.assertNotIn("tone", payload)
+        self.assertTrue(evolution_projection.live(self.store, self.scope, proof, self.now))
+        self.assertTrue(all("reply_hash" in r for r in proof["sources"] if r in a["refs"]))
+        self.control("edit", entry_id=item["id"], value={"scene":"比较作品", "value":"喜欢透明的光影"})
+        self.assertIn("透明的光影", str((await self.ask(req)).document))
+        self.control("rollback", entry_id=item["id"])
+        self.assertFalse(evolution_projection.live(self.store, self.scope, proof, self.now))
+        self.assertTrue(all(r["source"] in projection_gate.denied(self.db, self.pair)
+                            for r in a["refs"]+b["refs"]))
+        snapshot = await self.ask(req)
+        for value in ("磨砂", "保留光影", "偏爱保留", "透明的光影", "听到气息"):
+            self.assertNotIn(value, str(snapshot.document))
+        social = dict(days=5, humor=1, boundaries={}, collaboration=1)
+        cues = [("wit","有趣",True,1.), ("empathy","慢一点",False,.8)]
+        for need in ("rest","hurt","lookup"):
+            self.assertNotIn("有趣", str(combine(need, social, [], cues, "test")))
+        self.assertIn("有趣", str(combine("play", social, [], cues, "test")))
+        social.update(boundaries={"有明确界限":1})
+        self.assertNotIn("有趣", str(combine("play", social, [], cues, "test")))
+
+    async def test_forget_one_link_hides_choice_and_alias(self):
+        from aetheria_m0 import evolution_projection
+        a, b, item = self.grow()
+        req = replace(self.request, user_input="比较作品")
+        payload, proof = evolution_projection.project(self.store, req, self.now, True)
+        with self.db:
+            self.db.execute("""UPDATE conversation_turns SET withdrawn_at=1 WHERE operation IN
+                (SELECT operation FROM experience_sources WHERE source_event_id=?)""",(a["refs"][1]["source"],))
+            ledger.retire_invalid(self.db, self.now)
+        self.assertFalse(evolution_projection.live(self.store, self.scope, proof, self.now))
+        self.assertFalse(list(entries.items(self.persona, self.pair, 1)))
+        self.assertNotIn("偏爱保留", str((await self.ask(req)).document))
+
+    def test_named_control_and_rejection(self):
+        line = self.lines[0]
+        signal = dict(code="录音", boundary="", humor=0, cooperate=False, event="none",
+                      quote="", valence=0, arousal=.2, confidence=.8)
+        with self.db:
+            organic.explicit(self.persona, self.pair, 1, {"signals":signal}, line, self.now)
+        item, = entries.items(self.persona, self.pair, 1)
+        self.assertEqual(item["axis"], "code")
+        self.control("rollback", entry_id=item["id"])
+        self.assertIn(line.source, projection_gate.denied(self.db, self.pair))

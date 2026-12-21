@@ -331,6 +331,8 @@ class Episodes:
         if not entries:
             self.domains = {}
             return {}
+        from .living_state import DOMAINS
+        entries.extend((("need", name), domain) for name, domain in DOMAINS.items())
         self.domains = {key: self.domains[key] for key, _ in entries if key in self.domains}
         try:
             task = asyncio.get_running_loop().run_in_executor(

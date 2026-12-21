@@ -250,7 +250,7 @@ test('natural chat isolates read-only context and has no citation protocol', asy
   assert.doesNotMatch(followup, /已回应表示当时接过话/)
   assert.match(followup, /不要再打招呼.*不换说法催问/)
   assert.match(followup, /只说自己的不确定/)
-  assert.match(followup, /不推断对方说过没有，不补原因或追问/)
+  assert.ok(followup.includes('自己的不确定，到此为止'))
   assert.doesNotMatch(naturalInstructions({ ...thread, episodes: [{}] }, true), /完整回复只说一句/)
   assert.match(followup, /不延续旧争辩/)
   const afterQuestion = naturalInstructions({ ...thread, turns: [{ entries: [
@@ -414,4 +414,13 @@ test('coverage binds only admitted positions to the current turn', async () => {
   assert.deepEqual(coverage(archive, '青石馆取画框是哪天？'),
     {status:'direct_span', direct:{memory:[1], episodes:[1], turns:[]}})
   assert.equal(coverage(archive, '我的相机型号呢？').status, 'uncovered')
+})
+
+test('one typed state with exclusive strategy, never an arbitrary tone list', () => {
+  const check = state => validateArchive({...doc, local_date:'2026-12-20 周日 上午 08:30',
+    companionship:{recent:[], state}}, true, false, false, true)
+  check({boundary:'明确界限', rhythm:'放慢', approach:'先听'})
+  check({choice:'保留独立判断'})
+  for (const bad of [[], null, {tone:[]}, {choice:'a',approach:'b'}, {distance:'<tag>'}, {style:1}])
+    assert.throws(() => check(bad))
 })

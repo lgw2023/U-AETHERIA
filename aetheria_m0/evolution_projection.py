@@ -1,7 +1,7 @@
 """Minimal natural-chat guidance. A separate purpose receipt protects both direct and quoted use."""
 import json
 from time import perf_counter_ns
-from . import growth_metrics, projection_gate
+from . import growth_metrics, projection_gate, organic, living_state
 
 from . import care, experience_window, reply_status, chapters, continuity, evolution_ledger as ledger
 from .evolution_contract import SURFACE, safe
@@ -51,16 +51,16 @@ def live(store, scope, receipt, now):
                 and ledger.eligible(store.db, scope[:2], auth, receipt["sources"], now))
 
 
-def project(store, request, now, opening, *, off_scene=None, scores=None, conflicts=(), incidental=False):
+def project(store, request, now, opening, *, off_scene=None, scores=None, conflicts=(), incidental=False, decision=None):
     excluded = set() if off_scene is None else off_scene
     start = perf_counter_ns()
     try:
-        return _project(store, request, now, opening, excluded, scores, conflicts, incidental)
+        return _project(store, request, now, opening, excluded, scores, conflicts, incidental, decision)
     finally:
         growth_metrics.emit(lane="projection", us=(perf_counter_ns()-start)//1000, off_scene=len(excluded))
 
 
-def _project(store, request, now, opening, off_scene, scores, conflicts, incidental):
+def _project(store, request, now, opening, off_scene, scores, conflicts, incidental, decision):
     db, persona = store.db, store.persona
     scope = request.scope[:2]
     withdrawn = projection_gate.denied(db, scope)
@@ -70,7 +70,8 @@ def _project(store, request, now, opening, off_scene, scores, conflicts, inciden
             or continuity.grant(store, request) != (auth[1], auth[2])):
         return
     version = persona.current(scope)
-    hints, refs, summaries = [], {}, {}
+    choices, refs, summaries = [], {}, {}
+    limits, tokens = {}, {}
     pending = db.execute("""SELECT 1 FROM memory_inbox n JOIN continuous_grants g ON g.id=n.grant_id
                             WHERE g.binding_hash=? AND n.state IN ('pending','running') LIMIT 1""", (auth[2],)).fetchone()
 
@@ -97,6 +98,7 @@ def _project(store, request, now, opening, off_scene, scores, conflicts, inciden
     deep = False
     traits = []
     query = request.user_input or ""
+    need = living_state.intent(decision, scores, query)
     items = list(ledger.entries.items(persona, scope, auth[1], version))
     blocked = {(e["field_id"], e["pair"]["scene"], e["target"]) for e in items if e["state"] != "active"}
     domains = {e["pair"]["scene"] for e in items if e["pair"]["scene"] in query}
@@ -113,7 +115,17 @@ def _project(store, request, now, opening, off_scene, scores, conflicts, inciden
             continue
         if entry["state"] != "active" or field in SURFACE and (field, item["scene"], entry["target"]) in blocked:
             continue
-        if field in SURFACE or field in ledger.entries.DAILY:
+        axis = meta.get("axis")
+        if axis:
+            if not query or not chapters.consent(db, scope, auth[2]):
+                continue
+            if not entry["manual"] and (organic.strength(meta, now) < .25 or any(
+                    s["topic"] in query for s in meta["exceptions"])):
+                continue
+            if axis not in (*organic.SELF, "code", "limit") and not match and not (
+                    axis == "empathy" and need == "hurt" or axis == "wit" and need == "play"):
+                continue
+        elif field in SURFACE or field in ledger.entries.DAILY:
             if not match or domains and item["scene"] not in domains:
                 continue
             siblings = targets[field, item["scene"]]
@@ -131,8 +143,14 @@ def _project(store, request, now, opening, off_scene, scores, conflicts, inciden
                 continue
         if include(meta):
             traits.append([candidate["id"], candidate["version"]])
-            deep |= bool(meta.get("chapter"))
-            hints.append(scene_hint(item["scene"], item["value"]))
+            deep |= bool(meta.get("chapter") or axis)
+            if axis in ("limit", "code"):
+                (limits if axis == "limit" else tokens)[meta["target"]] = item["value"]
+            else:
+                score = (scores or {}).get(("scene", entry["id"], entry["version"]), 0.)
+                kind = axis or ("light" if item["value"] == SURFACE["expression_style"]["light"] else
+                                "listen" if item["value"] == SURFACE["interaction_preference"]["listen"] else field)
+                choices.append((kind, scene_hint(item["scene"], item["value"]), item["scene"] in query, score))
             on_scene.update(meta["support"])
     topics = {}
     archive = chapters.project(db, scope, query, include, originals, off_scene, scores, conflicts,
@@ -177,19 +195,30 @@ def _project(store, request, now, opening, off_scene, scores, conflicts, inciden
             refs.update((r["source"], r) for d in chosen for r in d["refs"])
     social = relationship.profile(observations, now)
     cache.totals(social)
-    social_hints = [hint for hint in relationship.guidance(social, proactive=not query)
-                    if not any(k in hint for k in conflicts)]
+    social["boundaries"] = dict.fromkeys(limits.get(k, k) for k in (*limits, *social["boundaries"]))
+    if query:
+        for code in dict.fromkeys(tokens.get(k, k) for k in (*tokens, *social["codes"])):
+            if not any(k in code for k in conflicts):
+                choices.append(("code", "共同暗号「"+code+"」", code in query, 0.))
     affect = list(emotion.guidance(observations, now, opening))
-    hints = (social_hints + affect + hints)[:16]
-    if hints or summaries or archive:
-        payload = dict(tone=hints, recent=[dict(day=d["day"], summary=d["summary"]) for d in summaries.values()])
+    moment, _ = emotion.layers(observations, now)
+    if (need not in ("lookup", "rest") and moment and moment["valence"] < -.25
+            and moment["confidence"] >= .4):
+        need = "hurt"
+    state = living_state.combine(need, social, affect, choices, query)
+    if not query and not observations:
+        state = {}
+    if state and not (refs or observations):
+        state = {}
+    if state or summaries or archive:
+        payload = dict(state=state, recent=[dict(day=d["day"], summary=d["summary"]) for d in summaries.values()])
         if archive:
             payload["archive"] = archive
-        if social_hints or affect:
+        if state:
             refs.update((r["source"], r) for d in observations for r in d["refs"])
         receipt = dict(authority=list(auth), traits=traits, version=version, sources=list(refs.values()),
                        proof=digest([payload, list(refs)]))
-        if social_hints:
+        if state:
             receipt.update(experience=cache.stamp[-1], until=cache.until)
         if archive or deep:
             receipt["chapterApproval"] = chapters.approval(auth[2])

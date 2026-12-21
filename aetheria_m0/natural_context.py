@@ -126,7 +126,7 @@ def natural_context(self, request, schema_query, prepared):
                 optional["care"] = block("care", (ContextUnit(*candidate),))
         from .evolution_projection import project
         guidance = project(self.store, request, timestamp, not conversation.units, off_scene=off_scene,
-                           scores=getattr(prepared, "episode_scores", None), conflicts=conflicts, incidental=incidental)
+                           scores=getattr(prepared, "episode_scores", None), conflicts=conflicts, incidental=incidental, decision=schema_query)
         if off_scene:
             optional["memory"] = block("memory", (
                 unit for unit in optional["memory"].units

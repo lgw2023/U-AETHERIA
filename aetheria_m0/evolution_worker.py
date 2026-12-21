@@ -336,7 +336,9 @@ class Worker:
                 if not valid:
                     issues.add("empty")
             else:
-                result = parse(raw, payload["mode"], len(lines), issues=issues)
+                result = parse(raw, payload["mode"], 1+len(payload["completed"]), issues=issues)
+                if payload.get("exchange"):
+                    result["proposal"] = None
                 parsed = True
                 if result.get("proposal") and await self.duplicate(result["proposal"], scope, permission[0]):
                     result["proposal"] = None
@@ -397,7 +399,7 @@ class Worker:
                         and "summary" in result and focus[0].source not in projection_gate.denied(d.db, scope)):
                     persona = d.core.store.persona
                     organic.explicit(persona, scope[:2], permission[0], result, focus[0], d.clock())
-                    if decision and not (result.get("signals") or {}).get("boundary"):
+                    if decision and not (isinstance(result.get("signals"), dict) and result["signals"].get("boundary")):
                         cid = organic.settle(persona, scope[:2], permission[0], cue, job, decision, d.clock())
                         growth_metrics.emit(lane="organic", phase="decision", persisted=int(bool(cid)),
                                             verdict=decision["verdict"])

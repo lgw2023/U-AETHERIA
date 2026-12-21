@@ -38,7 +38,7 @@ def reflection(prompt, payload):
         parts.append(observation)
     if payload["learned"]:
         parts.append(correction)
-    if payload["completed"] and payload["mode"] == "reflect":
+    if payload["completed"] and payload["mode"] == "reflect" and not payload.get("exchange"):
         parts.append(proposal)
     if payload.get("exchange") and payload["mode"] == "reflect":
         parts.append(OBSERVE)

@@ -72,7 +72,7 @@ async def run(path):
                 elapsed = (perf_counter()-start)*1000
             print(json.dumps(dict(us=round(elapsed*1000), **timing)), file=sys.stderr)
             assert NEEDLE in str(snap.document["memory"])
-            assert "互动1024天" in str(snap.document["companionship"]["tone"])
+            assert "互动1024天" in str(snap.document["companionship"]["state"])
             assert len(snap.document["companionship"]["recent"]) == 4
             assert len(snap.manifest["growth_sources"][0]["sources"]) <= 24
             samples.append(elapsed)
