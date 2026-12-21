@@ -150,6 +150,8 @@ def build(args):
                 LSMinimumSystemVersion="14.0", NSHighResolutionCapable=True,
                 NSHumanReadableCopyright="U-AETHERIA contributors",
                 NSFocusStatusUsageDescription="启用声音时检查专注状态，以便在勿扰期间保持静音。",
+                NSMicrophoneUsageDescription="按住说话时使用麦克风采集本次语音，仅用于本机语音识别。",
+                NSSpeechRecognitionUsageDescription="将按住说话的语音在本机识别为文字，不发送到云端。",
                 AetheriaPrivacyDescription="本机保存角色与会话。启用文字服务后，按确认的范围向接收方发送资料。",
                 NSAppTransportSecurity={"NSAllowsArbitraryLoads": False})
     (app/"Contents/Info.plist").write_bytes(plistlib.dumps(info))

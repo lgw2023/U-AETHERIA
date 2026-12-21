@@ -89,6 +89,39 @@ py="$(uv python find 3.12.12)"
 
 在桌宠右键菜单或菜单栏的「声音」里选择「允许检查专注状态…」。系统专注状态未授权、无法读取、正在专注或输出设备静音时，应用保持静音。桌宠的「勿扰模式」和「静音」也会立即停止播放。互动音效默认开启，采用轻音色，初始主音量为 35%。音量、语速、静音和两项播放开关按本机资料目录保存。
 
-「朗读回复」默认关闭。开启后，仅用本机已安装的中文语音朗读快捷聊天本次发送后收到的完整回复。输入新消息、取消、关闭聊天或退出会停止朗读。已停止的语音不会自动续播。没有可用中文语音时保留文字回复。此版本未接入外部语音服务。
+「朗读回复」默认关闭。开启后，仅用本机已安装的中文语音朗读快捷聊天本次发送后收到的完整回复。输入新消息、取消、关闭聊天或退出会停止朗读。已停止的语音不会自动续播。没有可用中文语音时保留文字回复。`readReply:` 始终只走本机合成；下文的外部语音与真麦识别是默认关闭、需显式调用的验证性接口，未配置时仍保留原有本地路径。
 
 开发验收可运行 `bash spikes/avatar/native/audio_tests.sh`，使用离线音频图检查口型和停播。用 `-DPET_INSTRUMENTATION` 构建的宿主支持 `NATIVE_EXERCISE=audio`，在已绑定的隔离测试目录中使用模拟 Core 检查菜单、一次性朗读回调和打断。此入口不随候选包发行。
+
+### V 线语音闭环专项（验证性）
+
+**显式 BYOK 流式 TTS。** `BailianRealtimeSpeechProvider` 使用阿里云百炼 `qwen3-tts-flash-realtime` 音色 `Momo`，经 `NSURLSessionWebSocketTask` 连接默认受信端点 `wss://dashscope.aliyuncs.com/api-ws/v1/realtime?model=qwen3-tts-flash-realtime`（也可显式配置其他 `wss` 受信端点）。协议顺序为 `session.created` → `session.update`（`voice=Momo`、`mode=commit`、`response_format=pcm`、`sample_rate=24000`）→ `session.updated` → `input_text_buffer.append` + `input_text_buffer.commit` → `response.audio.delta`（base64 小端 s16le 单声道 24 kHz）→ `response.audio.done` / `response.done` → `session.finish` / `session.finished`；每个发送事件都有唯一 `event_id`。连接禁用重定向、缓存与日志，不保存或打印密钥、文本、请求或响应。
+
+调用方必须先取得针对**本次精确文本**与**精确端点**的逐次同意，再创建 `AudioSpeechConsent` 与 `BailianRealtimeSpeechProvider`；密钥只存系统 Keychain 的 `org.uaetheria.native.speech` 服务，账号由 `AudioSpeechKeychainAccount(profile, endpoint)` 按资料路径与规范化 `wss` 端点绑定（`AudioSpeechKeychainSave/Load/Delete` 为非交互辅助接口，不写文件或日志）。宿主以 `[audio readApprovedReply:text provider:provider keychainAccount:consent.keychainAccount]` 调用；Key 缺失、账号不匹配、同意文本不一致、未配置、断网、HTTP/协议错误或超时都会自动回落到本机 AVSpeech。中途失败会先丢弃尚未渲染的云端 PCM（可消费帧数立即为 0），再按已消费/已渲染 PCM 秒数近似跳过本机前缀继续播放（无字级对齐，属于时间近似而非文本对齐）；已有 `response.audio.done` 且成功的 `response.done` 不会因后续清理握手缺失或关闭而重读；失败状态或非法事件次序会回落到本机合成。打断或新语音会同步取消 WebSocket 底层连接、使旧 revision 的迟到包失效、递增 `speechRevision`，FIFO 通过原子失效/丢弃水位与显式可读帧数立即归零（不在主线程清零整块内存，也不并发改写 SPSC 游标），渲染取消直接静音返回，viseme 与 `onPose` 精确归零，手动渲染测试会等待离线图停止后再执行。解码与发射阻塞式大块时不在主线程或全局锁内处理。产品构建不读取任何语音环境变量，也不编译测试用的内存密钥注入与自签证书钉扎开关（`AETHERIA_VOICE_KEY_INJECTION`、`AETHERIA_VOICE_TESTING`）。
+
+**独立真麦 ASR。** `VoiceInputController` 实现纯 `VoiceInputService` 接口（`press` / `releasePushToTalk` / `cancel`；状态 `idle` / `requestingPermission` / `listening` / `transcribing` / `error`），供将来桥接 `DockVoiceInputService`。它使用 `AVAudioEngine` + `SFSpeechRecognizer`，暴露当前麦克风与语音识别双权限、麦克风可用性与端侧支持；始终要求 `requiresOnDeviceRecognition = YES`，不提供离机或云端识别选项，符合仅端侧使用说明。无麦、权限拒绝、缺少 `NSMicrophoneUsageDescription` / `NSSpeechRecognitionUsageDescription`、识别器不可用、端侧不支持、授权等待结束后重检失败、识别超时或空结果均 fail closed；非正或非有限超时参数会退回有界默认值。开始采集前同步调用 `[audioEngine stop]` 打断朗读与口型；取消、超时和错误会移除 tap、停止引擎、取消识别任务并只结束一次音频输入，拒绝旧代次回调；权限状态回调中同步取消不会继续请求权限。
+
+**真接法与独立宿主。** 宿主可按上述同意与 Keychain 流程把 `BailianRealtimeSpeechProvider` 交给 `AudioEngine.readApprovedReply`；`VoiceInputController` 只需在主线程设置 `audioEngine`、`onStateChange`、`onTranscript` 并连接按键事件。独立测试宿主会在指定输出目录或临时目录下新建独立子目录构建带必要权限说明的 `VoiceHost.app`，不会删除用户目录中已有应用：
+
+```sh
+bash spikes/avatar/native/voice_host.sh --selftest          # 不请求权限、不录音
+bash spikes/avatar/native/voice_host.sh --status            # 查看当前权限与端侧支持
+bash spikes/avatar/native/voice_host.sh --mic 4             # 手动按住 4 秒真实麦克风输入
+```
+
+**离线回环与口型时间轴。** `audio_tests.sh` 使用离线音频图与真实 Keychain/中文语音验证原本地路径、打断、FIFO 可消费帧数归零/刷新与淡入新帧、旧 revision 丢包与 Keychain 辅助接口；沙盒若无 Keychain 权限需在登录会话外部运行。`voice_tests.sh` 在 TMPDIR 生成真实本机中文 AVSpeech PCM 夹具（不提交音频），通过本机 TLS 回环 WSS 协议 mock 分块送入原 `AudioEngine` FIFO/SpeechShape/onPose，断言 A/I/U/E/O 2..6 非平直口型、自然结束与打断精确回 0，并覆盖 odd 字节、错误响应、失败状态/非法事件次序、清理握手关闭、重定向、超时/断网/无 key 回落、中途失败丢弃未播云 PCM 并按已播秒数跳过本机前缀、HTTP 取消、背压安全接缝、旧包丢弃、ASR 联动、重复结束音频检查与合成密钥 canary 日志检查。脚本在成功或失败路径都会先扫描 canary 再回显日志。可导出 CSV 时间轴（列为 `time,mouthOpen,viseme`，`time` 为已消费 PCM 秒，末尾归零行保留最后有效时间而不是重置到 0；mock 与真实云探针一致）：
+
+```sh
+AETHERIA_MOUTH_CSV="$TMPDIR/mouth.csv" bash spikes/avatar/native/voice_tests.sh
+```
+
+测试会分别输出主线程 stop 的零口型 immediate-zero 延迟、从 stop 到离线图确认停止的独立 graph-stop 延迟与 WebSocket 取消时间；这些数值以当次运行输出为准，不作固定承诺。`audio_tests.sh` 中第 4 种设备丢失场景单独标为 device-loss setter/graph-stop，不把 setter 返回称为 immediate-zero。离线手动渲染不测物理声卡缓冲区/硬件 quantum 边界，也不能宣称声卡实测；实际扬声器静音边界由外部实机另行记录。`voice_tests.sh` 在回显日志前检查合成 canary 不泄漏。
+
+**显式真实云端探针（默认不运行）。** `voice_cloud_probe.sh` 仅由主控显式执行，固定使用上述官方 URL、固定音色 `Momo` 和固定公开短句，仅从进程环境 `dashscope_api_key` 读取密钥（不读 Keychain、不写入文件/日志/argv、不打印密钥，探针不进入产品构建或自动测试）；它把真实云端 PCM 经原 `AudioEngine`/FIFO/SpeechShape/onPose（沿用离线手动渲染汇，不依赖 Focus 授权或物理输出设备，不写音频文件）送入 `mouthOpen` 与 `viseme`，并验证不是本地回落。可同时导出时间轴（末尾归零行与 mock 一样保留最后有效时间）：
+
+```sh
+# 在交互式 shell 中通过环境提供 dashscope_api_key；勿写入命令行参数或仓库文件
+AETHERIA_MOUTH_CSV="$TMPDIR/cloud-mouth.csv" bash spikes/avatar/native/voice_cloud_probe.sh
+```
+
+真实云端、真实麦克风 TCC 授权与物理扬声器听感均不在自动测试中执行，由主控在具备网络与登录会话的外部环境复验并记录未验项。

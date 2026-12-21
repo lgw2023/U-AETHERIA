@@ -1,0 +1,502 @@
+// Offline ASR controller tests with injected permissions, capture and result
+// callbacks; no microphone, TCC prompt or speech service is touched.
+#import "Audio.mm"
+#import "VoiceInput.mm"
+#include "OfflinePlayback.inc"
+#include <cstdio>
+
+#define REQUIRE(condition) do { \
+    if (!(condition)) { \
+        fprintf(stderr, "FAIL %s:%d: %s\n", __FILE__, __LINE__, #condition); \
+        exit(1); \
+    } \
+} while (0)
+
+static void waitUntil(BOOL (^condition)(void), double timeout = 3) {
+    NSDate *deadline = [NSDate dateWithTimeIntervalSinceNow:timeout];
+    while (!condition() && deadline.timeIntervalSinceNow > 0)
+        [NSRunLoop.mainRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:.003]];
+}
+
+@interface FakeVoice : VoiceInputController
+@property (nonatomic) BOOL usageOK;
+@property (nonatomic) BOOL micPresent;
+@property (nonatomic) AVAuthorizationStatus micStatus;
+@property (nonatomic) SFSpeechRecognizerAuthorizationStatus speechStatus;
+@property (nonatomic) BOOL available;
+@property (nonatomic) BOOL onDevice;
+@property (nonatomic) BOOL micGrant;
+@property (nonatomic) BOOL speechGrant;
+@property (nonatomic) BOOL startTaskOK;
+@property (nonatomic) BOOL startCaptureOK;
+@property (nonatomic) BOOL deferMic;
+@property (nonatomic) BOOL updateStatusOnGrant;
+@property (nonatomic) int micRequests, speechRequests, taskStarts, taskCancels, endAudioCalls;
+@property (nonatomic) int captureStarts, captureStops;
+@property (nonatomic, strong) SFSpeechAudioBufferRecognitionRequest *captureRequest;
+@property (nonatomic, copy) void (^taskHandler)(SFSpeechRecognitionResult *, NSError *);
+@property (nonatomic, copy) void (^pendingMic)(BOOL);
+@end
+
+@implementation FakeVoice
+- (instancetype)initWithLocaleIdentifier:(NSString *)localeIdentifier {
+    if ((self = [super initWithLocaleIdentifier:localeIdentifier])) {
+        _usageOK = YES;
+        _micPresent = YES;
+        _micStatus = AVAuthorizationStatusAuthorized;
+        _speechStatus = SFSpeechRecognizerAuthorizationStatusAuthorized;
+        _available = YES;
+        _onDevice = YES;
+        _micGrant = YES;
+        _speechGrant = YES;
+        _startTaskOK = YES;
+        _startCaptureOK = YES;
+        _updateStatusOnGrant = YES;
+    }
+    return self;
+}
+- (BOOL)hasRequiredUsageDescriptions { return self.usageOK; }
+- (AVAuthorizationStatus)currentMicrophoneAuthorization { return self.micStatus; }
+- (SFSpeechRecognizerAuthorizationStatus)currentSpeechAuthorization { return self.speechStatus; }
+- (BOOL)hasMicrophone { return self.micPresent; }
+- (BOOL)recognitionAvailable { return self.available; }
+- (BOOL)recognizerSupportsOnDevice { return self.onDevice; }
+- (void)requestMicrophoneAccess:(void (^)(BOOL))completion {
+    self.micRequests++;
+    __weak FakeVoice *weak = self;
+    void (^done)(BOOL) = ^(BOOL granted) {
+        FakeVoice *strong = weak;
+        if (strong && strong.updateStatusOnGrant)
+            strong.micStatus = granted ? AVAuthorizationStatusAuthorized : AVAuthorizationStatusDenied;
+        completion(granted);
+    };
+    if (self.deferMic) self.pendingMic = done;
+    else done(self.micGrant);
+}
+- (void)requestSpeechAccess:(void (^)(BOOL))completion {
+    self.speechRequests++;
+    if (self.updateStatusOnGrant)
+        self.speechStatus = self.speechGrant
+            ? SFSpeechRecognizerAuthorizationStatusAuthorized
+            : SFSpeechRecognizerAuthorizationStatusDenied;
+    completion(self.speechGrant);
+}
+- (id)startRecognitionTaskForRequest:(SFSpeechAudioBufferRecognitionRequest *)request
+                       resultHandler:(void (^)(SFSpeechRecognitionResult * _Nullable,
+                                              NSError * _Nullable))handler {
+    self.taskStarts++;
+    self.taskHandler = handler;
+    return self.startTaskOK ? [NSObject new] : nil;
+}
+- (void)cancelRecognitionTask:(id)task {
+    if (task) self.taskCancels++;
+}
+- (BOOL)startCaptureForRequest:(SFSpeechAudioBufferRecognitionRequest *)request error:(NSError **)error {
+    self.captureStarts++;
+    self.captureRequest = request;
+    if (!self.startCaptureOK) {
+        if (error) *error = [NSError errorWithDomain:@"fake" code:1 userInfo:nil];
+        return NO;
+    }
+    return YES;
+}
+- (void)stopCapture { self.captureStops++; }
+- (void)endAudioForRequest:(SFSpeechAudioBufferRecognitionRequest *)request {
+    self.endAudioCalls++;
+    [request endAudio];
+}
+- (NSString *)transcriptForResult:(SFSpeechRecognitionResult *)result {
+    return ((NSDictionary *)result)[@"text"];
+}
+- (BOOL)resultIsFinal:(SFSpeechRecognitionResult *)result {
+    return [((NSDictionary *)result)[@"final"] boolValue];
+}
+@end
+
+static SFSpeechRecognitionResult *fakeResult(NSString *text, BOOL final) {
+    return (SFSpeechRecognitionResult *)@{@"text": text ?: @"", @"final": @(final)};
+}
+
+@interface FixtureEngine : AudioEngine
+@property (nonatomic) AudioDeviceID route;
+@property (nonatomic, strong) OfflinePlayback *last;
+@end
+@implementation FixtureEngine
+- (AudioPlayback *)makePlayback {
+    self.last = [OfflinePlayback new];
+    self.last.route = self.route;
+    return self.last;
+}
+@end
+
+static void testDefaultsAndFailClosed(void) {
+    FakeVoice *base = [FakeVoice new];
+    REQUIRE(base.state == VoiceInputStateIdle);
+    REQUIRE(base.lastError == VoiceInputErrorNone);
+    REQUIRE([base.localeIdentifier isEqual:@"zh-CN"]);
+    REQUIRE(base.maximumListeningDuration == 30);
+    REQUIRE(base.transcriptionTimeout == 8);
+    REQUIRE(!base.isCapturing);
+    REQUIRE(base.microphoneAuthorization == AVAuthorizationStatusAuthorized);
+    REQUIRE(base.speechAuthorization == SFSpeechRecognizerAuthorizationStatusAuthorized);
+    REQUIRE(base.microphoneAvailable);
+    REQUIRE(base.onDeviceRecognitionSupported);
+    REQUIRE(voiceBoundedTimeout(-1, 30, 120) == 30);
+    REQUIRE(voiceBoundedTimeout(0, 30, 120) == 30);
+    REQUIRE(voiceBoundedTimeout(NAN, 30, 120) == 30);
+    REQUIRE(voiceBoundedTimeout(INFINITY, 30, 120) == 30);
+    REQUIRE(voiceBoundedTimeout(.05, 30, 120) == .05);
+    REQUIRE(voiceBoundedTimeout(500, 30, 120) == 120);
+
+    { // Missing Info.plist usage descriptions fail closed before any TCC request.
+        FakeVoice *voice = [FakeVoice new];
+        voice.usageOK = NO;
+        voice.micStatus = AVAuthorizationStatusNotDetermined;
+        voice.speechStatus = SFSpeechRecognizerAuthorizationStatusNotDetermined;
+        NSMutableArray *states = [NSMutableArray array];
+        voice.onStateChange = ^(VoiceInputController *controller) {
+            REQUIRE(NSThread.isMainThread);
+            [states addObject:@(controller.state)];
+        };
+        [voice press];
+        REQUIRE(voice.state == VoiceInputStateError);
+        REQUIRE(voice.lastError == VoiceInputErrorMissingUsageDescription);
+        REQUIRE(voice.micRequests == 0 && voice.speechRequests == 0);
+        REQUIRE(voice.taskStarts == 0 && voice.captureStarts == 0);
+        REQUIRE(states.count == 1 && [states.lastObject integerValue] == VoiceInputStateError);
+    }
+    { // No microphone.
+        FakeVoice *voice = [FakeVoice new];
+        voice.micPresent = NO;
+        [voice press];
+        REQUIRE(voice.state == VoiceInputStateError && voice.lastError == VoiceInputErrorNoMicrophone);
+        REQUIRE(voice.micRequests == 0 && voice.taskStarts == 0 && voice.captureStarts == 0);
+    }
+    { // Microphone denied.
+        FakeVoice *voice = [FakeVoice new];
+        voice.micStatus = AVAuthorizationStatusDenied;
+        [voice press];
+        REQUIRE(voice.state == VoiceInputStateError && voice.lastError == VoiceInputErrorMicrophoneDenied);
+        REQUIRE(voice.speechRequests == 0 && voice.taskStarts == 0 && voice.captureStarts == 0);
+    }
+    { // Speech recognition denied.
+        FakeVoice *voice = [FakeVoice new];
+        voice.speechStatus = SFSpeechRecognizerAuthorizationStatusDenied;
+        [voice press];
+        REQUIRE(voice.state == VoiceInputStateError && voice.lastError == VoiceInputErrorSpeechDenied);
+        REQUIRE(voice.taskStarts == 0 && voice.captureStarts == 0);
+    }
+    { // Recognizer unavailable.
+        FakeVoice *voice = [FakeVoice new];
+        voice.available = NO;
+        [voice press];
+        REQUIRE(voice.state == VoiceInputStateError && voice.lastError == VoiceInputErrorUnsupported);
+        REQUIRE(voice.taskStarts == 0 && voice.captureStarts == 0);
+    }
+    { // On-device unsupported always fails closed; there is no off-device fallback.
+        FakeVoice *voice = [FakeVoice new];
+        voice.onDevice = NO;
+        [voice press];
+        REQUIRE(voice.state == VoiceInputStateError && voice.lastError == VoiceInputErrorOnDeviceUnsupported);
+        REQUIRE(voice.taskStarts == 0 && voice.captureStarts == 0);
+        REQUIRE(voice.captureRequest == nil);
+    }
+    { // Permission request: microphone then speech, with state notifications.
+        FakeVoice *voice = [FakeVoice new];
+        voice.micStatus = AVAuthorizationStatusNotDetermined;
+        voice.speechStatus = SFSpeechRecognizerAuthorizationStatusNotDetermined;
+        NSMutableArray *states = [NSMutableArray array];
+        voice.onStateChange = ^(VoiceInputController *controller) {
+            [states addObject:@(controller.state)];
+        };
+        [voice press];
+        REQUIRE(voice.micRequests == 1 && voice.speechRequests == 1);
+        REQUIRE(voice.state == VoiceInputStateListening);
+        REQUIRE(voice.captureStarts == 1 && voice.taskStarts == 1);
+        REQUIRE([states containsObject:@(VoiceInputStateRequestingPermission)]);
+        REQUIRE([(NSNumber *)states.lastObject integerValue] == VoiceInputStateListening);
+        REQUIRE(voice.captureRequest.requiresOnDeviceRecognition == YES);
+        REQUIRE(voice.captureRequest.shouldReportPartialResults);
+        REQUIRE(voice.captureRequest.taskHint == SFSpeechRecognitionTaskHintDictation);
+        [voice cancel];
+        REQUIRE(voice.endAudioCalls == 1);
+    }
+    { // Microphone denied during request: never asks speech or starts capture.
+        FakeVoice *voice = [FakeVoice new];
+        voice.micStatus = AVAuthorizationStatusNotDetermined;
+        voice.speechStatus = SFSpeechRecognizerAuthorizationStatusNotDetermined;
+        voice.micGrant = NO;
+        [voice press];
+        REQUIRE(voice.micRequests == 1 && voice.speechRequests == 0);
+        REQUIRE(voice.state == VoiceInputStateError && voice.lastError == VoiceInputErrorMicrophoneDenied);
+        REQUIRE(voice.captureStarts == 0 && voice.taskStarts == 0);
+    }
+    { // Speech denied during request.
+        FakeVoice *voice = [FakeVoice new];
+        voice.micStatus = AVAuthorizationStatusAuthorized;
+        voice.speechStatus = SFSpeechRecognizerAuthorizationStatusNotDetermined;
+        voice.speechGrant = NO;
+        [voice press];
+        REQUIRE(voice.micRequests == 0 && voice.speechRequests == 1);
+        REQUIRE(voice.state == VoiceInputStateError && voice.lastError == VoiceInputErrorSpeechDenied);
+        REQUIRE(voice.captureStarts == 0 && voice.taskStarts == 0);
+    }
+    { // Release while permission UI is pending cancels and ignores late grant.
+        FakeVoice *voice = [FakeVoice new];
+        voice.micStatus = AVAuthorizationStatusNotDetermined;
+        voice.deferMic = YES;
+        [voice press];
+        REQUIRE(voice.state == VoiceInputStateRequestingPermission);
+        [voice releasePushToTalk];
+        REQUIRE(voice.state == VoiceInputStateIdle);
+        REQUIRE(voice.pendingMic != nil);
+        voice.pendingMic(YES);
+        REQUIRE(voice.state == VoiceInputStateIdle);
+        REQUIRE(voice.speechRequests == 0 && voice.captureStarts == 0 && voice.taskStarts == 0);
+    }
+    { // A grant callback does not bypass the post-wait permission/mic recheck.
+        FakeVoice *voice = [FakeVoice new];
+        voice.updateStatusOnGrant = NO;
+        voice.micStatus = AVAuthorizationStatusNotDetermined;
+        voice.speechStatus = SFSpeechRecognizerAuthorizationStatusAuthorized;
+        voice.micGrant = YES;
+        [voice press];
+        REQUIRE(voice.state == VoiceInputStateError &&
+                voice.lastError == VoiceInputErrorMicrophoneDenied);
+        REQUIRE(voice.taskStarts == 0 && voice.captureStarts == 0);
+    }
+    { // Speech grant callback still requires Authorized on recheck.
+        FakeVoice *voice = [FakeVoice new];
+        voice.updateStatusOnGrant = NO;
+        voice.micStatus = AVAuthorizationStatusAuthorized;
+        voice.speechStatus = SFSpeechRecognizerAuthorizationStatusNotDetermined;
+        voice.speechGrant = YES;
+        [voice press];
+        REQUIRE(voice.state == VoiceInputStateError &&
+                voice.lastError == VoiceInputErrorSpeechDenied);
+        REQUIRE(voice.taskStarts == 0 && voice.captureStarts == 0);
+    }
+    { // Synchronous cancel inside RequestingPermission notification skips requests.
+        FakeVoice *voice = [FakeVoice new];
+        voice.micStatus = AVAuthorizationStatusNotDetermined;
+        voice.speechStatus = SFSpeechRecognizerAuthorizationStatusAuthorized;
+        voice.onStateChange = ^(VoiceInputController *controller) {
+            if (controller.state == VoiceInputStateRequestingPermission) [controller cancel];
+        };
+        [voice press];
+        REQUIRE(voice.state == VoiceInputStateIdle);
+        REQUIRE(voice.micRequests == 0 && voice.speechRequests == 0);
+        REQUIRE(voice.taskStarts == 0 && voice.captureStarts == 0);
+    }
+    { // Synchronous cancel when Listening is announced cleans capture/task.
+        FakeVoice *voice = [FakeVoice new];
+        voice.onStateChange = ^(VoiceInputController *controller) {
+            if (controller.state == VoiceInputStateListening) [controller cancel];
+        };
+        [voice press];
+        REQUIRE(voice.state == VoiceInputStateIdle);
+        REQUIRE(voice.captureStarts == 1 && voice.captureStops == 1 && voice.taskCancels == 1);
+        REQUIRE(!voice.isCapturing && voice.endAudioCalls == 1);
+    }
+    { // Unsupported speech task and capture failure clean up.
+        FakeVoice *voice = [FakeVoice new];
+        voice.startTaskOK = NO;
+        [voice press];
+        REQUIRE(voice.state == VoiceInputStateError && voice.lastError == VoiceInputErrorRecognitionFailed);
+        REQUIRE(voice.taskStarts == 1 && voice.captureStarts == 0 && voice.taskCancels == 0);
+
+        FakeVoice *capture = [FakeVoice new];
+        capture.startCaptureOK = NO;
+        [capture press];
+        REQUIRE(capture.state == VoiceInputStateError && capture.lastError == VoiceInputErrorCaptureFailed);
+        REQUIRE(capture.taskStarts == 1 && capture.captureStarts == 1);
+        REQUIRE(capture.taskCancels == 1);
+        REQUIRE(!capture.isCapturing);
+    }
+    puts("PASS ASR defaults, permissions and fail-closed paths");
+}
+
+static void testPushToTalkAndInterrupt(void) {
+    FixtureEngine *audio = [FixtureEngine new];
+    audio.route = 1;
+    audio.readReplies = YES;
+    __block float lastOpen = -1;
+    __block int voiced = 0;
+    __block int zeroPoses = 0;
+    audio.onPose = ^(double seconds, float value) {
+        REQUIRE(NSThread.isMainThread);
+        lastOpen = value;
+        if (value > 0) voiced++;
+        else zeroPoses++;
+    };
+    NSString *voiceBefore = AudioEngine.chineseVoice.identifier;
+    [audio readReply:@"早上好。"];
+    waitUntil(^{ return audio.reading && voiced > 0 && lastOpen > 0; }, 6);
+    REQUIRE(audio.reading && voiced > 0);
+    NSUInteger revision = audio.speechRevision;
+    int zeroBefore = zeroPoses;
+
+    FakeVoice *voice = [FakeVoice new];
+    voice.audioEngine = audio;
+    NSMutableArray *states = [NSMutableArray array];
+    NSMutableArray<NSDictionary *> *transcripts = [NSMutableArray array];
+    voice.onStateChange = ^(VoiceInputController *controller) {
+        REQUIRE(NSThread.isMainThread);
+        [states addObject:@(controller.state)];
+    };
+    voice.onTranscript = ^(NSString *text, BOOL isFinal) {
+        REQUIRE(NSThread.isMainThread);
+        [transcripts addObject:@{@"text": text, @"final": @(isFinal)}];
+    };
+    [voice press];
+    REQUIRE(voice.state == VoiceInputStateListening);
+    REQUIRE(voice.taskStarts == 1 && voice.captureStarts == 1);
+    REQUIRE(voice.isCapturing);
+    REQUIRE(voice.captureRequest.requiresOnDeviceRecognition == YES);
+    REQUIRE(audio.speechRevision == revision + 1);
+    REQUIRE(!audio.reading && audio.viseme == 0);
+    REQUIRE(lastOpen == 0 && zeroPoses == zeroBefore + 1);
+    REQUIRE([(NSNumber *)states.lastObject integerValue] == VoiceInputStateListening);
+    REQUIRE(voiced > 0); // previous local speech had produced nonempty PCM
+
+    voice.taskHandler(fakeResult(@"你", NO), nil);
+    REQUIRE(transcripts.count == 1);
+    REQUIRE([transcripts.lastObject[@"text"] isEqual:@"你"]);
+    REQUIRE(![transcripts.lastObject[@"final"] boolValue]);
+    REQUIRE(voice.state == VoiceInputStateListening);
+
+    [voice releasePushToTalk];
+    REQUIRE(voice.state == VoiceInputStateTranscribing);
+    REQUIRE(voice.captureStops == 1 && voice.taskCancels == 0);
+    REQUIRE([(NSNumber *)states.lastObject integerValue] == VoiceInputStateTranscribing);
+
+    voice.taskHandler(fakeResult(@"你好 ", YES), nil);
+    REQUIRE(voice.state == VoiceInputStateIdle);
+    REQUIRE(voice.lastError == VoiceInputErrorNone);
+    REQUIRE(transcripts.count == 2);
+    REQUIRE([transcripts.lastObject[@"text"] isEqual:@"你好"]);
+    REQUIRE([transcripts.lastObject[@"final"] boolValue]);
+    REQUIRE(voice.taskCancels == 1);
+    REQUIRE(!voice.isCapturing);
+    REQUIRE(voice.endAudioCalls == 1);
+    REQUIRE([(NSNumber *)states.lastObject integerValue] == VoiceInputStateIdle);
+
+    __weak FakeVoice *weak = voice;
+    void (^late)(SFSpeechRecognitionResult *, NSError *) = voice.taskHandler;
+    late(fakeResult(@"迟到", YES), nil);
+    REQUIRE(transcripts.count == 2 && weak.state == VoiceInputStateIdle);
+    printf("PASS push-to-talk states, on-device request and AudioEngine interrupt (%s, rev %lu)\n",
+           voiceBefore.UTF8String, (unsigned long)audio.speechRevision);
+}
+
+static void testCleanupTimeoutsAndLateCallbacks(void) {
+    { // Cancel during listening clears capture/task and ignores late results.
+        FakeVoice *voice = [FakeVoice new];
+        NSMutableArray<NSDictionary *> *transcripts = [NSMutableArray array];
+        voice.onTranscript = ^(NSString *text, BOOL isFinal) {
+            [transcripts addObject:@{@"text": text, @"final": @(isFinal)}];
+        };
+        [voice press];
+        REQUIRE(voice.state == VoiceInputStateListening);
+        void (^old)(SFSpeechRecognitionResult *, NSError *) = voice.taskHandler;
+        [voice cancel];
+        REQUIRE(voice.state == VoiceInputStateIdle);
+        REQUIRE(voice.lastError == VoiceInputErrorNone);
+        REQUIRE(voice.captureStops == 1 && voice.taskCancels == 1);
+        REQUIRE(!voice.isCapturing);
+        REQUIRE(voice.endAudioCalls == 1);
+        old(fakeResult(@"旧结果", YES), nil);
+        old(nil, [NSError errorWithDomain:@"fake" code:1 userInfo:nil]);
+        REQUIRE(voice.state == VoiceInputStateIdle && transcripts.count == 0);
+    }
+    { // Empty final transcript fails closed.
+        FakeVoice *voice = [FakeVoice new];
+        __block int calls = 0;
+        voice.onTranscript = ^(NSString *text, BOOL isFinal) { calls++; };
+        [voice press];
+        voice.taskHandler(fakeResult(@"   ", YES), nil);
+        REQUIRE(voice.state == VoiceInputStateError && voice.lastError == VoiceInputErrorEmptyTranscript);
+        REQUIRE(voice.captureStops == 1 && voice.taskCancels == 1 && calls == 0);
+        REQUIRE(voice.endAudioCalls == 1);
+    }
+    { // Recognition error fails closed and cleans up.
+        FakeVoice *voice = [FakeVoice new];
+        [voice press];
+        voice.taskHandler(nil, [NSError errorWithDomain:@"fake" code:2 userInfo:nil]);
+        REQUIRE(voice.state == VoiceInputStateError && voice.lastError == VoiceInputErrorRecognitionFailed);
+        REQUIRE(voice.captureStops == 1 && voice.taskCancels == 1);
+        REQUIRE(voice.endAudioCalls == 1);
+    }
+    { // Listening timeout.
+        FakeVoice *voice = [FakeVoice new];
+        voice.maximumListeningDuration = .05;
+        [voice press];
+        REQUIRE(voice.state == VoiceInputStateListening);
+        waitUntil(^{ return voice.state == VoiceInputStateError; }, 2);
+        REQUIRE(voice.lastError == VoiceInputErrorRecognitionTimeout);
+        REQUIRE(voice.captureStops == 1 && voice.taskCancels == 1);
+        REQUIRE(!voice.isCapturing);
+        REQUIRE(voice.endAudioCalls == 1);
+    }
+    { // Transcribing timeout and late result drop.
+        FakeVoice *voice = [FakeVoice new];
+        voice.transcriptionTimeout = .05;
+        __block int calls = 0;
+        voice.onTranscript = ^(NSString *text, BOOL isFinal) { calls++; };
+        [voice press];
+        void (^handler)(SFSpeechRecognitionResult *, NSError *) = voice.taskHandler;
+        [voice releasePushToTalk];
+        REQUIRE(voice.state == VoiceInputStateTranscribing);
+        waitUntil(^{ return voice.state == VoiceInputStateError; }, 2);
+        REQUIRE(voice.lastError == VoiceInputErrorRecognitionTimeout);
+        REQUIRE(voice.captureStops == 1 && voice.taskCancels == 1);
+        REQUIRE(voice.endAudioCalls == 1);
+        handler(fakeResult(@"迟到", YES), nil);
+        REQUIRE(voice.state == VoiceInputStateError && calls == 0);
+    }
+    { // A new press while transcribing supersedes old generation.
+        FakeVoice *voice = [FakeVoice new];
+        NSMutableArray<NSDictionary *> *transcripts = [NSMutableArray array];
+        voice.onTranscript = ^(NSString *text, BOOL isFinal) {
+            [transcripts addObject:@{@"text": text, @"final": @(isFinal)}];
+        };
+        [voice press];
+        void (^first)(SFSpeechRecognitionResult *, NSError *) = voice.taskHandler;
+        [voice releasePushToTalk];
+        REQUIRE(voice.state == VoiceInputStateTranscribing);
+        [voice press];
+        REQUIRE(voice.state == VoiceInputStateListening);
+        REQUIRE(voice.taskCancels == 1);
+        REQUIRE(voice.taskStarts == 2 && voice.captureStarts == 2);
+        void (^second)(SFSpeechRecognitionResult *, NSError *) = voice.taskHandler;
+        first(fakeResult(@"旧回合", YES), nil);
+        REQUIRE(voice.state == VoiceInputStateListening && transcripts.count == 0);
+        [voice releasePushToTalk];
+        second(fakeResult(@"新回合", YES), nil);
+        REQUIRE(voice.state == VoiceInputStateIdle);
+        REQUIRE(transcripts.count == 1 && [transcripts.lastObject[@"text"] isEqual:@"新回合"]);
+    }
+    { // Permission refresh exposes current values without starting a request.
+        FakeVoice *voice = [FakeVoice new];
+        voice.micStatus = AVAuthorizationStatusDenied;
+        voice.speechStatus = SFSpeechRecognizerAuthorizationStatusRestricted;
+        voice.onDevice = NO;
+        REQUIRE(voice.microphoneAuthorization == AVAuthorizationStatusDenied);
+        REQUIRE(voice.speechAuthorization == SFSpeechRecognizerAuthorizationStatusRestricted);
+        REQUIRE(!voice.onDeviceRecognitionSupported);
+        [voice refreshPermissions];
+        REQUIRE(voice.state == VoiceInputStateIdle);
+    }
+    puts("PASS ASR cleanup, cancel, timeouts and stale callback isolation");
+}
+
+int main() {
+    @autoreleasepool {
+        REQUIRE(NSThread.isMainThread);
+        testDefaultsAndFailClosed();
+        testPushToTalkAndInterrupt();
+        testCleanupTimeoutsAndLateCallbacks();
+        puts("PASS offline voice input");
+    }
+    return 0;
+}

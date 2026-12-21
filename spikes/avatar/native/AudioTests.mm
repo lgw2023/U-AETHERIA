@@ -59,6 +59,50 @@ static void curve() {
     }
 }
 
+static void queue() {
+    Clock c;
+    c.permissionUntil = UINT64_MAX;
+    c.volume = 1;
+    assert(c.push(block(.2, 4800)));
+    assert(c.readableFrames() == 4800);
+    float out[240];
+    c.render(out, 240, 0);
+    assert(c.readableFrames() == 4560);
+    assert(fabs(c.playedSeconds() - .01) < 1e-6);
+    uint64_t written = c.written.load(), consumed = c.consumed.load();
+    float envelope = c.envelope;
+    c.invalidate();
+    assert(c.cancelled.load() && c.readableFrames() == 0);
+    assert(c.written.load() == written && c.consumed.load() == consumed);
+    assert(c.envelope == envelope);
+    assert(!c.push(block(.1)) && c.written.load() == written && c.readableFrames() == 0);
+    Clock::Pose pose;
+    assert(!c.latest(UINT64_MAX, pose));
+    c.render(out, 240, 0);
+    for (float sample : out) assert(sample == 0);
+
+    Clock f;
+    f.permissionUntil = UINT64_MAX;
+    f.volume = 1;
+    assert(f.push(block(.25, 2400)));
+    f.render(out, 240, 0);
+    assert(fabs(out[0] - .25f) < 1e-6 && fabs(f.playedSeconds() - .01) < 1e-6);
+    f.flushUnplayed();
+    assert(f.readableFrames() == 0);
+    assert(f.push(block(.1, 240)) && f.readableFrames() == 240);
+    f.render(out, 240, 0);
+    for (float sample : out) assert(fabs(sample - .1f) < 1e-6);
+    assert(f.readableFrames() == 0 && fabs(f.playedSeconds() - .02) < 1e-6);
+    assert(f.latest(UINT64_MAX, pose) && fabs(pose.seconds - .02) < 1e-6);
+
+    Clock limited;
+    limited.permissionUntil = UINT64_MAX;
+    limited.volume = 1;
+    limited.backlogLimit.store(1);
+    assert(!limited.push(block(.1, 240)));
+    assert(limited.written.load() == 0 && limited.readableFrames() == 0);
+}
+
 #include "OfflinePlayback.inc"
 
 @interface FixtureEngine : AudioEngine
@@ -193,6 +237,7 @@ static void exercise() {
         [audio readApprovedReply:@"fixture" provider:probe keychainAccount:account];
         until(^BOOL{ return open > 0; });
         auto stream = audio.last;
+        assert(stream->clock->written.load() > 0);
         NSUInteger revision = audio.speechRevision;
         [audio playCue:AudioCueTouch];
         assert(audio.speechRevision==revision);
@@ -205,27 +250,53 @@ static void exercise() {
             case 3: audio.readReplies = NO; break;
             case 4: stream.route = 0; break;
         }
+        double setter = [AVAudioTime secondsForHostTime:mach_absolute_time()-start]*1000;
         until(^BOOL{ return probe.stopped && !open && !stream.offline.running; });
         double ms = [AVAudioTime secondsForHostTime:mach_absolute_time()-start]*1000;
-        printf("interrupt %d through graph stop %.3f ms\n", i, ms);
+        if (i == 4)
+            printf("interrupt %d device-loss setter=%.3f ms graph-stop=%.3f ms frames=%llu\n",
+                   i, setter, ms, (unsigned long long)stream->clock->written.load());
+        else
+            printf("interrupt %d immediate-zero=%.3f ms graph-stop=%.3f ms frames=%llu\n",
+                   i, setter, ms, (unsigned long long)stream->clock->written.load());
         assert(!audio.reading && ms <= 50);
         assert(audio.speechRevision==revision+1 && !audio.viseme);
-        auto before = stream->clock->written.load();
+        assert(stream->clock->readableFrames() == 0);
+        auto watermark = stream->clock->written.load();
         probe.emit(block(.5));
-        assert(stream->clock->written == before);
+        assert(stream->clock->written == watermark && stream->clock->readableFrames() == 0);
         float out[240];
         stream->clock->render(out, 240, 0);
         for (float sample : out) assert(sample == 0);
         audio.quiet = audio.muted = NO;
         audio.readReplies = YES;
     }
+    puts("interrupt boundary: FIFO output is zero on the next render call; "
+         "graph-stop includes worker teardown; physical device quantum is not measured offline");
     assert(SecItemDelete((__bridge CFDictionaryRef)speechItem(account)) == errSecSuccess);
     assert(!speechKey(account));
+
+    NSString *boundProfile = [@"/private/tmp/uaetheria-audio-test-" stringByAppendingString:NSUUID.UUID.UUIDString];
+    NSURL *boundEndpoint = [NSURL URLWithString:
+        @"wss://dashscope.aliyuncs.com/api-ws/v1/realtime?model=qwen3-tts-flash-realtime"];
+    NSString *boundAccount = AudioSpeechKeychainAccount(boundProfile, boundEndpoint);
+    assert(boundAccount.length && !AudioSpeechKeychainLoad(boundAccount));
+    NSData *boundKey = [@"dashscope-voice-canary-" dataUsingEncoding:NSUTF8StringEncoding];
+    NSError *keyError = nil;
+    assert(AudioSpeechKeychainSave(boundKey, boundAccount, &keyError));
+    assert([AudioSpeechKeychainLoad(boundAccount) isEqual:boundKey]);
+    NSData *replacement = [@"dashscope-voice-canary-replacement" dataUsingEncoding:NSUTF8StringEncoding];
+    assert(AudioSpeechKeychainSave(replacement, boundAccount, &keyError));
+    assert([AudioSpeechKeychainLoad(boundAccount) isEqual:replacement]);
+    assert(AudioSpeechKeychainDelete(boundAccount, &keyError));
+    assert(!AudioSpeechKeychainLoad(boundAccount));
+    assert(AudioSpeechKeychainDelete(boundAccount, &keyError));
 }
 
 int main() {
     @autoreleasepool {
         curve();
+        queue();
         exercise();
         puts("PASS offline audio");
     }
