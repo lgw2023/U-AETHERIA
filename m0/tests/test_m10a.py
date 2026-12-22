@@ -39,3 +39,25 @@ class Foreground(unittest.IsolatedAsyncioTestCase):
             worker.warm()
             worker.warm()
         self.assertEqual(worker.encoder.calls, list(DOMAINS.values()))
+
+
+class Identity(unittest.TestCase):
+    def test_intersection_or_abstention(self):
+        from aetheria_m0.person_anchors import identify
+        ids = {"a", "b"}
+        profiles = {"a": {("role", "同学"), ("event", "山地赛"), ("alias", "大明")},
+                    "b": {("role", "同事"), ("origin", "南区")}}
+        for anchor in profiles["a"] | profiles["b"]:
+            expected = "a" if anchor in profiles["a"] else "b"
+            self.assertEqual(identify(ids, profiles, [anchor]), ("bound", expected))
+        self.assertEqual(identify(ids, profiles, []), ("ambiguous", None))
+        self.assertEqual(identify(ids, profiles, [("role", "同事"), ("alias", "大明")]), ("ambiguous", None))
+        self.assertEqual(identify({"a"}, profiles, [("role", "同事")]), ("new", None))
+
+    def test_report_cannot_generate_update(self):
+        from aetheria_m0.batch_match import compare
+        for phase in ("planned", "cancelled", "in_progress"):
+            data = dict(actor="owner", phase=phase, object="球赛", content="球赛")
+            rows = [(("key", 1), None, dict(data, phase="planned"), "event")]
+            self.assertEqual(compare([(1, 1, data, "event", "球赛")], rows, None, bases={1: "reported"}),
+                             [("ambiguous", None, None)])

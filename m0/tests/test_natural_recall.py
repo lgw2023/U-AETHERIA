@@ -146,6 +146,20 @@ class NaturalRecall(unittest.IsolatedAsyncioTestCase):
         remaining, = (await self.ask("小余喜欢喝什么，我爱喝什么？")).document["memory"]
         self.assertEqual(remaining["type"], "fact")
 
+    async def test_namesake_specificity(self):
+        self.event(1, "高中同学陈明爱喝红茶", "爱喝", "陈明", object="红茶", anchors={"role": "同学"})
+        self.event(2, "新同事陈明爱喝美式", "爱喝", "陈明", object="美式", anchors={"role": "同事"})
+        for text in ("陈明爱喝什么？", "同事和同学陈明爱喝什么？"):
+            result = await self.ask(text)
+            self.assertNotIn("memory", result.document)
+            self.assertTrue(result.document["clarify_identity"])
+        for role, drink in (("同事", "美式"), ("同学", "红茶")):
+            result = await self.ask("我"+role+"陈明爱喝什么？")
+            item, = result.document["memory"]
+            self.assertIn(drink, item["content"])
+            self.assertNotIn("clarify_identity", result.document)
+            self.assertTrue(self.store.cognitive.check(self.scope, result.manifest, RECIPIENT).allows())
+
     async def test_no_unsolicited_people_on_return_or_pause(self):
         self.event(1, "搭档林沐喜欢黑巧克力", "喜欢", "林沐", object="黑巧克力")
         self.event(2, "朋友唐梨喜欢桂花乌龙茶", "喜欢", "唐梨", object="桂花乌龙茶")

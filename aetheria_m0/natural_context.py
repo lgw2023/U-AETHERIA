@@ -89,6 +89,7 @@ def natural_context(self, request, schema_query, prepared):
     structured = None
     off_scene = set(blocked)
     incidental = False
+    clarify = False
     conflicts = prepared.index.conflicts if prepared else ()
     if route_memory_enabled(request.route):
         projected = []
@@ -100,6 +101,10 @@ def natural_context(self, request, schema_query, prepared):
                     and not (prepared.ranking.opening_only and conversation.units)):
                 try:
                     projected = prepared.project(self.store, request, schema_query, timestamp)
+                    if conflicts and prepared.query == request.user_input and prepared.decision == schema_query:
+                        from .hybrid_recall import authority
+                        if prepared.index.current(authority(self.store, request), timestamp):
+                            clarify = needs_identity(prepared.index, request.user_input)
                 except (Rejected, sqlite3.Error, ValueError, KeyError):
                     pass
                 structured.scored = prepared.index.count
@@ -173,11 +178,22 @@ def natural_context(self, request, schema_query, prepared):
             if notes:
                 optional["episodes"] = block("episodes", notes)
     return compose(self, request, timestamp, identity, policy, restricted, conversation, cutoff, skipped,
-                   reply_stripped, persona_on, strategy, optional, structured, schema_query, isolated=sensitive)
+                   reply_stripped, persona_on, strategy, optional, structured, schema_query, isolated=sensitive,
+                   clarify=clarify and not quiet)
+
+
+def needs_identity(index, text):
+    from .person_anchors import select
+    from . import growth_metrics
+    mentioned = {n for n in index.names if n in text}
+    if (index.conflicts & mentioned) - select(index, text, mentioned).keys():
+        growth_metrics.event("identity_ambiguous")
+        return True
+    return False
 
 
 def compose(self, request, timestamp, identity, policy, restricted, conversation, cutoff, skipped,
-        reply_stripped, persona_on, strategy, optional, structured, schema_query, *, isolated=False):
+        reply_stripped, persona_on, strategy, optional, structured, schema_query, *, isolated=False, clarify=False):
     from .cognitive import ContextUnit, block, CognitiveContextSnapshot, VERSION
     scope, budget = request.scope, request.budget
     order = budget.order
@@ -230,6 +246,8 @@ def compose(self, request, timestamp, identity, policy, restricted, conversation
         }
         if request.route.get("reply_schema") == "natural_chat_v1":
             doc["local_date"] = local_date
+            if clarify:
+                doc["clarify_identity"] = True
             if isolated:
                 doc["no_retention"] = True
             elif mode:

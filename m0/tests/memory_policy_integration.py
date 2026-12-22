@@ -319,6 +319,21 @@ async def scenario(s, realtime=False):
     changed = dict(likes, stance="dislike", action="讨厌", content="方栩讨厌拼模型")
     veto, = await run(changed["content"], changed)
     assert not veto["saved"] and veto["status"] == "pending"
+    for role, drink in (("同学", "红茶"), ("同事", "美式")):
+        line = dict(likes, actor=dict(ref, mention="陈明"), content=f"我{role}陈明喜欢{drink}",
+                    object=drink, anchors=dict(role=role))
+        item, = await run(line["content"], line)
+        assert item["status"] == "accepted", dict(item)
+        if role == "同学":
+            school = person_id(item)
+        else:
+            assert school != person_id(item)
+    bare = dict(line, content="陈明喜欢柠檬茶", object="柠檬茶")
+    del bare["anchors"]
+    uncertain, = await run(bare["content"], bare)
+    assert not uncertain["saved"] and uncertain["decision"] == "ambiguous"
+    assert not await run("阿友说我改喝可乐了", dict(choice, content="我改喝可乐了", object="可乐", basis="reported"))
+    print("M10-A grounded namesakes separate, bare ambiguous, hearsay isolated")
     await deny(parent["saved"])
     assert not active(linked["saved"]) and not active(child["saved"]) and not active(pure["saved"])
     enable(s)

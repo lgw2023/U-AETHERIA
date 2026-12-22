@@ -68,7 +68,15 @@ to the OLD choice. Do not include quotes, offsets or extra fields.
 Before returning, independently verify EVERY non-relation item has ALL of source, content,
 actor, action, object, phase, stance and basis. Even for habits and preferences, action
 and object are mandatory nonempty literal strings. A stance cannot stand in for an action.
-Repair each missing field from that same source or omit just that item."""
+Repair each missing field from that same source or omit just that item.
+For each named person's preference or relationship, retain their distinguishing context
+in content AND include anchors when available: {"role":"colleague","event":"film club","origin":"studio"}.
+Use only short verbatim distinguishing spans from this message, omit absent keys.
+Use the basic relation noun for role, a specific shared activity for event, and a group or
+source for origin. Never use the preference itself. Keep identical anchors on sibling items.
+A clearly differentiated namesake is a separate third_party, not uncertain.
+Hearsay about anyone always takes basis reported, even about the owner's schedule.
+Omit assistant suggestions, speculation and retrospective descriptions of abandoned plans."""
 
 
 def controls(maximum, limit=60):
@@ -148,11 +156,20 @@ def parse(raw, messages, *, bases=None):
             stance = data.pop("stance")
             basis = data.pop("basis", "uncertain")
             require(basis in ("explicit", "reported", "uncertain", "sensitive", "third_party"))
+            anchors = data.pop("anchors", {})
+            if anchors:
+                from .person_anchors import KINDS
+                require(basis == "third_party" and roles and type(anchors) is dict and anchors.keys() <= KINDS)
+                for value in anchors.values():
+                    require(2 <= len(string(value)) <= 32 and value in text and value in data["content"]
+                            and value != data.get("object") and all(value != r.get("mention") for r in roles))
             if stance == "relation":
                 require(data.keys() == {"content", "from", "to", "relation", "direction", "state"})
                 require(v3.protocol_labels(data["content"]) <= v3.protocol_labels(text))
                 data.update(kind="relation", speaker="owner", evidence_id="source", quote=text, modality="asserted")
                 v3.validate(data, text, message_level=True)
+                if anchors:
+                    data["anchors"] = anchors
                 proposals.append((pos, n, data, stance, None))
                 if bases is not None:
                     bases[pos] = basis
@@ -184,6 +201,8 @@ def parse(raw, messages, *, bases=None):
                 from .plan_calendar import move_literal
                 data["time_quote"] = move_literal(data, messages[n - 1]["received_at"])
             v3.validate(data, text, message_level=True)
+            if anchors:
+                data["anchors"] = anchors
             proposals.append((pos, n, data, stance, replaces))
             if bases is not None:
                 bases[pos] = basis

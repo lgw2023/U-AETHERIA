@@ -349,7 +349,10 @@ def publish(memory, scope, permission, row, change, review, actor, timestamp):
         message_level = memory.batch and memory.db.execute(
             "SELECT 1 FROM memory_batch_items WHERE evidence_id=? LIMIT 1", (d["evidence"],)
         ).fetchone() is not None
-        aliases = protocol.validate(data, d["payload"]["quote"], message_level=message_level)
+        # An immutable batch discriminator is not a free-form editable claim.
+        check(data.get("anchors") == d["payload"].get("anchors"), "subject_unresolved")
+        semantic = {k: v for k, v in data.items() if k != "anchors"}
+        aliases = protocol.validate(semantic, d["payload"]["quote"], message_level=message_level)
     except (KeyError, TypeError, ValueError, RecursionError):
         raise Rejected("invalid_request") from None
     check(data["kind"] == d["payload"]["kind"], "memory_conflict")

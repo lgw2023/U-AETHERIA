@@ -29,5 +29,5 @@ def batch(mode, sent, parsed, valid, persisted, reasons, *, cohort="unknown", co
 
 
 def event(reason):
-    if reason in {"scene_timeout", "query_timeout"}:
+    if reason in {"scene_timeout", "query_timeout", "identity_ambiguous", "reported_only"}:
         emit(lane="recall", reason=reason, count=1)

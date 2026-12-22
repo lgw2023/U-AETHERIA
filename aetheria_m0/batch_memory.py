@@ -241,6 +241,13 @@ class Scheduler:
             self.validate(key, binding)
             bases = {}
             proposals = protocol.parse(output, messages, bases=bases)
+            # Hearsay stays on the independently authorized dialogue lane.
+            # No editable candidate, update target or fact receipt can be minted.
+            from . import growth_metrics
+            for pos, *_ in proposals:
+                if bases[pos] == "reported":
+                    growth_metrics.event("reported_only")
+            proposals = [p for p in proposals if bases[p[0]] != "reported"]
             received = [row["received_at"] for row in messages]
             engine = d.core.hybrid_recall
             if engine and engine.warming is not None:

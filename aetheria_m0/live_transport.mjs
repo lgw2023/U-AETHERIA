@@ -332,8 +332,12 @@ export function naturalInstructions(archive, memoryAllowed = false, input = '') 
     ...(archive.companionship?.state?.choice ? ['choice 是你的审美和立场。问你自己会怎么选，先撇开对方的口味，按自己在相近体验里看重的细节独立选，再用眼前一个可感的细节说清为什么。别复述旧例，也不用揣测对方会怎么选。'] : []),
     ...(archive.companionship?.state?.rhythm === '安静陪伴' ? ['只温和承接眼前的感受，简短陪着就好。不追问故障、过程或其他细节，不给排障建议，不提旧事、暗号或玩笑。'] : []),
     ...(archive.companionship?.state?.rhythm === '安静留白' ? ['简短陪伴，让对话自然停下。不追问，不出主意，不引旧事或玩笑。'] : []),
+    ...(archive.clarify_identity ? ['当前名字有多位同名者，缺少区分线索。只简短问指哪位，不猜、不列举喜好。'] : []),
+    ...(archive.episodes || archive.turns.length ? [
+      '分清本人自述和转述。听说、代传、助手推测均不得改写本人安排或偏好。问到分歧时分别交代本人说法和转述出处，未知来源不补名。回顾旧安排不算再次改期。'
+    ] : []),
     ...(archive.memory ? ['【熟悉的人和事】owner 是对方，character 是你，external 是他人。'] : []),
-    ...(archive.memory?.some(external) ? ['第三方保留原有姓名，分清喜好和归属，重名先澄清。' + (archive.memory.every(external) ? '记忆全部属于第三方。' : '')] : []),
+    ...(archive.memory?.some(external) ? ['第三方保留原有姓名，分清喜好和归属，按关系、共同事件或别名区分同名者，指向不明时先澄清。' + (archive.memory.every(external) ? '记忆全部属于第三方。' : '')] : []),
     '称对方身边的人为“你的搭档”等。私密信息不复述编号、地址、金额、口令，不邀请重述。公开场馆有把握可答街道和门牌号。',
     '不能执行工具。对方自己的计划有变，以最新安排为准。尚无本轮写入回执，仅问及时说明以本机异步回执为准。' +
       (!memoryAllowed ? '未授权读取长期记忆。' : archive.save_mode === 'conditional' ? '有条件的自动保存。'
@@ -363,6 +367,7 @@ export function validateArchive(archive, memoryAllowed, personaAllowed, styleAll
     if (typeof archive?.local_date !== 'string' || !/^\d{4}-\d{2}-\d{2} 周[一二三四五六日] (?:凌晨 0[0-5]|上午 (?:0[6-9]|1[01])|中午 1[23]|下午 1[4-7]|晚上 (?:1[89]|2[0-3])):[0-5]\d$/u.test(archive.local_date))
       throw Error('unapproved_context_category')
     keys.push('local_date')
+    if (memoryAllowed && !archive.no_retention && archive.clarify_identity === true) keys.push('clarify_identity')
     if (memoryAllowed && !archive.no_retention && archive.care !== undefined) {
       const c = archive.care
       if (!exact(c, ['day', 'time', 'topic', 'phase', 'event_date', 'spoken_date', ...(c?.venue === undefined ? [] : ['venue'])]) ||
