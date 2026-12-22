@@ -231,16 +231,30 @@ def rescheduled(data):
     )
 
 
-def source_destination(text, spoken):
-    """Resolve an explicit calendar token without inferring a user decision."""
-    single = resolve(text, spoken)
-    if single:
-        return single
-    words = _DAY.findall(text)
-    if len(words) == 2:
-        move = move_days(dict(phase="planned", quote=text, content=text, time_quote=words[1]), spoken)
-        if move:
-            return move[1]
+def iso_evidence(data):
+    """Require one unambiguous date in both the source and its own claim."""
+    from .iso_calendar import days
+    quote, summary = data["quote"], data["content"]
+    matches = list(days(quote))
+    if len(matches) != 1:
+        return None
+    match, day = matches[0]
+    word = match.group()
+    literal = data.get("time_quote", word)
+    if (not isinstance(literal, str) or not literal.startswith(word)
+            or literal not in quote or literal not in summary):
+        return None
+    if any(_DAY.search(s) or _UNCLEAR.search(s) for s in (quote, summary)):
+        return None
+    if [d for _, d in days(summary)] != [day]:
+        return None
+    try:
+        midnight = datetime.combine(day, time.min).astimezone()
+        midnight.timestamp()
+    except (ValueError, OSError, OverflowError):
+        return None
+    if midnight.date() == day:
+        return word, midnight
 
 
 def quoted_slot(data, spoken):
@@ -251,7 +265,7 @@ def quoted_slot(data, spoken):
     if not isinstance(literal, str) or not literal or any(
             data[k].count(literal) != 1 for k in ("quote", "content")):
         return None
-    resolved = resolve(literal, spoken)
+    resolved = iso_evidence(data) if "-" in literal else resolve(literal, spoken)
     if resolved and literal.startswith(resolved[0]):
         suffix = literal[len(resolved[0]):].strip()
         if 0 < len(suffix) <= 32:
@@ -288,6 +302,10 @@ def event_day(data, received_at):
     """Use the extracted item's day, never another clause's date."""
     quote = data["quote"]
     literal = data.get("time_quote")
+    if "-" in quote:
+        from .iso_calendar import days
+        if any(days(quote)):
+            return iso_evidence(data)
     if not literal:
         result = resolve(quote, received_at)
         return result if result and mentions_day(data["content"], result[0]) else None

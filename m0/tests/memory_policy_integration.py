@@ -417,7 +417,8 @@ async def scenario(s, realtime=False):
                              answer=f"下周日，也就是 {sunday}，去领陶杯。", transition="move")
     assert mid == await step("我取消下周日到松林馆领陶杯的计划", "下周日", "陶杯", phase="cancelled")
     assert version(4)["payload"]["phase"] == "cancelled"
-    assert mid == await step("我明确恢复下周日去松林馆取陶杯的计划", "下周日", "陶杯", transition="restore")
+    assert mid == await step(f"我明确恢复 {sunday} 16:00 去松林馆取陶杯的计划", str(sunday),
+                             "陶杯", transition="restore", slot="16:00")
     expected = version(5)["plan_day"]
     chain = list(db.execute("""SELECT v.valid_from,v.valid_until,e.supersedes_version,
         json_extract(e.qualifiers,'$.timeline.operation') FROM memory_events e JOIN memory_versions v
@@ -436,6 +437,7 @@ async def scenario(s, realtime=False):
     version_evidence = [r[0] for r in db.execute("SELECT source_evidence_id FROM memory_events WHERE memory_id=? ORDER BY version", (mid,))]
     drop(2)
     assert version(6)["plan_day"] == expected and version(6)["evidence"] == version_evidence[4]
+    assert version(6)["payload"]["slot"] == "16:00" and expected == str(sunday)
     drop(4)
     assert version(7)["payload"]["phase"] == "cancelled"
     drop(3)

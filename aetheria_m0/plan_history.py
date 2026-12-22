@@ -120,6 +120,12 @@ def approved(driver, scope, mid, permission, policy, blocked, before):
             return
         if data["phase"] != "cancelled":
             day = stored.get("plan_day")
+            # A restoration must stand on its own after an intermediate
+            # withdrawal. Neither a timeline label nor a cancelled date grants it.
+            slot = data.get("slot")
+            if data.get("transition") == "restore" and slot and (
+                    slot not in raw["content"] or slot not in data["content"]):
+                return
             if (not day or plan_calendar.schedule(data, raw["occurred_at"]) != day
                     or not current_day(date.fromisoformat(day), driver.clock())):
                 return  # Expiry is terminal. Never fall through to an even older itinerary.

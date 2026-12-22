@@ -147,3 +147,54 @@ class Order(unittest.TestCase):
             self.assertIs(approved(), row)
             driver.clock = lambda: when + 172800000
             self.assertIsNone(approved())
+
+
+class Withdrawal(unittest.TestCase):
+    def rebuild(self, restore):
+        """Replay V1..V5 at withdrawal with a revoked V3 and an untrusted cached day."""
+        from datetime import datetime
+        import json
+        from types import SimpleNamespace
+        from aetheria_m0 import plan_calendar, plan_history, typed_memory
+        spoken = int(datetime(2026, 12, 21, 11).timestamp()*1000)
+        rows, sources = [], {}
+        for v, (text, day, slot) in enumerate((
+            ("我定在 2026-12-29 15:00 取茶壶", "2026-12-29", "15:00"),
+            ("取茶壶改在 2026-12-31 15:00", "2026-12-31", "15:00"),
+            ("取茶壶又改在 2027-01-02 16:00", "2027-01-02", "16:00"),
+            ("我取消取茶壶", None, None),
+            (restore, "2027-01-02", "16:00"),
+        ), 1):
+            data = dict(kind="event", actor="owner", modality="planned", quote=text, content=text,
+                        phase="cancelled" if v == 4 else "planned")
+            if day and day in text:
+                data.update(time_quote=day, slot=slot)
+            if v == 5:
+                data.update(transition="restore")
+            stored = dict(people={}, plan_day=day, payload=plan_calendar.anchor(data, spoken))
+            rows.insert(0, dict(version=v, content=text, source_event_id=v, source_evidence_id=v,
+                                authorized=True, qualifiers=json.dumps(stored)))
+            sources[v] = dict(content=text, occurred_at=spoken)
+        driver = SimpleNamespace(db=SimpleNamespace(execute=lambda *_: rows), clock=lambda: spoken,
+                                 memory=SimpleNamespace(owner_actor=lambda: "owner"))
+        with patch.object(typed_memory, "source", side_effect=lambda *args: (sources[args[-1]], None)):
+            return plan_history.approved(driver, (), "plan", 1, "policy", {3}, 5)
+
+    def test_explicit_restore_rebuilds_from_v5(self):
+        import json
+        prior = self.rebuild("我恢复取茶壶计划，定在 2027-01-02 16:00")
+        self.assertEqual(prior["source_evidence_id"], 5)
+        saved = json.loads(prior["qualifiers"])
+        self.assertEqual((saved["plan_day"], saved["payload"]["slot"]), ("2027-01-02", "16:00"))
+
+    def test_implicit_restore_needs_clarification_after_v3_withdrawal(self):
+        self.assertIsNone(self.rebuild("之前取消的那个照常去"))
+
+    def test_iso_restore_cannot_borrow_a_day_from_another_claim(self):
+        from aetheria_m0 import plan_calendar
+        text = "恢复 2027-01-02 16:00 取茶壶"
+        data = dict(quote=text, content=text, time_quote="2027-01-02 16:00")
+        self.assertEqual(plan_calendar.quoted_slot(data, 0), "16:00")
+        for change in (dict(quote=text + "，或 2027-01-03"), dict(content="恢复取茶壶"),
+                       dict(quote=text + "，明天再说"), dict(time_quote="2027-02-29")):
+            self.assertIsNone(plan_calendar.event_day(dict(data, **change), 0))
