@@ -1,0 +1,8 @@
+--- StageH6.swift
++++ StageH6.swift
+@@ -222,0 +223,5 @@
++        if output.height*3>output.width*4 {
++            let h = Double(output.width)*4/3
++            draw.setViewport(MTLViewport(originX:0,originY:(Double(output.height)-h)/2,
++                                         width:Double(output.width),height:h,znear:0,zfar:1))
++        }
