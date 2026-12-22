@@ -1,4 +1,5 @@
 """Paired, grounded style evidence on the existing experience and Persona timeline."""
+import asyncio
 from datetime import date
 import json
 
@@ -118,8 +119,15 @@ def current(persona, scope, axis, target=""):
         return json.loads(c["reason"])
 
 
-def match(persona, scope, cue, now):
-    """One possible comparison, never a sequence of searches through older claims."""
+def rank_choices(encoder, pool, reason):
+    """Compare reasons across activities, without rewarding a shared object or topic."""
+    query = encoder.embed(reason, True)
+    ranked = sorted(pool, key=lambda s: float(query @ encoder.embed(s["why"])), reverse=True)
+    return list(distinct(ranked))[:3]
+
+
+async def match(persona, scope, cue, now, engine=None):
+    """One review per new observation, including the first cross-domain comparison."""
     if not cue:
         return
     axis = cue["axis"]
@@ -140,6 +148,7 @@ def match(persona, scope, cue, now):
 
     if not auth or not usable(cue["refs"]):
         return
+    candidates = None
     if previous:
         if not usable(previous["refs"]) or previous["profile"] != auth[3]:
             return
@@ -147,16 +156,46 @@ def match(persona, scope, cue, now):
         if not conflict and not all(unique(r, cue) for r in past):
             return
         old = past[0] if axis in SELF else past[-1]
+    elif axis in SELF:
+        from . import chapters
+        consent = chapters.consent(db, scope, auth[2])
+        if not consent or len(cue["refs"]) != 1 or not engine or not engine.worker.encoder:
+            return
+        allowed = {r[0] for r in db.execute("""SELECT source_event_id FROM experience_sources
+                   WHERE owner_id=? AND character_id=? AND history_seq>?""", (*scope, consent["after"]))}
+        if cue["refs"][0]["source"] not in allowed:
+            return
+        pool = [s for _, at, d in ledger.observations(db, scope)
+                if 0 <= now-at < 90*DAY and d["binding"] == auth[2] and d["profile"] == auth[3]
+                and (s := d.get("choice")) and s["axis"] == axis and s["kind"] == "choice"
+                and len(s["refs"]) == 1 and s["refs"][0]["source"] == d["source"]
+                and d["source"] in allowed and unique(s, cue) and projection_gate.permits(blocked, s["refs"])]
+        live = ledger.live_sources(db, scope, auth, [s["refs"][0] for s in pool], now)
+        pool = [s for s in pool if s["refs"][0]["source"] in live]
+        if not pool:
+            return
+        try:
+            ranked = await asyncio.get_running_loop().run_in_executor(
+                engine.pool, rank_choices, engine.worker.encoder, pool, cue["why"])
+        except (ValueError, RuntimeError, OSError):
+            return
+        # Batch-local observation IDs. No stable ledger identifiers leave Core.
+        candidates = dict(enumerate(ranked, 1))
+        blocked = projection_gate.denied(db, scope)
+        if (tuple(ledger.active(db, scope) or ()) != tuple(auth)
+                or chapters.consent(db, scope, auth[2]) != consent
+                or not all(usable(s["refs"]) for s in [*ranked, cue])):
+            return
     else:
         old = next((s for _, at, d in ledger.observations(db, scope)
                     if 0 <= now-at < 90*DAY and d["binding"] == auth[2] and d["profile"] == auth[3]
-                    and (s := d.get("choice" if axis in SELF else "resonance") or d.get("interaction")) and s["axis"] == axis and s["kind"] != "friction"
+                    and (s := d.get("resonance") or d.get("interaction")) and s["axis"] == axis and s["kind"] != "friction"
                     and unique(s, cue) and usable(s["refs"])), None)
         if not old:
             return
-    # Re-read only the approved exchange. Reviewer sees the user's actual
-    # response too, so politeness or a prompted answer cannot earn credit.
-    refs = (previous or old)["refs"] + cue["refs"]
+    # Guard every transmitted exchange. Only the selected pair can earn support.
+    prior = [s["refs"][0] for s in ranked] if candidates else (previous or old)["refs"]
+    refs = prior + cue["refs"]
     texts = ledger.live_originals(db, scope, auth, refs, now)
 
     def sample(s):
@@ -170,6 +209,10 @@ def match(persona, scope, cue, now):
             entry["next_user"] = texts[s["refs"][1]["source"]]
         return entry
 
+    if candidates:
+        data = dict(axis=axis, candidates=[dict(sample(s), id=i) for i, s in candidates.items()],
+                    after=sample(cue))
+        return data, refs, None, candidates
     data = dict(axis=axis, before=sample(old), after=sample(cue))
     if previous and axis in SELF:
         row = entries.revisions(persona, scope, persona.current(scope))[previous["entry"]]
@@ -177,9 +220,15 @@ def match(persona, scope, cue, now):
     return data, refs, previous, old
 
 
-def verdict(raw):
+def verdict(raw, candidates=None):
     data = record(raw, "organic_v1")
-    exact(data, "schema", "verdict", "scene", "direction")
+    extra = ("id",) if candidates else ()
+    exact(data, "schema", "verdict", "scene", "direction", *extra)
+    if candidates:
+        if data["verdict"] == "support":
+            require(type(data["id"]) is int and data["id"] in candidates)
+        else:
+            require(data["verdict"] == "unrelated" and data["id"] is None)
     if data["verdict"] == "support":
         require(safe(data["scene"], 16) and safe(data["direction"], 40))
     else:
@@ -232,7 +281,12 @@ def publish(persona, scope, permission, axis, value, scene, samples, exceptions,
 def settle(persona, scope, permission, cue, job, decision, now):
     if not job or not decision or decision["verdict"] == "unrelated":
         return
-    _, _, previous, old = job
+    data, _, previous, old = job
+    if "candidates" in data:
+        selected = decision.get("id")
+        if type(selected) is not int or selected not in old:
+            return
+        old = old[selected]
     axis = cue["axis"]
     if previous != current(persona, scope, axis):
         return

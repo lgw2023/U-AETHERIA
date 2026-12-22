@@ -40,6 +40,10 @@ def shape(kind, obj):
                     and cue["sense"] in SENSES)
         return cue["axis"] in ("pace", "wit", "empathy", "rapport") and cue["kind"] in ("uptake", "friction")
     if kind == "organic":
+        if "id" in keys:
+            if obj["id"] is not None and type(obj["id"]) is not int:
+                return False
+            keys.remove("id")
         return (keys == {"verdict", "scene", "direction"} and all(type(obj[k]) is str for k in keys)
                 and obj["verdict"] in ("support", "counter", "unrelated"))
     if kind == "extraction":

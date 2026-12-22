@@ -55,7 +55,10 @@ def chapters(prompt, payload):
 
 def select(instruction, text):
     from . import batch_fidelity, chapters as archive
-    select_sections = {batch_fidelity.INSTRUCTION: fidelity, archive.INSTRUCTION: chapters,
+    def decide(prompt, payload):
+        return archive.CHOICE_DECIDE if "candidates" in payload else archive.PAIR_DECIDE
+
+    select_sections = {archive.DECIDE: decide, batch_fidelity.INSTRUCTION: fidelity, archive.INSTRUCTION: chapters,
                        archive.REFLECTION: reflection}.get(instruction)
     if select_sections is None:
         return instruction

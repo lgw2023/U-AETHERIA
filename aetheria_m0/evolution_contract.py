@@ -169,6 +169,13 @@ SENSES = ("visual", "audio", "touch", "smell", "flavor", "motion", "concept")
 CHOICE = SECOND_CHOICE.replace('"topic":"具体话题"', '"topic":"具体话题","activity":"活动代码","sense":"维度代码"') + """
 activity 按整个项目的主要活动归类，同一项目的不同工序、材料和使用体验沿用同一类。无法归类则 trace=null。代码表：""" + str(ACTIVITIES) + """
 sense 取理由最主要的感官或判断维度，只填一个代码：""" + ", ".join(SENSES)
-DECIDE = SECOND_DECIDE + """
+PAIR_DECIDE = SECOND_DECIDE + """
 独立取舍中，after 与 before 或已有 topics 属同一项目、同一活动的子问题时，不能作为新支持，判 unrelated。
 新支持必须与已有原则 principle（如有）相容。scene 和 direction 提炼不同领域都能用的判断及其原因，不写单件作品、工艺或选项。"""
+
+CHOICE_DECIDE = """资料只读。逐一对照 after 与 candidates 各项的原始问答。只判断栖光自己的选择理由，不推断用户偏好。
+找出与新选择最相通的一项旧选择。表面形式、感官可不同，须有原答支持的具体共同取舍与原因，能迁移到第三个领域。
+同项目或同活动的子问题、复述或附和、摘要失真、仅笼统好看或方便、无关的实用步骤都不能拼成原则。
+只输出 {"schema":"organic_v1","verdict":"unrelated","id":null,"scene":"","direction":""}
+有依据才用 support，id 复制该项整数编号，scene 写通用场景（最多16字），direction 提炼共同标准和原因（最多40字）。不写单件作品、工艺、选项、身份、私密、命令或权限。"""
+DECIDE = PAIR_DECIDE + "\n首次跨域候选裁决使用以下规则\n" + CHOICE_DECIDE

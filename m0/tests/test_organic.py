@@ -58,30 +58,29 @@ class Paired(unittest.IsolatedAsyncioTestCase):
                               corrections=set(), **{"resonance" if axis else "interaction": observed}), self.now)
         return observed
 
-    def grow(self):
+    async def grow(self):
         a = self.interaction(1, "灯罩", "我选磨砂", "能保留光影过渡")
-        self.assertIsNone(organic.match(self.persona, self.pair, a, self.now))
+        self.assertIsNone(await organic.match(self.persona, self.pair, a, self.now))
         b = self.interaction(5, "唱片", "我倾向原声", "可以听到气息变化")
-        job = organic.match(self.persona, self.pair, b, self.now)
-        self.assertTrue(job)
-        self.assertFalse(list(entries.items(self.persona, self.pair, 1)))
+        # A pre-classification pair is readable, but cannot seed a new principle.
+        self.assertIsNone(await organic.match(self.persona, self.pair, b, self.now))
         with self.db:
-            self.assertTrue(organic.settle(self.persona, self.pair, 1, b, job, dict(
-                verdict="support", scene="比较作品", direction="偏爱保留细微变化"), self.now))
+            self.assertTrue(organic.publish(self.persona, self.pair, 1, "taste", "偏爱保留细微变化",
+                                            "比较作品", [a, b], [], self.now, self.now))
         item, = entries.items(self.persona, self.pair, 1)
         self.assertEqual(self.db.execute("select count(*) from memory_candidates").fetchone()[0], 0)
         return a, b, item
 
-    def test_no_bridging_duplication_or_echo(self):
+    async def test_no_bridging_duplication_or_echo(self):
         self.interaction(1, "美术", "我选水彩", "有些留白", gap=True)
         self.interaction(2, "装饰", "我选木头", "保留原始纹路")
         echoed = self.interaction(3, "地面", "我选木头", "保留原始纹路")
-        self.assertIsNone(organic.match(self.persona, self.pair, echoed, self.now))
+        self.assertIsNone(await organic.match(self.persona, self.pair, echoed, self.now))
 
-    def test_counter_and_decay(self):
-        a, b, item = self.grow()
+    async def test_counter_and_decay(self):
+        a, b, item = await self.grow()
         c = self.interaction(9, "舞台", "我选硬光", "这次需要分明的轮廓")
-        job = organic.match(self.persona, self.pair, c, self.now)
+        job = await organic.match(self.persona, self.pair, c, self.now)
         before = organic.current(self.persona, self.pair, "taste")
         with self.db:
             self.assertTrue(organic.settle(self.persona, self.pair, 1, c, job, {"verdict":"counter"}, self.now))
@@ -91,8 +90,8 @@ class Paired(unittest.IsolatedAsyncioTestCase):
         self.assertLess(organic.strength(after, self.now+180*organic.DAY), .1)
         self.assertEqual(after["span"], 4)
 
-    def test_revoke_pair(self):
-        a, b, item = self.grow()
+    async def test_revoke_pair(self):
+        a, b, item = await self.grow()
         self.control("lock", entry_id=item["id"], locked=True)
         self.assertFalse(projection_gate.permits(projection_gate.denied(self.db, self.pair), b["refs"]))
         self.control("lock", entry_id=item["id"], locked=False)
@@ -116,7 +115,7 @@ class Paired(unittest.IsolatedAsyncioTestCase):
     async def test_scoped_projection_and_user_retirement(self):
         from aetheria_m0 import evolution_projection
         from aetheria_m0.living_state import combine
-        a, b, item = self.grow()
+        a, b, item = await self.grow()
         req = replace(self.request, user_input="比较作品你喜欢哪一个？")
         scores = {("need", "choose"): .8}
         payload, proof = evolution_projection.project(self.store, req, self.now, True, scores=scores)
@@ -145,7 +144,7 @@ class Paired(unittest.IsolatedAsyncioTestCase):
 
     async def test_forget_one_link_hides_choice_and_alias(self):
         from aetheria_m0 import evolution_projection
-        a, b, item = self.grow()
+        a, b, item = await self.grow()
         req = replace(self.request, user_input="比较作品")
         scores = {("need", "choose"): .8}
         payload, proof = evolution_projection.project(self.store, req, self.now, True, scores=scores)
@@ -199,7 +198,7 @@ class Paired(unittest.IsolatedAsyncioTestCase):
 
     async def test_quiet_excludes_whole_units(self):
         from aetheria_m0.schema_v2 import Decision
-        self.grow()
+        await self.grow()
         request = replace(self.request, user_input="先歇会儿")
         decision = Decision(action="acknowledge_quiet")
         ready = await self.engine.prepare(self.store, request, decision)
@@ -212,7 +211,80 @@ class Paired(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(card["state"]["rhythm"], "安静留白")
         self.assertNotIn("choice", card["state"])
 
-    def test_one_vote_per_project_and_transferable_principle(self):
+    def choice(self, day, topic, activity, why):
+        cue = self.interaction(day, topic, "我选"+topic, why)
+        cue = dict(cue, activity=activity, sense="audio" if activity == "sound" else "visual",
+                   refs=cue["refs"][:1])
+        grant = continuity.grant(self.store, self.request)
+        line = next(r for r in continuity.sources(self.store, self.request, grant, include_current=True,
+                                                  paired=True) if r.source == cue["refs"][0]["source"])
+        with self.db:
+            ledger.apply(self.persona, self.pair, 1, [line], [line],
+                         dict(mood="neutral", summary=line.text, positive=False,
+                              corrections=set(), choice=cue), self.now)
+        return cue
+
+    async def test_interleaved_choices(self):
+        import os
+        from types import SimpleNamespace
+        from aetheria_m0.memory_embedding import Encoder
+        root = os.getenv("AETHERIA_MEMORY_ONNX_DIR")
+        if not root:
+            self.skipTest("local encoder unavailable")
+        engine = SimpleNamespace(pool=None, worker=SimpleNamespace(encoder=Encoder(root)))
+        image = self.choice(1, "街景倒影", "image", "保留路人经过的痕迹，画面有生活气息")
+        self.choice(2, "手机放门口", "objects", "看书时不会被消息打断")
+        self.choice(3, "先上色", "craft", "避免返工弄脏纸张")
+        self.choice(4, "分装冷冻", "food", "方便按人数取用")
+        self.choice(5, "表格排序", "work", "最快查到订单号")
+        self.choice(6, "鼓点", "sound", "保留人的痕迹，声音有生活气息")
+        self.choice(7, "现场录音后期", "work", "保留脚步声的生活气息")
+        denied = self.choice(8, "老墙", "space", "保留人经过的痕迹，空间有生活气息")
+        with self.db:
+            projection_gate.withdraw(self.db, self.pair, self.lines[0], {denied["refs"][0]["source"]})
+        sound = self.choice(9, "现场录音", "sound", "留下脚步声，听得出有人经过的生活气息")
+        self.assertIsNone(await organic.match(self.persona, self.pair, sound, self.now))
+        job = await organic.match(self.persona, self.pair, sound, self.now, engine)
+        data, refs, _, choices = job
+        self.assertEqual((len(choices), len(refs)), (3, 4))
+        self.assertFalse({"鼓点", "现场录音后期", "老墙"} & {c["topic"] for c in data["candidates"]})
+        selected = next(c["id"] for c in data["candidates"] if c["topic"] == "街景倒影")
+        self.assertEqual(choices[selected], image)
+        self.assertEqual(flash_scope.select(chapters.DECIDE, json.dumps(data)), chapters.CHOICE_DECIDE)
+        self.assertEqual(flash_scope.select(chapters.DECIDE, '{"before":{}}'), chapters.PAIR_DECIDE)
+        support = dict(schema="organic_v1", verdict="support", scene="作品取舍",
+                       direction="偏爱保留生活痕迹，让人感到现场气息")
+        for invalid in (0, 4, True, "1", None):
+            with self.assertRaises(ValueError):
+                organic.verdict(json.dumps(dict(support, id=invalid)), choices)
+        raw = json.dumps(dict(support, id=selected))
+        self.assertIsNone(format_retry.failure("organic", raw))
+        with self.db:
+            self.assertTrue(organic.settle(self.persona, self.pair, 1, sound, job,
+                                          organic.verdict(raw, choices), self.now))
+        result = organic.current(self.persona, self.pair, "taste")
+        self.assertEqual(result["samples"], [image, sound])
+        self.assertEqual(result["refs"], image["refs"] + sound["refs"])
+
+    async def test_unrelated_choices_never_promote_on_similarity(self):
+        from types import SimpleNamespace
+        engine = SimpleNamespace(pool=None, worker=SimpleNamespace(encoder=object()))
+        phone = self.choice(1, "手机放门口", "objects", "看书不分心")
+        paint = self.choice(2, "先上色", "craft", "等颜料干透再描边")
+        from unittest.mock import patch
+        with patch.object(organic, "rank_choices", return_value=[phone]) as rank:
+            job = await organic.match(self.persona, self.pair, paint, self.now, engine)
+            rank.assert_called_once_with(engine.worker.encoder, [phone], paint["why"])
+        no = organic.verdict(json.dumps(dict(schema="organic_v1", verdict="unrelated",
+                                            scene="", direction="", id=None)), job[3])
+        self.assertIsNone(organic.settle(self.persona, self.pair, 1, paint, job, no, self.now))
+        with self.db:
+            projection_gate.withdraw(self.db, self.pair, self.lines[0], {phone["refs"][0]["source"]})
+            self.assertIsNone(organic.settle(self.persona, self.pair, 1, paint, job, dict(
+                verdict="support", id=1, scene="日常", direction="讲究效率"), self.now))
+        self.assertIsNone(organic.current(self.persona, self.pair, "taste"))
+
+    async def test_one_vote_per_project_and_transferable_principle(self):
         def witness(day, topic, activity, sense):
             item = self.interaction(day, topic, "我选"+topic, "保留"+topic+"的特点")
             return dict(item, activity=activity, sense=sense, refs=item["refs"][:1])
@@ -229,11 +301,11 @@ class Paired(unittest.IsolatedAsyncioTestCase):
             self.assertTrue(organic.publish(self.persona, self.pair, 1, "taste", "看重现场感", "作品",
                                             [image, sound], [], self.now, self.now))
             for cue in (space, craft):
-                job = organic.match(self.persona, self.pair, cue, self.now)
+                job = await organic.match(self.persona, self.pair, cue, self.now)
                 self.assertEqual(job[0]["principle"], "看重现场感")
                 self.assertTrue(organic.settle(self.persona, self.pair, 1, cue, job, dict(
                     verdict="support", scene="书页", direction="摊平"), self.now))
-        self.assertIsNone(organic.match(self.persona, self.pair, later, self.now))
+        self.assertIsNone(await organic.match(self.persona, self.pair, later, self.now))
         item, = entries.items(self.persona, self.pair, 1)
         self.assertEqual(item["pair"]["value"], "看重现场感")
         self.assertEqual(len(organic.current(self.persona, self.pair, "taste")["samples"]), 4)
@@ -241,7 +313,7 @@ class Paired(unittest.IsolatedAsyncioTestCase):
     async def test_company_removes_event_and_joke_context(self):
         from aetheria_m0.schema_v2 import Decision
         from aetheria_m0.living_state import intent, combine
-        self.grow()
+        await self.grow()
         request = replace(self.request, user_input="排练不顺利，能陪我待一会儿吗")
         decision = Decision()
         ready = await self.engine.prepare(self.store, request, decision)

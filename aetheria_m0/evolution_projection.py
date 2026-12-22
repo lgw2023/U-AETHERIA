@@ -56,7 +56,7 @@ def live(store, scope, receipt, now):
 # personality trait. Do not put an old joke or a private reaction on the wire.
 APPROACH = {
     "wit": "顺着眼前的细节，把它当个有自己小心思的角色，轻轻接一笔就收住。",
-    "empathy": "先接住对方没说出口的难受，留点空隙。别急着讲办法，事情经过照对方说的来。",
+    "empathy": "倾诉受挫时先接住难受，留点空隙。别急着做技术复盘，经过照对方说的来。",
 }
 
 

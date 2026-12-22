@@ -327,7 +327,7 @@ class Worker:
         d = self.driver
         scope = self.snapshot[0][:2]
         grant = d.grant(d.current())
-        job = organic.match(d.core.store.persona, scope, cue, d.clock())
+        job = await organic.match(d.core.store.persona, scope, cue, d.clock(), d.core.hybrid_recall)
         if not job or not grant or d.batches.summary(grant)["used"] >= binding["batch_limit"]:
             return None, None
         data, refs, _, _ = job
@@ -344,7 +344,7 @@ class Worker:
                 purpose = "taste" if cue["axis"] in organic.SELF else "social"
                 raw = await format_retry.messages(d, f"review_{purpose}_{key}", binding, chapters.DECIDE,
                                                   json.dumps(data, ensure_ascii=False), guard, "organic")
-            return job, organic.verdict(raw)
+            return job, organic.verdict(raw, job[3] if "candidates" in data else None)
         except (Rejected, TimeoutError, OSError, ProtocolError, ValueError, KeyError, TypeError):
             growth_metrics.emit(lane="organic", phase="abstain", persisted=0)
             return None, None
