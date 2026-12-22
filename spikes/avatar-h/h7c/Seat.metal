@@ -18,6 +18,7 @@ vertex V actor(uint v [[vertex_id]],uint i [[instance_id]],constant U &u [[buffe
     if(j==7||j==5||j==6)on=read>=.26f;
     if(j==9||j==10)on=rest>=.39f;
     if(j==14)on=read>=.26f && t>204 && t<960;
+    if(u.contact.w>0)on=j<3;
     float2 uv=float2(float(v/2)/32.f,v&1);
     float4 rect=float4(-100,0,850,1560);
     if(j<13||j==15) {

@@ -64,3 +64,17 @@ python3 -B check_pixels.py "$OUT/capture" "$OUT/window" "$OUT/proof.mkv" "$OUT/c
 - 右手抬起后才开始起纸。手指和纸角使用同一翻页步号，松指后手指离开曲面。纸页以书口为下界，沿胸星下缘收低，边缘按覆盖率渐隐。沿用 H7 的 617 / 618 步分界和 980 步提交。
 - 卸掌和抬头同一步开始。以腕肘连线定位袖口和掌缘，沿前臂方向缩短投影，手掌单独转动。托腮时保留头部锁定和呼吸同步。回读增加 F3018 到 F3054 的离掌过程。
 - `check_pixels.py` 对六帧书缘做透明轮廓连通性检查，另检抬手、书封露出、胸星和 F3040 离掌。局部色差及连通性只能捕捉特定回归，纸面质感、指尖接触和姿态交接还需结合原速演示判断。
+
+### H7C 混合预览的离线素材
+
+仅用独立预览的六对已签包。用构建出的 H7C 加相同参数和 `--anchors "$OUT"` 回读 R3、S1–S3 和独立凳层。输入目录包含首尾绿幕 PNG 和 V01、V01a、V01b、V02–V07 的 MP4。保留原始文件。所有视频、回读及派生数据留在仓外。
+
+```sh
+mkdir -p "$OUT/qa"
+swiftc -parse-as-library hybrid/Pack.swift -o "$OUT/pack"
+python3 -B hybrid/test_plates.py
+python3 -B hybrid/plates.py "$INPUT" "$OUT" "$OUT/pack"
+python3 -B hybrid/page.py "$INPUT" "$OUT"
+```
+
+首轮素材为 24 Hz。校验显示时间、尺寸和首尾 RGB 差异，裁掉首尾静止段，保留动作中间的停顿。按前靴行校正平移。线性预乘图在交接处依次使用 Metal 原图、配准后的等权混合和视频。S4 仅供拆段比较。V05 只导出右手与翻页区域的块、覆盖率和双向光流，角色左手由原图集保持。

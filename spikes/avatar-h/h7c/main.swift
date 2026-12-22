@@ -23,7 +23,9 @@ do {
     return p
   }
   let body = try Wardrobe(player,data,Seat(url(11),url(12)))
-  if option == "--proof" && args.count == 15 {
+  if option == "--anchors" && args.count == 15 {
+    try anchors(player,body,url(14))
+  } else if option == "--proof" && args.count == 15 {
     try verify(player,body,url(14))
   } else {
     try require(["","--soak","--pipe","--quiet","--hot","--swap","--window-proof"].contains(option),"mode")
