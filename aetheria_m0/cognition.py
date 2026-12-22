@@ -48,7 +48,7 @@ def discover(store, operation, clock=now_ms):
         reply = "\n".join(r[0] for r in db.execute(
             "SELECT content FROM conversation_history WHERE operation=? AND kind='assistant' ORDER BY seq", (operation,)))
         # Owner restrictions may still need a local-only receipt below.
-        if exchange(row["content"], reply, observe=True, discovery_at=row["occurred_at"]) == "assistant":
+        if exchange(row["content"], reply, observe=True) == "assistant":
             return
     if current_only(row["content"]):
         return

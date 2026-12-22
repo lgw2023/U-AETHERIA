@@ -52,7 +52,7 @@ def current_only(text):
 _CREDENTIAL = re.compile(r"(?i)(?:api[ _.-]?key|access[ _.-]?token|bearer|password|secret|token|private[ _-]?key|sk-[a-z0-9_-]{8,})")
 
 
-def sensitive_turn(text, *, assistant=False, calendar_literal=None):
+def sensitive_turn(text, *, assistant=False):
     """Do not reuse a sensitive exchange as background in later live requests."""
     from .memory_extractor import SENSITIVE
     from .local_disclosure import disclosure
@@ -61,11 +61,14 @@ def sensitive_turn(text, *, assistant=False, calendar_literal=None):
     # Unicode digits, including spelled-out numeric contact details.
     digits = "".join("0" if c.isnumeric() else c for c in joined)
     contact = "电话" in joined and ("000" in digits or any(c.isdecimal() for c in joined))
-    # Preserve every check against the original message. Only the digit
-    # join may use an independently corroborated calendar separator.
-    if assistant and calendar_literal:
-        joined = "".join(c for c in normalized.replace(calendar_literal, "D") if c.isalnum())
-    return bool(contact or SENSITIVE.search(normalized) or SENSITIVE.search(joined) or _CREDENTIAL.search(normalized)
+    # Only punctuation folding can turn an ISO day into a credential.
+    # Keep whitespace for token boundaries and every other veto on the original.
+    folded = joined
+    if "-" in normalized and SENSITIVE.search(joined):
+        from .iso_calendar import without_days
+        rest = without_days(unicodedata.normalize("NFKC", text))
+        folded = "".join(c for c in rest if c.isalnum())
+    return bool(contact or SENSITIVE.search(normalized) or SENSITIVE.search(folded) or _CREDENTIAL.search(normalized)
                 or disclosure(normalized, assistant=assistant) or any(
         word in joined for word in ("门禁", "验证码", "私密", "工资", "薪资", "确诊", "药量", "性病", "自残", "癌症")))
 
@@ -81,44 +84,14 @@ def isolation(text, *, assistant=False):
         return "restricted"
 
 
-def corroborated_date(owner, reply, spoken):
-    """Only for user-side discovery. Never authorize reuse of the reply.
-
-    Punctuation folding joins an ISO day into eight digits. Require an
-    independently resolved, shared calendar expression at the source clock.
-    Reject every additional digit and run all restrictions on the remainder.
-    """
-    from .plan_calendar import source_destination
-    if "-" not in reply or not any(c.isdecimal() for c in reply):
-        return False
-    try:
-        result = source_destination(owner, spoken)
-        if not result:
-            return False
-        token, midnight = result
-        day = midnight.date().isoformat()
-    except (ValueError, TypeError, OverflowError, OSError):
-        return False
-    before, found, after = reply.partition(day)
-    if (not found or reply.count(token) != 1 or any(c.isdecimal() for c in before + after)
-            or before[-1:].isalnum() or after[:1].isalnum()):
-        return False
-    from .full_message_claim import DIALOGUE_PRIVATE
-    return (not DIALOGUE_PRIVATE.search(compact(reply))
-            and not sensitive_turn(reply, assistant=True, calendar_literal=day)
-            and isolation(before + after, assistant=True) is None)
-
-
 def exchange(owner, reply, *, observe=False, discovery_at=None):
+    """Discovery and paired recall share one rule, independent of the source clock."""
     # Owner veto is unconditional and dominates both directions.
     reason = isolation(owner)
     side = "user"
     if not reason:
         side = "assistant"
         reason = isolation(reply, assistant=True)
-        if (reason == "sensitive" and discovery_at is not None
-                and corroborated_date(owner, reply, discovery_at)):
-            return None
     if observe and reason:
         from .growth_metrics import emit
         emit(lane="privacy", side=side, reason=reason, user_isolated=int(side == "user"),
