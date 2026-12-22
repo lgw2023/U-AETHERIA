@@ -228,11 +228,11 @@ def verdict(raw, candidates=None):
         if data["verdict"] == "support":
             require(type(data["id"]) is int and data["id"] in candidates)
         else:
-            require(data["verdict"] == "unrelated" and data["id"] is None)
+            require(data["verdict"] in ("refute", "unrelated") and data["id"] is None)
     if data["verdict"] == "support":
         require(safe(data["scene"], 16) and safe(data["direction"], 40))
     else:
-        require(data["verdict"] in ("counter", "unrelated") and not data["scene"] and not data["direction"])
+        require(data["verdict"] in ("refute", "unrelated") and not data["scene"] and not data["direction"])
     return data
 
 
@@ -279,7 +279,7 @@ def publish(persona, scope, permission, axis, value, scene, samples, exceptions,
 
 
 def settle(persona, scope, permission, cue, job, decision, now):
-    if not job or not decision or decision["verdict"] == "unrelated":
+    if not job or not decision or decision["verdict"] not in ("support", "refute"):
         return
     data, _, previous, old = job
     if "candidates" in data:
@@ -292,14 +292,14 @@ def settle(persona, scope, permission, cue, job, decision, now):
         return
     samples = previous["samples"] if previous else [old]
     exceptions = previous["exceptions"] if previous else []
-    if previous and (decision["verdict"] == "counter" or axis in SELF):
+    if previous and (decision["verdict"] == "refute" or axis in SELF):
         # Support adds a witness to the established cross-domain principle.
         # A pairwise verdict has no authority to redefine it.
         row = entries.revisions(persona, scope, persona.current(scope))[previous["entry"]]
         pair = json.loads(row["value"])
     else:
         pair = dict(value=decision.get("direction"), scene=decision.get("scene"))
-    if decision["verdict"] == "counter":
+    if decision["verdict"] == "refute":
         if not previous or any(r["topic"] == cue["topic"] for r in exceptions):
             return
         return publish(persona, scope, permission, axis, pair["value"], pair["scene"], samples,

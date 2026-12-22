@@ -342,9 +342,10 @@ class Worker:
         try:
             async with asyncio.timeout(60):
                 purpose = "taste" if cue["axis"] in organic.SELF else "social"
+                candidates = job[3] if "candidates" in data else None
                 raw = await format_retry.messages(d, f"review_{purpose}_{key}", binding, chapters.DECIDE,
-                                                  json.dumps(data, ensure_ascii=False), guard, "organic")
-            return job, organic.verdict(raw, job[3] if "candidates" in data else None)
+                                                  json.dumps(data, ensure_ascii=False), guard, "organic", candidates=candidates)
+            return job, organic.verdict(raw, candidates)
         except (Rejected, TimeoutError, OSError, ProtocolError, ValueError, KeyError, TypeError):
             growth_metrics.emit(lane="organic", phase="abstain", persisted=0)
             return None, None

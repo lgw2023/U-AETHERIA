@@ -4,7 +4,7 @@ import json
 from . import growth_metrics
 from .batch_protocol import MAX_ITEMS
 from .identity import Rejected
-from .evolution_contract import ACTIVITIES, MOODS, SENSES
+from .evolution_contract import ACTIVITIES, MOODS, SENSES, VERDICT_RULE
 from .turn_privacy import current_only, sensitive_turn
 
 SCHEMAS = {
@@ -45,7 +45,7 @@ def shape(kind, obj):
                 return False
             keys.remove("id")
         return (keys == {"verdict", "scene", "direction"} and all(type(obj[k]) is str for k in keys)
-                and obj["verdict"] in ("support", "counter", "unrelated"))
+                and obj["verdict"] in ("support", "refute", "unrelated"))
     if kind == "extraction":
         return keys == {"items"} and type(obj["items"]) is list and len(obj["items"]) <= MAX_ITEMS
     if kind == "chapters":
@@ -80,7 +80,7 @@ def shape(kind, obj):
                                           and type(obj["text"]) is str)
 
 
-def failure(kind, raw):
+def failure(kind, raw, *, candidates=None):
     # Keep every duplicate visible, including a negative decision hidden by a later key.
     duplicate = veto = False
 
@@ -90,9 +90,23 @@ def failure(kind, raw):
         # Fidelity isolates malformed rows so other verdicts still stand.
         if kind not in ("batch_fidelity", "extraction") or "reviews" in obj or "items" in obj or "schema" in obj:
             duplicate |= len(obj) != len(pairs)
+        if kind == "organic" and candidates is not None:
+            ids = [v for k, v in pairs if k == "id"]
+            if len(ids) > 1 or ("verdict" in obj and obj.get("id") is None):
+                veto = True
         for k, v in pairs:
+            # A malformed enum can be repaired, never a negative vote or a
+            # foreign source ID. Inspect every occurrence, even shadowed keys.
+            if kind == "organic":
+                if k == "verdict" and v in ("refute", "unrelated", "counter", "boundary", "privacy"):
+                    veto = True
+                if k == "privacy" and v:
+                    veto = True
+                if k == "id" and v is not None and (type(v) is not int or
+                        (candidates is not None and v not in candidates)):
+                    veto = True
             if ((k == "corrections" and type(v) is dict and any(v.values()))
-                    or (k == "verdict" and v != ("support" if kind == "organic" else "pass")) or (k == "pass" and v is not True)
+                    or (k == "verdict" and kind != "organic" and v != "pass") or (k == "pass" and v is not True)
                     or (k in ("boundary", "contrary", "stops") and v)
                     or (k in ("kind", "layer", "reason") and v in ("boundary", "privacy", "silent"))
                     or (k == "basis" and v in ("sensitive", "uncertain", "reported"))
@@ -126,7 +140,8 @@ def receipt(db, attempt, now):
     """, (attempt, day(now), now, now, parent)).rowcount
 
 
-async def messages(driver, key, binding, instruction, text, check, kind, *, wrap=lambda guard: guard):
+async def messages(driver, key, binding, instruction, text, check, kind, *, wrap=lambda guard: guard,
+                   candidates=None):
     lane = kind if kind in ("choice", "resonance", "organic", "chapters", "brake", "reflection", "batch_fidelity", "extraction") else "care"
     reason = None
 
@@ -142,6 +157,8 @@ async def messages(driver, key, binding, instruction, text, check, kind, *, wrap
         if index:
             recheck()
             detail = ERRORS[reason]
+            if kind == "organic":
+                detail += "，" + VERDICT_RULE
             if kind == "extraction":
                 detail += f"，items 必须是数组，至多 {MAX_ITEMS} 项，每项带 stance"
             if kind == "chapters":
@@ -156,7 +173,7 @@ async def messages(driver, key, binding, instruction, text, check, kind, *, wrap
         parsed = False
         try:
             raw = await driver.core.gateway.messages(attempt, binding, instruction, body, wrap(guard))
-            reason = failure(kind, raw)
+            reason = failure(kind, raw, candidates=candidates)
             parsed = reason is None
             if parsed:
                 return raw

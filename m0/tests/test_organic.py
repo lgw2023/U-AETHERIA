@@ -77,13 +77,24 @@ class Paired(unittest.IsolatedAsyncioTestCase):
         echoed = self.interaction(3, "地面", "我选木头", "保留原始纹路")
         self.assertIsNone(await organic.match(self.persona, self.pair, echoed, self.now))
 
-    async def test_counter_and_decay(self):
+    def test_legacy_chapter_cut_requires_explicit_renewal(self):
+        for prompt in (chapters.LEGACY_DECIDE, chapters.LEGACY_PAIR_DECIDE):
+            old = digest([chapters.SCHEMA, chapters.INSTRUCTION, chapters.REFLECTION, chapters.CHOICE,
+                          chapters.RESONANCE, prompt, "test", ledger.MODEL, chapters.THINKING])
+            with self.db:
+                care.write(self.db, self.scope, "chapters", approval=old, after=65)
+            self.assertIsNone(chapters.consent(self.db, self.scope, "test"))
+            self.assertEqual(chapters.reviewed_cut(self.db, self.scope, "test"), 65)
+            self.assertIsNone(chapters.reviewed_cut(self.db, self.scope, "changed"))
+
+    async def test_refute_and_decay(self):
         a, b, item = await self.grow()
         c = self.interaction(9, "舞台", "我选硬光", "这次需要分明的轮廓")
         job = await organic.match(self.persona, self.pair, c, self.now)
         before = organic.current(self.persona, self.pair, "taste")
         with self.db:
-            self.assertTrue(organic.settle(self.persona, self.pair, 1, c, job, {"verdict":"counter"}, self.now))
+            raw = json.dumps(dict(schema="organic_v1", verdict="refute", scene="", direction=""))
+            self.assertTrue(organic.settle(self.persona, self.pair, 1, c, job, organic.verdict(raw), self.now))
         after = organic.current(self.persona, self.pair, "taste")
         self.assertLess(organic.strength(after, self.now), organic.strength(before, self.now))
         self.assertEqual(after["exceptions"][0]["topic"], "舞台")
@@ -223,6 +234,42 @@ class Paired(unittest.IsolatedAsyncioTestCase):
                          dict(mood="neutral", summary=line.text, positive=False,
                               corrections=set(), choice=cue), self.now)
         return cue
+
+    async def test_repaired_multisensory_choice(self):
+        from unittest.mock import AsyncMock, Mock, patch
+        from aetheria_m0 import growth_metrics
+        image = self.choice(1, "街景", "image", "保留路人的痕迹")
+        sound = self.choice(2, "录音", "sound", "脚步声让人身临其境")
+        with patch.object(organic, "rank_choices", return_value=[image]):
+            job = await organic.match(self.persona, self.pair, sound, self.now, Mock(pool=None))
+        candidates = job[3]
+        decision = dict(schema="organic_v1", id=1, scene="作品取舍", direction="保留人的痕迹，带出现场气息")
+        invalid = json.dumps(dict(decision, verdict="related"))
+        valid = json.dumps(dict(decision, verdict="support"))
+        with self.assertRaises(ValueError):
+            organic.verdict(invalid, candidates)
+        self.assertIsNone(organic.settle(self.persona, self.pair, 1, sound, job, json.loads(invalid), self.now))
+        driver = Mock()
+        driver.clock.return_value = 10
+        driver.batches.summary.return_value = {"used": 0}
+        driver.db.execute.return_value.fetchone.return_value = (10,)
+        send = driver.core.gateway.messages = AsyncMock(side_effect=[invalid, valid, valid])
+        with patch.object(growth_metrics, "emit") as emit:
+            async def assess(key):
+                return await format_retry.messages(driver, key, {"batch_limit": 3}, chapters.DECIDE,
+                                                   json.dumps(job[0]), Mock(), "organic", candidates=candidates)
+            repaired = await assess("repair")
+            self.assertEqual(await assess("first"), valid)
+        self.assertIn("support / refute / unrelated", send.await_args_list[1].args[3])
+        self.assertEqual([(r.kwargs["attempt"], r.kwargs["first_parsed"], r.kwargs["retry_recovered"],
+                           r.kwargs["format_failed"]) for r in emit.call_args_list],
+                         [(1, 0, 0, 1), (2, 0, 1, 0), (1, 1, 0, 0)])
+        with self.db:
+            self.assertTrue(organic.settle(self.persona, self.pair, 1, sound, job,
+                                          organic.verdict(repaired, candidates), self.now))
+        result = organic.current(self.persona, self.pair, "taste")
+        self.assertEqual(organic.representatives(result["samples"]), [image, sound])
+        self.assertEqual([s["sense"] for s in result["samples"]], ["visual", "audio"])
 
     async def test_interleaved_choices(self):
         import os
