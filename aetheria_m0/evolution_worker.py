@@ -156,7 +156,8 @@ class Worker:
             self.slots = [item["id"] for item in learned]
             self.learned_refs = [ref for item in learned
                                  for ref in json.loads(persona.candidate(scope[:2], item["candidate_id"])["reason"])["refs"]]
-            learned = [dict(slot=i, field=item["field_id"], target=item["target"], **item["pair"])
+            learned = [dict(slot=i, field=item["field_id"], target="" if item.get("axis") in organic.SELF
+                            else item["target"], **item["pair"])
                        for i, item in enumerate(learned, 1)]
             request = LiveMemoryContextRequest(scope, "", d.core.recipient, d.core.live.snapshot())
             permission = continuity.grant(d.core.store, request)

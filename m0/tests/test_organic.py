@@ -222,9 +222,9 @@ class Paired(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(card["state"]["rhythm"], "安静留白")
         self.assertNotIn("choice", card["state"])
 
-    def choice(self, day, topic, activity, why):
+    def choice(self, day, topic, activity, why, *, sense=None):
         cue = self.interaction(day, topic, "我选"+topic, why)
-        cue = dict(cue, activity=activity, sense="audio" if activity == "sound" else "visual",
+        cue = dict(cue, activity=activity, sense=sense or ("audio" if activity == "sound" else "visual"),
                    refs=cue["refs"][:1])
         grant = continuity.grant(self.store, self.request)
         line = next(r for r in continuity.sources(self.store, self.request, grant, include_current=True,
@@ -267,7 +267,8 @@ class Paired(unittest.IsolatedAsyncioTestCase):
         with self.db:
             self.assertTrue(organic.settle(self.persona, self.pair, 1, sound, job,
                                           organic.verdict(repaired, candidates), self.now))
-        result = organic.current(self.persona, self.pair, "taste")
+        (result, _), = organic.clusters(self.persona, self.pair, "taste")
+        self.assertTrue(result["target"])
         self.assertEqual(organic.representatives(result["samples"]), [image, sound])
         self.assertEqual([s["sense"] for s in result["samples"]], ["visual", "audio"])
 
@@ -309,7 +310,8 @@ class Paired(unittest.IsolatedAsyncioTestCase):
         with self.db:
             self.assertTrue(organic.settle(self.persona, self.pair, 1, sound, job,
                                           organic.verdict(raw, choices), self.now))
-        result = organic.current(self.persona, self.pair, "taste")
+        (result, _), = organic.clusters(self.persona, self.pair, "taste")
+        self.assertTrue(result["target"])
         self.assertEqual(result["samples"], [image, sound])
         self.assertEqual(result["refs"], image["refs"] + sound["refs"])
 

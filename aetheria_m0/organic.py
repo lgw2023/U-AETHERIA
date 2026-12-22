@@ -126,6 +126,36 @@ def rank_choices(encoder, pool, reason):
     return list(distinct(ranked))[:3]
 
 
+def clusters(persona, scope, axis):
+    """One latest revision per target, including pre-cluster empty targets."""
+    for row in entries.revisions(persona, scope, persona.current(scope)).values():
+        if row["field_id"] != field(axis) or row["manual"] or row["locked"] or row["state"] != "active":
+            continue
+        candidate = persona.candidate(scope, row["candidate_id"])
+        meta = json.loads(candidate["reason"])
+        if candidate["status"] == "accepted" and meta.get("axis") == axis and not meta.get("suspended"):
+            yield meta, json.loads(row["value"])["value"]
+
+
+def rank_clusters(encoder, available, reason):
+    query = encoder.embed(reason, True)
+    def similarity(witness):
+        return float(query @ encoder.embed(witness["why"]))
+    ranked = []
+    for meta, principle in available:
+        score, sample = max(((similarity(s), s) for s in meta["samples"]), key=lambda r: r[0])
+        ranked.append((score, sample, meta, principle))
+    return sorted(ranked, key=lambda r: r[0], reverse=True)[:3]
+
+
+def committed(db, scope, axis):
+    # Reserve votes across locks, retirement and revisions. Never treat an
+    # accepted exception or an old representative as a new isolated choice.
+    return {r[0] for r in db.execute("""SELECT j.value FROM evolution_candidates c,
+        json_each(c.reason,'$.support') j WHERE (c.owner_id,c.character_id)=(?,?)
+        AND c.extractor=? AND json_extract(c.reason,'$.axis')=?""", (*scope, ledger.SCHEMA, axis))}
+
+
 async def match(persona, scope, cue, now, engine=None):
     """One review per new observation, including the first cross-domain comparison."""
     if not cue:
@@ -134,11 +164,12 @@ async def match(persona, scope, cue, now, engine=None):
     db = persona.db
     if ledger.locked(persona, scope, field(axis)):
         return
-    previous = current(persona, scope, axis)
-    if previous is False:
-        return
     conflict = cue["kind"] == "friction"
-    if not previous and conflict:
+    # Older two-turn evidence has no activity metadata. Only an existing
+    # legacy entry may consume it. Modern choices always search both pools.
+    search = axis in SELF and len(cue["refs"]) == 1 and engine is not None
+    previous = None if search else current(persona, scope, axis)
+    if previous is False or (not previous and conflict):
         return
     auth = ledger.active(db, scope)
     blocked = projection_gate.denied(db, scope)
@@ -156,36 +187,63 @@ async def match(persona, scope, cue, now, engine=None):
         if not conflict and not all(unique(r, cue) for r in past):
             return
         old = past[0] if axis in SELF else past[-1]
-    elif axis in SELF:
+    elif search:
         from . import chapters
         consent = chapters.consent(db, scope, auth[2])
-        if not consent or len(cue["refs"]) != 1 or not engine or not engine.worker.encoder:
+        if not consent or not engine.worker.encoder:
             return
         allowed = {r[0] for r in db.execute("""SELECT source_event_id FROM experience_sources
                    WHERE owner_id=? AND character_id=? AND history_seq>?""", (*scope, consent["after"]))}
-        if cue["refs"][0]["source"] not in allowed:
+        version = persona.current(scope)
+        used = committed(db, scope, axis)
+        if cue["refs"][0]["source"] not in allowed or cue["refs"][0]["source"] in used:
             return
+        available = [(meta, value) for meta, value in clusters(persona, scope, axis)
+                     if (meta["binding"], meta["profile"]) == tuple(auth[2:])
+                     and all(r["source"] in allowed for r in meta["refs"]) and usable(meta["refs"])
+                     and all(unique(s, cue) for s in meta["samples"])]
         pool = [s for _, at, d in ledger.observations(db, scope)
                 if 0 <= now-at < 90*DAY and d["binding"] == auth[2] and d["profile"] == auth[3]
                 and (s := d.get("choice")) and s["axis"] == axis and s["kind"] == "choice"
                 and len(s["refs"]) == 1 and s["refs"][0]["source"] == d["source"]
-                and d["source"] in allowed and unique(s, cue) and projection_gate.permits(blocked, s["refs"])]
+                and d["source"] in allowed and d["source"] not in used
+                and s["day"] != cue["day"] and unique(s, cue) and projection_gate.permits(blocked, s["refs"])]
         live = ledger.live_sources(db, scope, auth, [s["refs"][0] for s in pool], now)
         pool = [s for s in pool if s["refs"][0]["source"] in live]
-        if not pool:
+        if not pool and not available:
             return
+
+        encoder = engine.worker.encoder
+
+        def compare():
+            ranked = rank_choices(encoder, pool, cue["why"]) if pool else []
+            # Reserve a place for a delayed same-sense trace even when
+            # many recent practical choices share generic reasons.
+            same = [s for s in pool if s.get("sense") == cue["sense"]]
+            if same and not any(s.get("sense") == cue["sense"] for s in ranked):
+                ranked = [rank_choices(encoder, same, cue["why"])[0], *ranked[:2]]
+            return ranked, rank_clusters(encoder, available, cue["why"]) if available else []
+
+
         try:
-            ranked = await asyncio.get_running_loop().run_in_executor(
-                engine.pool, rank_choices, engine.worker.encoder, pool, cue["why"])
+            ranked, established = await asyncio.get_running_loop().run_in_executor(engine.pool, compare)
         except (ValueError, RuntimeError, OSError):
             return
-        # Batch-local observation IDs. No stable ledger identifiers leave Core.
         candidates = dict(enumerate(ranked, 1))
+        previous = {}
+        for _, sample, meta, principle in established:
+            slot = len(candidates) + 1
+            previous[slot] = (meta, principle)
+            candidates[slot] = sample
         blocked = projection_gate.denied(db, scope)
-        if (tuple(ledger.active(db, scope) or ()) != tuple(auth)
+        if (not candidates or persona.current(scope) != version
+                or tuple(ledger.active(db, scope) or ()) != tuple(auth)
                 or chapters.consent(db, scope, auth[2]) != consent
-                or not all(usable(s["refs"]) for s in [*ranked, cue])):
+                or not all(usable(s["refs"]) for s in [*ranked, cue])
+                or not all(usable(m["refs"]) for m, _ in previous.values())):
             return
+    elif axis in SELF:
+        return
     else:
         old = next((s for _, at, d in ledger.observations(db, scope)
                     if 0 <= now-at < 90*DAY and d["binding"] == auth[2] and d["profile"] == auth[3]
@@ -194,7 +252,9 @@ async def match(persona, scope, cue, now, engine=None):
         if not old:
             return
     # Guard every transmitted exchange. Only the selected pair can earn support.
-    prior = [s["refs"][0] for s in ranked] if candidates else (previous or old)["refs"]
+    prior = ([r for i, s in candidates.items()
+              for r in (previous[i][0] if i in previous else s)["refs"]]
+             if candidates else (previous or old)["refs"])
     refs = prior + cue["refs"]
     texts = ledger.live_originals(db, scope, auth, refs, now)
 
@@ -210,9 +270,16 @@ async def match(persona, scope, cue, now, engine=None):
         return entry
 
     if candidates:
-        data = dict(axis=axis, candidates=[dict(sample(s), id=i) for i, s in candidates.items()],
-                    after=sample(cue))
-        return data, refs, None, candidates
+        options = []
+        for i, s in candidates.items():
+            option = dict(sample(s), id=i, activity=s["activity"], sense=s["sense"])
+            if i in previous:
+                meta, principle = previous[i]
+                option.update(principle=principle, topics=[x["topic"] for x in meta["samples"]])
+            options.append(option)
+        data = dict(axis=axis, candidates=options,
+                    after=dict(sample(cue), activity=cue["activity"], sense=cue["sense"]))
+        return data, refs, previous, candidates
     data = dict(axis=axis, before=sample(old), after=sample(cue))
     if previous and axis in SELF:
         row = entries.revisions(persona, scope, persona.current(scope))[previous["entry"]]
@@ -225,14 +292,14 @@ def verdict(raw, candidates=None):
     extra = ("id",) if candidates else ()
     exact(data, "schema", "verdict", "scene", "direction", *extra)
     if candidates:
-        if data["verdict"] == "support":
+        if data["verdict"] in ("support", "refute") and data.get("id") is not None:
             require(type(data["id"]) is int and data["id"] in candidates)
         else:
-            require(data["verdict"] in ("refute", "unrelated") and data["id"] is None)
+            require(data["verdict"] in ("refute", "unrelated", "abstain") and data["id"] is None)
     if data["verdict"] == "support":
         require(safe(data["scene"], SCENE_LIMIT) and safe(data["direction"], 40))
     else:
-        require(data["verdict"] in ("refute", "unrelated") and not data["scene"] and not data["direction"])
+        require(data["verdict"] in ("refute", "unrelated", "abstain") and not data["scene"] and not data["direction"])
     return data
 
 
@@ -275,6 +342,13 @@ def publish(persona, scope, permission, axis, value, scene, samples, exceptions,
     entries.accept(persona, scope, version, persona.values(scope, permission, version),
                    persona.candidate(scope, cid), True)
     db.execute("UPDATE evolution_candidates SET status='accepted',version=version+1 WHERE id=?", (cid,))
+    if axis in SELF and target:
+        # Once assigned, a trace lives in its cluster, never again in the
+        # unpaired pool, even after a later erasure of the candidate reason.
+        db.execute("""UPDATE evolution_candidates SET reason=json_remove(reason,'$.choice'),version=version+1
+            WHERE (owner_id,character_id,extractor)=(?,?,?) AND json_extract(reason,'$.choice.axis')=?
+            AND json_extract(reason,'$.source') IN (SELECT value FROM json_each(?))""",
+            (*scope, ledger.OBSERVATION, axis, json.dumps(meta["support"])))
     return cid
 
 
@@ -286,9 +360,22 @@ def settle(persona, scope, permission, cue, job, decision, now):
         selected = decision.get("id")
         if type(selected) is not int or selected not in old:
             return
+        from . import chapters
         old = old[selected]
+        previous = previous[selected][0] if selected in previous else None
+        auth = ledger.active(persona.db, scope)
+        if not auth or not chapters.consent(persona.db, scope, auth[2]):
+            return
+        used = committed(persona.db, scope, cue["axis"])
+        if (cue["refs"][0]["source"] in used or not previous and old["refs"][0]["source"] in used
+                or not projection_gate.permits(projection_gate.denied(persona.db, scope), job[1])
+                or not ledger.eligible(persona.db, scope, auth, job[1], now)):
+            return
     axis = cue["axis"]
-    if previous != current(persona, scope, axis):
+    target = previous["target"] if previous else ""
+    if axis in SELF and not previous:
+        target = digest([axis, old["refs"][0]["source"], cue["refs"][0]["source"]])
+    if previous != current(persona, scope, axis, target):
         return
     samples = previous["samples"] if previous else [old]
     exceptions = previous["exceptions"] if previous else []
@@ -303,10 +390,10 @@ def settle(persona, scope, permission, cue, job, decision, now):
         if not previous or any(r["topic"] == cue["topic"] for r in exceptions):
             return
         return publish(persona, scope, permission, axis, pair["value"], pair["scene"], samples,
-                       exceptions+[cue], now, previous["confirmed"])
+                       exceptions+[cue], now, previous["confirmed"], target)
     if cue["kind"] != "friction" and len(samples) < 12:
         return publish(persona, scope, permission, axis, pair["value"], pair["scene"],
-                       samples+[cue], exceptions, now, now)
+                       samples+[cue], exceptions, now, now, target)
 
 
 def explicit(persona, scope, permission, result, line, now):
