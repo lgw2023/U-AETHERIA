@@ -328,7 +328,7 @@ static BOOL writable(NSDictionary *schema) {
         _buttons[@"save"].title = @"保存条目";
         _buttons[@"lock"].title = locked ? @"解锁条目" : @"锁定条目";
     }
-    _buttons[@"clear"].title = entry ? @"回滚此条" : @"清除字段";
+    _buttons[@"clear"].title = entry ? (_selected[@"axis"] ? @"撤回此条" : @"回滚此条") : @"清除字段";
     [self show:@"clear" when:field && editable enabled:ready && !_conflict];
     [self show:@"lock" when:field && (entry || editable) enabled:ready];
     [self show:@"evaluate" when:_pane == Memories enabled:ready && _selected];
@@ -461,6 +461,14 @@ static BOOL writable(NSDictionary *schema) {
         if (r[@"pair"]) _detail.string = [NSString stringWithFormat:@"%@ · %@ · v%@ · %@\n%@\n支持 %@ 条 · 反例 %@ 条 · %@",
             label(r[@"field_id"]),r[@"target"],r[@"version"],[r[@"state"] isEqual:@"active"] ? @"生效" : @"已撤回",
             valueText(pair),r[@"support"],r[@"contrary"],r[@"candidate_id"]];
+        if (r[@"axis"]) {
+            NSString *origin = @{@"self":@"栖光自身", @"shared":@"双方互动", @"owner":@"用户设定"}[r[@"origin"]];
+            _detail.string = [NSString stringWithFormat:@"%@ · %@ · %@%@\n%@\n支持 %@ 次 · 反例 %@ 次 · 置信度 %.0f%%%@",
+                origin,r[@"title"],[r[@"state"] isEqual:@"active"] ? @"已记录" : @"已撤回",
+                [r[@"locked"] boolValue] ? @" · 已锁定" : @"",valueText(pair),r[@"support"],r[@"contrary"],
+                [r[@"confidence"] doubleValue]*100,[r[@"excluded"] count] ?
+                    [@" · 不用于 " stringByAppendingString:[r[@"excluded"] componentsJoinedByString:@"、"]] : @""];
+        }
         [self editPair:pair key:r[@"id"]];
         if ([_reflectionBinding[@"continuous_memory"] boolValue] && [_reflectionBinding[@"character_id"] isEqual:_target] &&
             [@[@"expression_style",@"interaction_preference"] containsObject:r[@"id"]]) {

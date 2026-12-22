@@ -469,9 +469,9 @@ def complete_scores(query, candidates, scorer):
 
 
 @recall_timing.measured("rank")
-def natural_rank(index, text, objects, encoder, now, deadline):
+def natural_rank(index, text, objects, encoder, now, deadline, query=None):
     vector, literal, inventory, ranked, today = natural_recall.rank(
-        index, text, objects, encoder, now, deadline, complete_scores)
+        index, text, objects, encoder, now, deadline, complete_scores, query)
     seen, distinct = set(), []
     for entry in ranked:
         fields = entry.fields
@@ -672,8 +672,8 @@ class Recall:
                         self.ensure(store, access)
         if not index or not index.current(access, store.cognitive.clock()):
             return None
-        episodes, scores = ((), {}) if decision.recall else await self.episodes.lookup(self, store, request)
-        scores.update(await self.episodes.scenes(self, store, request))
+        episodes, scores, query = ((), {}, None) if decision.recall else await self.episodes.lookup(self, store, request)
+        scores.update(await self.episodes.scenes(self, store, request, query))
         if not index.count:
             if episodes or scores:
                 return Prepared(index, Ranking((), (), (), (), ()), request.user_input, decision, deadline, episodes, scores)
@@ -685,7 +685,7 @@ class Recall:
             cutoff = deadline - 0.025
             work = asyncio.get_running_loop().run_in_executor(
                 self.pool, recall_timing.queued(natural_rank), *args, self.worker.encoder,
-                now, cutoff)
+                now, cutoff, query)
             try:
                 ranking = await asyncio.wait_for(work, max(0, cutoff - time.monotonic()))
                 recall_timing.resumed()

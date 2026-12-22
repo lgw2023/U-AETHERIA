@@ -19,6 +19,7 @@ class Window:
     collaboration: set = field(default_factory=set)
     sessions: dict = field(default_factory=dict)
     signals: dict = field(default_factory=dict)
+    resonance: dict = field(default_factory=dict)
 
     def add(self, rowid, data):
         day, signal = data["day"], data.get("signals", {})
@@ -93,6 +94,13 @@ def window(store, scope, auth, now, blocked=None):
                 " AND original.binding_hash=g.binding_hash AND x.source_event_id IN (SELECT value FROM json_each(?)))",
                 (*scope, *auth[:3], now, now, json.dumps(sources))))
             for rowid, data in chunk:
+                # Keep only the newest pointer, even for friction or a veto.
+                # Selection revalidates both turns and never searches backwards.
+                cue = data.get("resonance")
+                if (cue and cue["axis"] in ("wit", "empathy") and
+                        data["binding"] == auth[2] and data["profile"] == auth[3]):
+                    axis = cue["axis"]
+                    cache.resonance[axis] = max(cache.resonance.get(axis, (0, 0)), (data["at"], rowid))
                 if (data["binding"] == auth[2] and data["profile"] == auth[3] and data["refs"]
                         and all(r["source"] not in blocked and admitted.get(r["source"]) == r["hash"] for r in data["refs"])):
                     cache.add(rowid, data)

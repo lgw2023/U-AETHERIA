@@ -154,7 +154,7 @@ class Archive(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(candidate["status"], "accepted")
         snap = await self.ask()
         self.assertIn("archive", snap.document["companionship"])
-        self.assertIn("先听环境声", str(snap.document["companionship"]["tone"]))
+        self.assertIn("先听环境声", str(snap.document["companionship"]["state"]))
         unrelated = await self.ask(replace(self.request, user_input="水彩画要留边吗？"))
         self.assertNotIn("先听环境声", str(unrelated.document))
         self.assertNotIn(self.lines[0].source, str(snap.document))
@@ -332,7 +332,7 @@ class Archive(unittest.IsolatedAsyncioTestCase):
             ledger.insert(self.persona, self.pair, 1, "energy", "{}", data, new_id(), self.now, "accepted")
         self.db.commit()
         changes = self.db.total_changes
-        self.assertIn("互动7天", str(project(self.store, self.request, self.now, True)[0]["tone"]))
+        self.assertIn("互动7天", str(project(self.store, self.request, self.now, True)[0]["state"]))
         self.assertIsNone(care.active(self.db, self.scope, self.now))
         self.assertEqual(changes, self.db.total_changes)
 
@@ -388,11 +388,11 @@ class Archive(unittest.IsolatedAsyncioTestCase):
                 # Rolling back the trait also withdraws its three support
                 # turns. The independently witnessed breakfast must survive.
                 self.assertNotIn("先听环境声", str(after))
-                self.assertIn("互动5天", str(after["tone"]))
+                self.assertIn("互动5天", str(after["state"]))
             else:
                 self.assertEqual(before["archive"][0], after["archive"][0])
-                self.assertIn("互动8天", str(after["tone"]))
-        self.assertIn("互动9天", str(before["tone"]))
+                self.assertIn("互动8天", str(after["state"]))
+        self.assertIn("互动9天", str(before["state"]))
         for row in self.db.execute("SELECT reason FROM evolution_candidates"):
             self.assertNotIn(event, row[0])
             self.assertNotIn(text, str(json.loads(row[0])))
@@ -410,13 +410,13 @@ class Archive(unittest.IsolatedAsyncioTestCase):
         for events in ([], [(3, 1, "contrary")], [(3, 1, "contrary")], [(4, 1, "reaffirm")],
                        [(3, 1, "contrary")]):
             prompt, receipt = feedback(events)
-            self.assertIn("先听环境声", str(prompt["tone"]))
-        self.assertNotIn("先听环境声", str((feedback([(4, 1, "contrary")]) or [{}])[0].get("tone")))
+            self.assertIn("先听环境声", str(prompt["state"]))
+        self.assertNotIn("先听环境声", str((feedback([(4, 1, "contrary")]) or [{}])[0].get("state")))
         self.assertFalse(live(self.store, self.scope, receipt, self.now))
         self.assertIn("淡出", self.persona.inspect(self.char, ids[0])["reason"])
         self.control("rollback", target_version=1)
         self.control("rollback", target_version=2)
-        self.assertNotIn("先听环境声", str((feedback([]) or [{}])[0].get("tone")))
+        self.assertNotIn("先听环境声", str((feedback([]) or [{}])[0].get("state")))
 
     def test_dual_dates(self):
         for literal, anchor, expected in (("昨晚", dict(days=-1), "2026-11-01"),

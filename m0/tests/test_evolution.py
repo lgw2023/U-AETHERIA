@@ -78,10 +78,10 @@ class Shadow(unittest.IsolatedAsyncioTestCase):
     async def test_projection_decay_control_and_pause(self):
         cid = self.run_proposal(answer())
         self.assertEqual(len(self.persona.inspect(self.char, cid)["evidence_refs"]), 2)
-        self.assertNotIn("精简", str((await self.ask()).document["companionship"]["tone"]))
+        self.assertNotIn("精简", str((await self.ask()).document["companionship"]["state"]))
         self.request = replace(self.request, user_input="今天通勤时间有点紧。")
         snap = await self.ask()
-        hints = str(snap.document["companionship"]["tone"])
+        hints = str(snap.document["companionship"]["state"])
         self.assertIn("精简", hints)
         self.assertIn("温柔", hints)
         self.assertNotIn("熟络", hints)

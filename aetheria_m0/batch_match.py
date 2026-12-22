@@ -34,9 +34,17 @@ def ledger(memory, scope, permission, now):
         ORDER BY i.id""",
         (*scope, memory.owner_actor(), permission, now, now),
     )
+    from .projection_gate import denied
+    blocked = denied(memory.db, scope)
+    excluded = {tuple(r) for r in memory.db.execute("""
+        SELECT l.memory_id,l.version FROM memory_source_links l JOIN memory_evidence e ON e.id=l.evidence_id
+        WHERE (l.owner_id,l.character_id)=(?,?) AND e.source_event_id IN (SELECT value FROM json_each(?))
+        """, (*scope, json.dumps(list(blocked))))} if blocked else set()
     entries = []
     for mid, version, kind, content, stance in rows:
         key = mid, version
+        if key in excluded:
+            continue
         try:
             if kind == "fact":
                 memory.usable_ids(scope, permission, memory=mid, version=version)

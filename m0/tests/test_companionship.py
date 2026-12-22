@@ -60,7 +60,7 @@ class Entries(unittest.IsolatedAsyncioTestCase):
 
     def tone(self, query, **kw):
         result = projection.project(self.store, replace(self.request, user_input=query), self.now, True, **kw)
-        return str(result[0]["tone"]) if result else ""
+        return str(result[0]["state"]) if result else ""
 
     def test_same_binding_renewal_and_metrics(self):
         from contextlib import redirect_stderr
@@ -242,6 +242,7 @@ class Entries(unittest.IsolatedAsyncioTestCase):
         lines = list(continuity.sources(self.store, self.request, continuity.grant(self.store, self.request)))[:4]
         stop, recent, trip, early = lines
         signal = dict(cooperate=False, humor=0, code="", event="none", boundary=stop.text, quote="",
+                      rule=dict(duration="persistent", anchor="不要了", axis="topic", topic="先揉泥再拉坯"),
                       valence=0, arousal=.3, confidence=.9)
         with self.db:
             ledger.apply(self.persona, self.pair, 1, lines, [stop],
@@ -375,7 +376,7 @@ class Entries(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(await worker.duplicate(alt, self.pair, 1))
         self.assertFalse(await worker.duplicate(dict(alt, target="剧本"), self.pair, 1))
         result = await self.ask(replace(self.request, user_input="早高峰坐地铁"))
-        self.assertIn("精简", str(result.document["companionship"]["tone"]))
+        self.assertIn("精简", str(result.document["companionship"]["state"]))
         result = await self.ask(replace(self.request, user_input="摄影册排版留白"))
         self.assertNotIn("柔和", str(result.document))
         self.assertNotIn("精简", str(result.document))

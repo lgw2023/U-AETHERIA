@@ -126,7 +126,7 @@ def natural_context(self, request, schema_query, prepared):
                 optional["care"] = block("care", (ContextUnit(*candidate),))
         from .evolution_projection import project
         guidance = project(self.store, request, timestamp, not conversation.units, off_scene=off_scene,
-                           scores=getattr(prepared, "episode_scores", None), conflicts=conflicts, incidental=incidental)
+                           scores=getattr(prepared, "episode_scores", None), conflicts=conflicts, incidental=incidental, decision=schema_query)
         if off_scene:
             optional["memory"] = block("memory", (
                 unit for unit in optional["memory"].units
@@ -134,7 +134,17 @@ def natural_context(self, request, schema_query, prepared):
                     ref["source_event_id"] in off_scene for ref in unit.reference["evidence"])))
         if guidance:
             optional["companionship"] = block("companionship", (ContextUnit(*guidance),))
-    if not restricted and route_memory_enabled(request.route) and getattr(prepared, "episodes", ()):
+    from .living_state import QUIET, intent
+    quiet = (not restricted and bool(request.user_input)
+             and intent(schema_query, getattr(prepared, "episode_scores", None), request.user_input) in QUIET)
+    if quiet:
+        # Remove the enclosing units before both budget selection and signing.
+        # An assistant turn may itself quote a joke or an old shared token.
+        optional.pop("care", None)
+        optional["conversation"] = conversation = block("conversation", (), available=conversation.available)
+        if "memory" in optional:
+            optional["memory"] = block("memory", ())
+    if not quiet and not restricted and route_memory_enabled(request.route) and getattr(prepared, "episodes", ()):
         from .continuity import valid_at_snapshot
         from .hybrid_recall import authority
         if (prepared.query == request.user_input and prepared.decision == schema_query

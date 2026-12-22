@@ -58,7 +58,10 @@ def sensitive_turn(text, *, assistant=False):
     from .local_disclosure import disclosure
     normalized = compact(text)
     joined = "".join(c for c in normalized if c.isalnum())
-    return bool(SENSITIVE.search(normalized) or SENSITIVE.search(joined) or _CREDENTIAL.search(normalized)
+    # Unicode digits, including spelled-out numeric contact details.
+    digits = "".join("0" if c.isnumeric() else c for c in joined)
+    contact = "电话" in joined and ("000" in digits or any(c.isdecimal() for c in joined))
+    return bool(contact or SENSITIVE.search(normalized) or SENSITIVE.search(joined) or _CREDENTIAL.search(normalized)
                 or disclosure(normalized, assistant=assistant) or any(
         word in joined for word in ("门禁", "验证码", "私密", "工资", "薪资", "确诊", "药量", "性病", "自残", "癌症")))
 
