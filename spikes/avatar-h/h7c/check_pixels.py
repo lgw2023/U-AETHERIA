@@ -5,6 +5,7 @@ import hashlib
 from pathlib import Path
 import subprocess
 
+import cv2 as cv
 import numpy as np
 
 
@@ -13,7 +14,31 @@ def require(ok, name):
         raise ValueError(name)
 
 
+def gestures(folder):
+    def shot(i):
+        return np.fromfile(folder / f"shot-{i}.bgra", np.uint8).reshape(1040,600,4)
+
+    for i in (570,706,801,930,1202,1330):
+        image = shot(i)
+        # Count isolated silhouette coverage, not highlights inside the hand.
+        _, _, stats, _ = cv.connectedComponentsWithStats((image[:,:,3] > 64).astype('uint8'))
+        islands = [area for x,y,_,_,area in stats[1:]
+                   if 224 < x < 400 and 333 < y < 460 and area < 10]
+        require(not islands, f"book silhouette F{i}")
+    pull, release, support = map(shot, (706,801,1330))
+    # A warm hand enters the upper corner while the dark cover is exposed.
+    require(pull[370:392,347:368,2].mean() > support[370:392,347:368,2].mean()+65,
+            "no raised hand")
+    require(pull[419:448,338:357,2].mean()+10 < support[419:448,338:357,2].mean(),
+            "grip stayed on cover")
+    require(release[367:386,288:302,1].mean() < 195, "page over chest star")
+    require(shot(2930)[416:450,365:398,2].mean() > 170 and
+            shot(3040)[416:450,365:398,2].mean() < 55, "palm stayed aloft")
+    print("six book silhouettes, raised grip, exposed cover, star, cheek release")
+
+
 def verify(folder, diagnostic, movie, result):
+    gestures(folder)
     with (folder / "frames.csv").open() as f:
         rows = list(csv.DictReader(f))
     require(len(rows) == 6024, "frame count")

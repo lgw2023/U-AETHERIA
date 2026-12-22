@@ -60,6 +60,17 @@ func posture() {
     precondition(m.head == Head(0,-2))
   }
   m.command(17,&r)
+  // No delay between releasing cheek pressure and lowering the forearm.
+  precondition(m.armDrop == 0)
+  var exit = m, probe = r
+  for step in 1...84 {
+    let before = exit.armDrop
+    advance(&probe,&exit,1)
+    precondition(exit.armDrop > before && exit.uniforms[1].z == Float(exit.armDrop))
+    if step == 1 { precondition(exit.contact < 1) }
+    if step == 62 { precondition(exit.armDrop > 0.82) } // F3040
+  }
+  precondition(exit.armDrop == 1)
   advance(&r,&m,55)
   m.resolve(&a,Head(12,2.5))
   precondition(m.head == Head(0,-2) && m.contact < 0.10)

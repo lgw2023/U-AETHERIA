@@ -14,9 +14,10 @@ struct Movement {
   }
   private var endpoint: Int { goal == .stand ? 0 : goal == .balance ? 90 : 180 }
   var contact: Double { ease(Double(rest-80)/64) }
+  var armDrop: Double { ease(Double(144-rest)/84) }
   var uniforms: [SIMD4<Float>] {
     [SIMD4(Float(ease(Double(squat)/180)), Float(book),Float(ease(Double(rest)/144)),Float(page)),
-     SIMD4(Float(contact),Float(ease(Double(rest-32)/48)),0,0)]
+     SIMD4(Float(contact),Float(ease(Double(rest-32)/48)),Float(armDrop),0)]
   }
 
   mutating func command(_ tag: Int,_ r: inout Reader) {

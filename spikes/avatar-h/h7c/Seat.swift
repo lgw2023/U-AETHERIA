@@ -15,11 +15,11 @@ struct Seat {
       snapshot(url.appendingPathExtension("sig"),128))
     let issuer = try P256.Signing.PublicKey(x963Representation:pub)
     try require(digest(pub) == "97ce487387e00854314735ab2cda952def6560d2ae486675296a237178507720" &&
-      digest(bytes) == "cd40adc1162bc4bb02cae971b48dc8714fe64744ce983d1330c849bbaac6d9b8" &&
+      digest(bytes) == "36ea76cf0f3c96a328f324b51db8b5e4f2dfbc14d5bb9c3bb45aec18209bdda8" &&
       issuer.isValidSignature(sig,for:bytes),"H7C issuer, signature or revision")
     let f = try JSONDecoder().decode(File.self,from:bytes)
-    let order = "rear seat front tail legs reading pinch bodice lap lean palm liftTail lift rearShin"
-    try require(f.names.joined(separator:" ") == order && f.rects.count == 14 &&
+    let order = "rear seat front tail legs reading pinch bodice lap lean palm liftTail lift rearShin support cover turnPinch turnRelease leaf"
+    try require(f.names.joined(separator:" ") == order && f.rects.count == 19 &&
       (1...16384).contains(f.tiles) && f.table.count <= 60000,"H7C manifest")
     var h = [SIMD4<Int32>](), i = 0, count = 0
     for r in f.rects {

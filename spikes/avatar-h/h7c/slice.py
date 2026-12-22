@@ -139,10 +139,10 @@ def parts(root):
     yield piece('rearShin',s,far_leg)
 
 
-def compile_tiles(root):
+def encode(layers):
     tiles,addresses,rects,names = [],[],[],[]
     seen = {}
-    for name,ox,oy,im in parts(root):
+    for name,ox,oy,im in layers:
         h,w = im.shape[:2]
         rects.append([ox,oy,w,h])
         names.append(name)
@@ -188,6 +188,6 @@ if __name__ == '__main__':
     p.add_argument('anchors',type=Path)
     p.add_argument('out',type=Path)
     args = p.parse_args()
-    result = compile_tiles(args.anchors)
+    result = encode(parts(args.anchors))
     with args.out.open('x') as out:
         json.dump(result,out,separators=(',',':'))

@@ -89,7 +89,7 @@ func verify(_ player: StageH6,_ body: Wardrobe,_ dir: URL) throws {
           }
           if movie {
             try FileHandle.standardOutput.write(contentsOf:raw)
-            if [45,106,187,360,570,706,801,930,1202,1330,1900,2690,2930,3040,3250].contains(frame) {
+            if [45,106,187,360,570,706,801,930,1202,1330,1900,2690,2930,3018,3026,3034,3040,3048,3054,3250].contains(frame) {
               try raw.write(to:dir.appendingPathComponent("shot-\(frame).bgra"))
             }
           } else if matrix {
