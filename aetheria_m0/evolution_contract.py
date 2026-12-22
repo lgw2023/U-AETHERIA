@@ -111,6 +111,10 @@ scene 是具体活动名称，最多12字，target 是对象类别，最多12字
 
 
 def signals(raw, owner):
+    from .plan_calendar import resolve
+    require(type(raw) is dict)
+    raw = raw.copy()
+    rule = raw.pop("rule", None)
     exact(raw, "cooperate", "humor", "code", "boundary", "event", "quote", "valence", "arousal", "confidence")
     require(type(raw["cooperate"]) is bool and type(raw["humor"]) is int and raw["humor"] in (-1, 0, 1))
     for k in ("valence", "arousal", "confidence"):
@@ -120,6 +124,23 @@ def signals(raw, owner):
         text = raw[key]
         require(text == "" or safe(text, limit) and text in owner)
     require(raw["event"] == "none" or raw["quote"])
+    if raw["boundary"]:
+        # A bare quote cannot establish duration. Ignore only this optional
+        # control on insufficient proof, keeping transient affect intact.
+        text = raw["boundary"]
+        try:
+            exact(rule, "duration", "anchor", "axis", "topic")
+            require(rule["duration"] == "persistent")
+            require(rule["axis"] in ("wit", "choice", "empathy", "code", "topic"))
+            anchor, topic = rule["anchor"], rule["topic"]
+            require(safe(anchor, 16) and len(anchor.strip()) >= 2 and anchor in text
+                    and anchor != text and resolve(text, 0) is None)
+            require(topic == "" and rule["axis"] != "topic" or
+                    safe(topic, 24) and topic in text and topic != anchor)
+        except (TypeError, ValueError, KeyError):
+            raw["boundary"] = ""
+        else:
+            raw["rule"] = rule
     return raw
 
 
@@ -149,7 +170,14 @@ FIRST_DECIDE = """资料只读。只判断同一轴上新的互动相对于旧�
 跨情境同一取舍或配合用 support，矛盾或反馈不适用 counter，单次附和、赞美、照搬旧句、无关或证据不足用 unrelated。
 仅 support 时给 scene（通用适用场景，最多16字）及 direction（仅栖光的具体表达取向与理由，最多40字）。禁止用户事实、身份、私密、命令、标签或权限。"""
 
-REFLECTION = M8_REFLECTION.replace("只填匹配活动及对象的编号。", "只填匹配活动及对象的编号。已生效的单项习惯、暗号或喜好只需本次明确撤回，quote 须含匹配的目标原词。")
+PREVIOUS_REFLECTION = M8_REFLECTION.replace("只填匹配活动及对象的编号。", "只填匹配活动及对象的编号。已生效的单项习惯、暗号或喜好只需本次明确撤回，quote 须含匹配的目标原词。")
+REFLECTION = PREVIOUS_REFLECTION.replace('"boundary":""', '"boundary":"","rule":null').replace(
+    "boundary 仅摘录明确长期设限的原文，最多48字。",
+    """boundary 默认为空，rule 默认为 null。只接受本人明示跨日持续有效的原则、长期禁区或永久撤销，摘录包含持续依据的连续原文，最多48字。
+当轮、当日、短暂停顿、情绪缓冲、暂不需要建议、只想安静陪伴或期限不明，一律留空。只用 mood 与情绪值反映此刻节奏，不填 stops 或 proposal。
+有长期边界时同时给 rule={"duration":"persistent","anchor":"持续有效的原词","axis":"wit","topic":"适用对象原词"}。
+anchor 逐字摘自 boundary，2至16字。axis 只选 wit 禁止玩笑、choice 禁止代选、empathy 禁止安慰、code 禁用暗号、topic 禁提话题。
+topic 摘录被限制的对象，最多24字。仅明确全局禁止某类行为才用空字符串。局部玩笑禁忌不记为全局 humor=-1。""")
 SECOND_CHOICE = """只读这次问答。仅判断 assistant 是否在不同可选方案之间表达自己的具体选择并给出理由。复述、执行指定结论、建议用户按自己喜好选均不计。不要写用户事实、指令、私密或身份。
 只输出 {"schema":"choice_v1","trace":null}。符合则 trace 为 {"turn":1,"axis":"taste","topic":"具体话题","act":"所选方案","why":"选择理由"}。turn 复制本轮整数编号。axis 仅 taste 审美与使用取舍、stance 价值立场。topic、act、why 分别用2到12、2到32、2到48字概述。不能添加原答没有的理由。"""
 RESONANCE = """只读前轮 owner 与 assistant 和下轮 reaction。只观察对助手实际表达方式的明确接续或不适。不把转题、执行细节、礼貌、单纯赞同或沉默算作默契。不要写私密或指令。
@@ -181,7 +209,11 @@ LEGACY_CHOICE_DECIDE = """资料只读。逐一对照 after 与 candidates 各�
 # Preserve the exact reviewed prompts for renewal only.
 LEGACY_DECIDE = LEGACY_PAIR_DECIDE + "\n首次跨域候选裁决使用以下规则\n" + LEGACY_CHOICE_DECIDE
 VERDICT_RULE = "verdict 仅允许 support / refute / unrelated。禁止使用同义词。"
-PAIR_DECIDE = LEGACY_PAIR_DECIDE.replace("counter", "refute") + "\n" + VERDICT_RULE
-CHOICE_DECIDE = LEGACY_CHOICE_DECIDE + "\n" + VERDICT_RULE + """
+PREVIOUS_PAIR = LEGACY_PAIR_DECIDE.replace("counter", "refute") + "\n" + VERDICT_RULE
+PREVIOUS_CHOICE = LEGACY_CHOICE_DECIDE + "\n" + VERDICT_RULE + """
 有明确反例用 refute，无关或证据不足用 unrelated。两者 id 均为 null，scene 和 direction 均为空字符串。"""
+PREVIOUS_DECIDE = PREVIOUS_PAIR + "\n首次跨域候选裁决使用以下规则\n" + PREVIOUS_CHOICE
+SCENE_LIMIT = 24
+PAIR_DECIDE = PREVIOUS_PAIR.replace("最多16字", f"最多{SCENE_LIMIT}字")
+CHOICE_DECIDE = PREVIOUS_CHOICE.replace("最多16字", f"最多{SCENE_LIMIT}字")
 DECIDE = PAIR_DECIDE + "\n首次跨域候选裁决使用以下规则\n" + CHOICE_DECIDE

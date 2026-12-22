@@ -6,7 +6,7 @@ import sqlite3
 from . import organic, projection_gate, format_retry, growth_metrics, chapters, continuity, evolution_ledger as ledger
 from .batch_memory import day
 from .cognitive import LiveMemoryContextRequest
-from .evolution_contract import REFLECTION, MODEL, SCHEMA, SURFACE, corrections, parse
+from .evolution_contract import REFLECTION, MODEL, SCHEMA, SURFACE, corrections, parse, signals
 from .hybrid_recall import epoch
 from .identity import Rejected
 from .memory import digest
@@ -384,6 +384,11 @@ class Worker:
                 if result.get("proposal") and await self.duplicate(result["proposal"], scope, permission[0]):
                     result["proposal"] = None
                 reviews = []
+                if isinstance(result.get("signals"), dict) and result["signals"].get("boundary"):
+                    try:
+                        result["signals"] = signals(result["signals"], focus[0].text)
+                    except (TypeError, ValueError, KeyError):
+                        result["signals"] = None
                 if (payload["mode"] == "reflect" and not result.get("stops") and not result["corrections"]
                         and not (isinstance(result.get("signals"), dict) and result["signals"].get("boundary"))):
                     for kind, turn in (("choice", focus[0]), ("resonance", self.previous)):

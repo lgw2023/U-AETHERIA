@@ -5,7 +5,7 @@ import json
 
 from . import evolution_ledger as ledger, persona_entries as entries, projection_gate
 from .evidence_verifier import exact, record, require
-from .evolution_contract import ACTIVITIES, SENSES, safe
+from .evolution_contract import ACTIVITIES, SCENE_LIMIT, SENSES, safe
 from .memory import digest
 
 SELF = {"taste", "stance"}
@@ -230,7 +230,7 @@ def verdict(raw, candidates=None):
         else:
             require(data["verdict"] in ("refute", "unrelated") and data["id"] is None)
     if data["verdict"] == "support":
-        require(safe(data["scene"], 16) and safe(data["direction"], 40))
+        require(safe(data["scene"], SCENE_LIMIT) and safe(data["direction"], 40))
     else:
         require(data["verdict"] in ("refute", "unrelated") and not data["scene"] and not data["direction"])
     return data
@@ -319,5 +319,7 @@ def explicit(persona, scope, permission, result, line, now):
     for k, axis in (("boundary", "limit"), ("code", "code")):
         text = signal[k]
         if text and current(persona, scope, axis, text) is None:
-            publish(persona, scope, permission, axis, text, LABELS[axis],
-                    [dict(day=line.day, refs=[line.ref()])], [], now, now, text)
+            sample = dict(day=line.day, refs=[line.ref()])
+            if axis == "limit":
+                sample["rule"] = signal["rule"]
+            publish(persona, scope, permission, axis, text, LABELS[axis], [sample], [], now, now, text)

@@ -105,7 +105,7 @@ def _project(store, request, now, opening, off_scene, scores, conflicts, inciden
         return
     version = persona.current(scope)
     choices, refs, summaries = [], {}, {}
-    limits, tokens = {}, {}
+    limits, tokens, rules = {}, {}, {}
     pending = db.execute("""SELECT 1 FROM memory_inbox n JOIN continuous_grants g ON g.id=n.grant_id
                             WHERE g.binding_hash=? AND n.state IN ('pending','running') LIMIT 1""", (auth[2],)).fetchone()
 
@@ -179,6 +179,8 @@ def _project(store, request, now, opening, off_scene, scores, conflicts, inciden
             deep |= bool(meta.get("chapter") or axis)
             if axis in ("limit", "code"):
                 (limits if axis == "limit" else tokens)[meta["target"]] = item["value"]
+                if axis == "limit" and not entry["manual"] and meta["samples"][0].get("rule"):
+                    rules[item["value"]] = meta["samples"][0]["rule"]
             else:
                 score = (scores or {}).get(("scene", entry["id"], entry["version"]), 0.)
                 kind = axis or ("light" if item["value"] == SURFACE["expression_style"]["light"] else
@@ -232,6 +234,7 @@ def _project(store, request, now, opening, off_scene, scores, conflicts, inciden
             refs.update((r["source"], r) for d in chosen for r in d["refs"])
     social = relationship.profile(observations, now)
     cache.totals(social)
+    social["rules"].update(rules)
     social["boundaries"] = dict.fromkeys(limits.get(k, k) for k in (*limits, *social["boundaries"]))
     if query:
         for code in dict.fromkeys(tokens.get(k, k) for k in (*tokens, *social["codes"])):
@@ -243,7 +246,7 @@ def _project(store, request, now, opening, off_scene, scores, conflicts, inciden
         need = "subdued"
     axis = living_state.AXIS.get(need)
     until = cache.until
-    if axis and not conflicts and not social["boundaries"] and (axis != "wit" or social["humor"] >= 0):
+    if axis and not conflicts and (axis != "wit" or social["humor"] >= 0):
         evidence = resonance(persona, scope, auth, cache, axis, now, withdrawn)
         if evidence:
             candidate, pair, expires = evidence

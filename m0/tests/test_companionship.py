@@ -242,6 +242,7 @@ class Entries(unittest.IsolatedAsyncioTestCase):
         lines = list(continuity.sources(self.store, self.request, continuity.grant(self.store, self.request)))[:4]
         stop, recent, trip, early = lines
         signal = dict(cooperate=False, humor=0, code="", event="none", boundary=stop.text, quote="",
+                      rule=dict(duration="persistent", anchor="不要了", axis="topic", topic="先揉泥再拉坯"),
                       valence=0, arousal=.3, confidence=.9)
         with self.db:
             ledger.apply(self.persona, self.pair, 1, lines, [stop],

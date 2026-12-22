@@ -84,11 +84,26 @@ def relevant(axis, need):
     return axis not in AXIS.values() or AXIS.get(need) == axis
 
 
+def conflicts(axis, text, query, rules):
+    """Only an applicable veto can remove a candidate, never its siblings."""
+    kind = ("choice" if axis in SELF else "wit" if axis == "light" else
+            "empathy" if axis == "listen" else axis)
+    for rule in rules:
+        topic = rule["topic"]
+        if topic and topic not in query and topic not in text:
+            continue
+        if rule["axis"] in ("topic", kind) or rule["axis"] == "wit" and kind == "code":
+            return True
+    return False
+
+
 def combine(need, social, affect, choices, query):
     """One priority decision. A distance cue cannot reopen a closed topic."""
     limits = list(social["boundaries"])
     quiet = need in ("hurt", "subdued")
-    restrained = limits or quiet or social["humor"] < 0
+    restrained = quiet or social["humor"] < 0
+    scoped = social.get("rules", {})
+    rules = [scoped[key] for key in limits if key in scoped]
     result = {}
     if limits:
         result["boundary"] = "；".join(limits[:8])
@@ -103,12 +118,12 @@ def combine(need, social, affect, choices, query):
         result["rhythm"] = affect[0]
     if social["days"] >= 3:
         result["distance"] = f'相识互动{social["days"]}天，自然放松'
-    if limits:
-        return result
     if social["humor"] < 0 and not quiet:
         result["rhythm"] = "收住玩笑"
     ranked = []
     for axis, text, exact, score in choices:
+        if conflicts(axis, text, query, rules):
+            continue
         if axis in ("core_trait", "values", "self_definition", "boundaries"):
             if not quiet:
                 result.setdefault("principle", text)

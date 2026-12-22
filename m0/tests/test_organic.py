@@ -78,8 +78,8 @@ class Paired(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(await organic.match(self.persona, self.pair, echoed, self.now))
 
     def test_legacy_chapter_cut_requires_explicit_renewal(self):
-        for prompt in (chapters.LEGACY_DECIDE, chapters.LEGACY_PAIR_DECIDE):
-            old = digest([chapters.SCHEMA, chapters.INSTRUCTION, chapters.REFLECTION, chapters.CHOICE,
+        for prompt in (chapters.PREVIOUS_DECIDE, chapters.LEGACY_DECIDE, chapters.LEGACY_PAIR_DECIDE):
+            old = digest([chapters.SCHEMA, chapters.INSTRUCTION, chapters.PREVIOUS_REFLECTION, chapters.CHOICE,
                           chapters.RESONANCE, prompt, "test", ledger.MODEL, chapters.THINKING])
             with self.db:
                 care.write(self.db, self.scope, "chapters", approval=old, after=65)
@@ -150,7 +150,7 @@ class Paired(unittest.IsolatedAsyncioTestCase):
         for need in ("rest","hurt","lookup"):
             self.assertNotIn("有趣", str(combine(need, social, [], cues, "test")))
         self.assertIn("有趣", str(combine("play", social, [], cues, "test")))
-        social.update(boundaries={"有明确界限":1})
+        social.update(boundaries={"以后别开玩笑":1}, rules={"以后别开玩笑":dict(axis="wit", topic="")})
         self.assertNotIn("有趣", str(combine("play", social, [], cues, "test")))
 
     async def test_forget_one_link_hides_choice_and_alias(self):
@@ -500,3 +500,103 @@ class Paired(unittest.IsolatedAsyncioTestCase):
                 with self.subTest(query=query):
                     scores = evolution_projection.scene_vectors(encoder, domains, cache, query)
                     self.assertEqual(living_state.intent(None, scores, query), route)
+
+    def reflect_limit(self, text, rule=None, humor=0):
+        scope = scopes_card(self.store, self.char)
+        self.add(scope, self.open_scope(scope), text)
+        self.open_scope(self.scope)
+        grant = continuity.grant(self.store, self.request)
+        line = next(r for r in continuity.sources(self.store, self.request, grant) if r.text == text)
+        signal = dict(code="", boundary=text, rule=rule, humor=humor, cooperate=False, event="none",
+                      quote="", valence=-.4, arousal=.2, confidence=.8)
+        result = dict(summary=text, positive=False, mood="warm", corrections=set(), signals=signal)
+        with self.db:
+            ledger.apply(self.persona, self.pair, 1, [line], [line], result, self.now)
+            organic.explicit(self.persona, self.pair, 1, result, line, self.now)
+        return line
+
+    def test_temporary_affect_cannot_become_a_limit(self):
+        for text, rule in (
+                ("今天先不想对策", None),
+                ("今天先不想对策。", dict(duration="persistent", anchor="今天", axis="choice", topic="")),
+                ("这会儿先歇会儿", dict(duration="turn", anchor="这会儿", axis="topic", topic="歇会儿")),
+                ("今晚只想安静坐两分钟", dict(duration="persistent", anchor="以后", axis="wit", topic=""))):
+            line = self.reflect_limit(text, rule)
+            signal = next(d["signals"] for _, _, d in ledger.observations(self.db, self.pair)
+                          if d["source"] == line.source)
+            self.assertEqual(signal["boundary"], "")
+            self.assertEqual(signal["valence"], -.4)
+            self.assertFalse(list(entries.items(self.persona, self.pair, 1)))
+
+    async def test_scoped_limit_survives_quiet_and_spares_unrelated_personality(self):
+        from aetheria_m0 import evolution_projection as ep
+        from aetheria_m0.schema_v2 import Decision
+        await self.grow()
+        for axis in ("wit", "empathy"):
+            self.interaction(2, "排练", "先坐坐", "不着急", axis=axis)
+        text = "以后别拿我家人开玩笑"
+        line = self.reflect_limit(text, dict(duration="persistent", anchor="以后", axis="wit", topic="家人"), -1)
+        limit, = (e for e in entries.items(self.persona, self.pair, 1) if e["axis"] == "limit")
+        now = now_ms()+100
+
+        def project(need, query):
+            return ep.project(self.store, replace(self.request, user_input=query), now, True,
+                              scores={("need", need): .8})
+
+        card, proof = project("choose", "两张照片你会选哪张")
+        self.assertIn("choice", card["state"])
+        self.assertNotIn("distance", card["state"])
+        self.assertEqual(card["state"]["boundary"], text)
+        self.assertTrue(ep.live(self.store, self.scope, proof, now))
+        for need, query, axis in (("play", "给橘猫封个官", "wit"), ("hurt", "跟家人吵架了", "empathy")):
+            card, _ = project(need, query)
+            self.assertEqual(card["state"]["approach"], ep.APPROACH[axis])
+            self.assertEqual(card["state"]["boundary"], text)
+        card, _ = project("play", "给家人编个段子")
+        self.assertNotIn("approach", card["state"])
+        self.assertEqual(card["state"]["boundary"], text)
+        for need, query, rhythm in (("rest", "我先歇会儿，等会再聊。", "安静留白"),
+                                    ("sit", "试印失败了，陪我坐坐", "安静陪伴")):
+            req = replace(self.request, user_input=query)
+            ready = await self.engine.prepare(self.store, req, Decision())
+            snap = self.store.cognitive.build_live_memory(req, schema_query=Decision(), prepared=replace(
+                ready, episode_scores={("need", need): .8}))
+            self.assertFalse({"episodes", "care", "memory"} & snap.document.keys())
+            self.assertEqual(snap.document["turns"], [])
+            self.assertEqual(snap.document["companionship"], dict(recent=[], state=dict(boundary=text, rhythm=rhythm)))
+        self.control("rollback", entry_id=limit["id"])
+        self.assertIn(line.source, projection_gate.denied(self.db, self.pair))
+        self.assertFalse(ep.live(self.store, self.scope, proof, now))
+        self.store._experience = None
+        self.assertNotIn(text, str(project("play", "给家人编个段子")[0]))
+
+    def test_organic_scene_roundtrip(self):
+        from aetheria_m0 import evolution_projection as ep
+        for size in (17, 24, 25):
+            scene = "装订" + "纸" * (size-2)
+            raw = json.dumps(dict(schema="organic_v1", verdict="support", scene=scene, direction="保留手工质感"))
+            if size == 25:
+                with self.assertRaises(ValueError):
+                    organic.verdict(raw)
+                continue
+            decision = organic.verdict(raw)
+            sample = dict(day=self.lines[0].day, refs=[self.lines[0].ref()])
+            with self.db:
+                self.assertTrue(organic.publish(self.persona, self.pair, 1, "wit", decision["direction"],
+                                                decision["scene"], [sample], [], self.now, self.now, scene))
+            card, _ = ep.project(self.store, replace(self.request, user_input=scene), self.now, True,
+                                 scores={("need", "play"): .8})
+            self.assertIn(scene, card["state"]["approach"])
+
+    def test_rule_filters_only_conflicting_candidates(self):
+        from aetheria_m0.living_state import combine
+        text = "往后聊摄影别替我做决定"
+        rule = dict(axis="choice", topic="摄影")
+        social = dict(boundaries={text: 1}, rules={text: rule}, days=3, humor=0)
+        cues = [("taste", "摄影首选柔光", True, .9), ("taste", "留些空间", False, .7)]
+        self.assertEqual(combine("choose", social, [], cues, "挑插画"),
+                         dict(boundary=text, choice="留些空间"))
+        self.assertNotIn("choice", combine("choose", social, [], cues, "摄影选哪个"))
+        self.assertIn("distance", combine("choose", social, [], cues, "摄影选哪个"))
+        rule.update(axis="topic")
+        self.assertNotIn("approach", combine("play", social, [], [("wit", "摄影梗", True, .8)], "来个笑话"))
