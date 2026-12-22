@@ -72,6 +72,9 @@ async def run(path):
                 snap = store.cognitive.build_live_memory(req, schema_query=decision, prepared=prepared)
                 ns, spans = timer.finish()
                 assert sum(spans.values()) == ns
+                if i:
+                    assert all(spans.get(k, 0) > 0 for k in (
+                        "dispatch", "resume", "embedding", "scene", "rank", "memory", "companionship"))
                 elapsed = ns / 1e6
                 timing["exclusive_ns"] = spans
             print(json.dumps(dict(us=round(elapsed*1000), **timing)), file=sys.stderr)

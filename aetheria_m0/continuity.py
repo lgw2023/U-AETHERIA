@@ -8,7 +8,7 @@ import json
 from pathlib import Path
 import sqlite3
 
-from . import projection_gate
+from . import projection_gate, recall_timing, growth_metrics
 from .memory import digest
 from .natural_recall import pairs
 from .turn_privacy import current_only, sensitive_turn
@@ -342,7 +342,6 @@ class Episodes:
             return {}
         entries = [(("scene", item["id"], item["version"]), item["domain"])
                    for item in items(store.persona, scope, permission[0]) if item["state"] == "active"]
-        from . import recall_timing, growth_metrics
         from .living_state import DOMAINS
         self.domains = {key: self.domains[key] for key, _ in entries if key in self.domains}
         entries.extend((("need", name), domain) for name, domain in DOMAINS.items())
@@ -367,11 +366,11 @@ class Episodes:
         query = None
         if self.vectors and engine.worker.encoder is not None:
             future = asyncio.get_running_loop().run_in_executor(
-                engine.foreground, engine.worker.encoder.embed, request.user_input, True)
+                engine.foreground, recall_timing.queued(engine.worker.encoder.embed), request.user_input, True)
             try:
                 query = await asyncio.wait_for(future, .025)
+                recall_timing.resumed()
             except TimeoutError:
-                from . import growth_metrics
                 growth_metrics.event("query_timeout")
             except (ValueError, RuntimeError, OSError):
                 pass
