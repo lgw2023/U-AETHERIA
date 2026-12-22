@@ -5,7 +5,7 @@ import json
 
 from . import care, evolution_ledger as ledger
 from .evidence_verifier import exact, record, require, string
-from .evolution_contract import (DEEP, REFLECTION, DECIDE, CHOICE, RESONANCE, M8_REFLECTION,
+from .evolution_contract import (DEEP, REFLECTION, DECIDE, M10A_DECIDE, CHOICE, RESONANCE, M8_REFLECTION,
                                  PAIR_DECIDE, CHOICE_DECIDE, LEGACY_DECIDE, LEGACY_PAIR_DECIDE,
                                  PREVIOUS_REFLECTION, PREVIOUS_DECIDE, FIRST_REFLECTION, FIRST_DECIDE,
                                  SECOND_CHOICE, SECOND_DECIDE, safe)
@@ -55,6 +55,8 @@ def reviewed_cut(db, scope, binding):
         return
     if row.get("approval") in (
             approval(binding),
+            digest([SCHEMA, INSTRUCTION, REFLECTION, CHOICE, RESONANCE, M10A_DECIDE,
+                    binding, ledger.MODEL, THINKING]),
             digest([SCHEMA, INSTRUCTION, PREVIOUS_REFLECTION, CHOICE, RESONANCE, PREVIOUS_DECIDE,
                     binding, ledger.MODEL, THINKING]),
             digest([SCHEMA, INSTRUCTION, PREVIOUS_REFLECTION, CHOICE, RESONANCE, LEGACY_DECIDE,

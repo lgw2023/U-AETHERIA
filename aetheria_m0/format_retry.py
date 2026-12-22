@@ -45,7 +45,7 @@ def shape(kind, obj):
                 return False
             keys.remove("id")
         return (keys == {"verdict", "scene", "direction"} and all(type(obj[k]) is str for k in keys)
-                and obj["verdict"] in ("support", "refute", "unrelated"))
+                and obj["verdict"] in ("support", "refute", "unrelated", "abstain"))
     if kind == "extraction":
         return keys == {"items"} and type(obj["items"]) is list and len(obj["items"]) <= MAX_ITEMS
     if kind == "chapters":
@@ -98,7 +98,7 @@ def failure(kind, raw, *, candidates=None):
             # A malformed enum can be repaired, never a negative vote or a
             # foreign source ID. Inspect every occurrence, even shadowed keys.
             if kind == "organic":
-                if k == "verdict" and v in ("refute", "unrelated", "counter", "boundary", "privacy"):
+                if k == "verdict" and v in ("refute", "unrelated", "abstain", "counter", "boundary", "privacy"):
                     veto = True
                 if k == "privacy" and v:
                     veto = True

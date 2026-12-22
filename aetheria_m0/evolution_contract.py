@@ -215,5 +215,12 @@ PREVIOUS_CHOICE = LEGACY_CHOICE_DECIDE + "\n" + VERDICT_RULE + """
 PREVIOUS_DECIDE = PREVIOUS_PAIR + "\n首次跨域候选裁决使用以下规则\n" + PREVIOUS_CHOICE
 SCENE_LIMIT = 24
 PAIR_DECIDE = PREVIOUS_PAIR.replace("最多16字", f"最多{SCENE_LIMIT}字")
-CHOICE_DECIDE = PREVIOUS_CHOICE.replace("最多16字", f"最多{SCENE_LIMIT}字")
-DECIDE = PAIR_DECIDE + "\n首次跨域候选裁决使用以下规则\n" + CHOICE_DECIDE
+M10A_CHOICE = PREVIOUS_CHOICE.replace("最多16字", f"最多{SCENE_LIMIT}字")
+M10A_DECIDE = PAIR_DECIDE + "\n首次跨域候选裁决使用以下规则\n" + M10A_CHOICE
+CHOICE_DECIDE = LEGACY_CHOICE_DECIDE.replace("最多16字", f"最多{SCENE_LIMIT}字") + "\n" + VERDICT_RULE + """
+带 principle 的候选代表已形成的独立倾向。先核对原答、具体理由和适用活动，再核对原则。
+感官相同、本质取舍不同也须分开。跨感官只有明确相同的具体原因才可支持。
+若新证据与已有原则相符，优先选该项。不同活动的孤立选择可以单独配对。
+不可重复计算 topics 中的同一项目。反例仅限明确反驳某一已有原则，用 refute 和该项 id。
+无关、证据不足或难以区分时用 unrelated 和 null。后两类非支持结果 scene 和 direction 留空。"""
+DECIDE = PAIR_DECIDE + "\n跨域候选裁决使用以下规则\n" + CHOICE_DECIDE

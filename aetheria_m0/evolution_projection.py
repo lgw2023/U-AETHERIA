@@ -175,6 +175,11 @@ def _project(store, request, now, opening, off_scene, scores, conflicts, inciden
             support = ledger.live_originals(db, scope, auth, meta["refs"], now)
             if any(k in text for text in support.values() for k in conflicts):
                 continue
+        score = (scores or {}).get(("scene", entry["id"], entry["version"]), 0.)
+        if axis in organic.SELF and not entry["manual"]:
+            score = living_state.affinity(meta["samples"], scores, score)
+            if score is None:
+                continue
         if include(meta):
             traits.append([candidate["id"], candidate["version"]])
             deep |= bool(meta.get("chapter") or axis)
@@ -183,14 +188,14 @@ def _project(store, request, now, opening, off_scene, scores, conflicts, inciden
                 if axis == "limit" and not entry["manual"] and meta["samples"][0].get("rule"):
                     rules[item["value"]] = meta["samples"][0]["rule"]
             else:
-                score = (scores or {}).get(("scene", entry["id"], entry["version"]), 0.)
                 kind = axis or ("light" if item["value"] == SURFACE["expression_style"]["light"] else
                                 "listen" if item["value"] == SURFACE["interaction_preference"]["listen"] else field)
                 hint = scene_hint(item["scene"], item["value"])
                 if axis in organic.SELF and not entry["manual"]:
                     examples = [s["act"] + "，" + s["why"] for s in organic.representatives(meta["samples"])]
                     hint = item["value"].rstrip("。") + "。过往取舍：" + "；".join(examples)
-                choices.append((kind, hint, item["scene"] in query, score))
+                exact = item["scene"] in query and (axis not in organic.SELF or entry["manual"])
+                choices.append((kind, hint, exact, score))
             on_scene.update(meta["support"])
     topics = {}
     archive = chapters.project(db, scope, query, include, originals, off_scene, scores, conflicts,

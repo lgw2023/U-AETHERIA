@@ -1,5 +1,6 @@
 """Resolve competing speech choices locally, without changing factual recall."""
 from .organic import SELF
+from .evolution_contract import ACTIVITIES
 
 # Semantic domains in the existing local encoder. No text-pattern dispatch.
 BASE = {"rest": "暂停聊天，安静休息，疲惫想缓一缓", "hurt": "伤心受挫，失落倾诉，想被理解",
@@ -26,6 +27,38 @@ DOMAINS = {**BASE,
            "plans": "人生决定，如何选择工作方向和职业规划",
            "mood": "我今天很难过，明明很失落却还要假装没事",
            "past": "你还记得我们上次说过的那句话吗，回忆当时的事"}
+
+
+# Static prototypes share the warm query vector and the existing scene budget.
+SENSORY = {
+    "visual": "视觉，画面构图与色彩，照片、插画、海报、排版、空间布局",
+    "audio": "听觉，听音乐、声音与音色，现场录音、配乐和背景音效",
+    "touch": "触觉，手指抚摸材质的手感，手工纸张、布料和纹理",
+    "smell": "嗅觉，闻到的味道，香水、香气、气味",
+    "flavor": "味觉，食物和饮料的口味，酸甜苦辣",
+    "motion": "身体动作、运动、舞蹈、节奏与平衡",
+    "concept": "抽象观念、价值与判断标准",
+}
+DOMAINS.update(media_task="把照片或录音文件发给别人，转存下载，调整音量",
+               media_info="录音棚的地址和营业时间，音乐著作或照片的来源",
+               media_chat="最近听了录音，拍了照片，随口分享日常经历")
+DOMAINS.update(("sense/" + key, text) for key, text in SENSORY.items())
+DOMAINS.update(("activity/" + key, text) for key, text in ACTIVITIES.items())
+
+
+def affinity(samples, scores, scene):
+    """Require domain evidence even after the best matching sibling disappears."""
+    def score(key):
+        return (scores or {}).get(("need", key), 0.)
+    senses = {s["sense"] for s in samples if s.get("sense") in SENSORY}
+    if not senses:
+        return scene  # Legacy entries have no classified observations.
+    sensory = max(score("sense/" + k) for k in senses)
+    strongest = max(score("sense/" + k) for k in SENSORY)
+    activity = max(score("activity/" + s["activity"]) for s in samples)
+    if max(sensory, activity) < .37 or sensory < strongest - .045:
+        return None
+    return .65 * sensory + .25 * activity + .10 * scene
 
 
 def intent(decision, scores, query):
@@ -64,7 +97,8 @@ def intent(decision, scores, query):
     design = max(values[k] for k in ("choose", "layout", "sound", "taste"))
     if values["choose"] >= .38:
         design = max(design, values["photo"])
-    if (design >= .47 and design > max(recall, values["habit"] + .04) and
+    logistics = max(values[k] for k in ("media_task", "media_info", "media_chat"))
+    if (design >= .47 and design > max(recall, values["habit"] + .04, logistics + .02) and
             max(values["style"], values["layout"], values["sound"], values["choose"]) >= .40):
         return "choose"
     if (play >= .42 and play > max(design, mood, values["ordinary"], recall, values["sit"], values["photo"])
@@ -136,7 +170,11 @@ def combine(need, social, affect, choices, query):
         specific = axis in SELF or axis in ("wit", "empathy")
         ranked.append((int(specific), int(exact), score, axis, text))
     if ranked:
-        _, _, _, axis, text = max(ranked)
+        ranked.sort(key=lambda item: item[:3], reverse=True)
+        _, exact, score, axis, text = ranked[0]
+        if (axis in SELF and len(ranked) > 1 and ranked[1][3] in SELF
+                and exact == ranked[1][1] and score - ranked[1][2] < .015):
+            return result
         if axis in SELF:
             result.pop("distance", None)
             if not restrained:
