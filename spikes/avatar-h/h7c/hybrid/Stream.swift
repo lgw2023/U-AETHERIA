@@ -9,7 +9,8 @@ final class Stream {
   let reader:AVAssetReader, output:AVAssetReaderTrackOutput, session:VTDecompressionSession
   let cache:CVMetalTextureCache
   private(set) var index = -1
-  private(set) var views = [CVMetalTexture]()
+  private(set) var views = [MTLTexture]()
+  private var leases = [CVMetalTexture]()
   private var surface:CVPixelBuffer?
   private(set) var seen = [UInt32:Int]()
   private(set) var peak = 0
@@ -62,8 +63,9 @@ final class Stream {
       allocator:nil,valueOut:&value)==0 && (value?.takeRetainedValue() as? Bool)==true
   }
   func advance() throws {
-    views.removeAll(); surface = nil
-    CVMetalTextureCacheFlush(cache,0)
+    // The caller fenced the previous command. Return the pixel to VT, keep only the
+    // Metal plane views on the same surface. Reject a different output before reuse.
+    leases.removeAll(); surface = nil
     var next = output.copyNextSampleBuffer()
     while next?.numSamples == 0 { next = output.copyNextSampleBuffer() }
     guard let sample = next,
@@ -80,19 +82,22 @@ final class Stream {
     let size = IOSurfaceGetAllocSize(ref)
     seen[IOSurfaceGetID(ref)] = size
     guard seen.count == 1, size <= 1632*1024, CVPixelBufferGetPlaneCount(b)==3 else { throw Fault("missing alpha plane") }
-    for i in 0..<3 {
-      var tex:CVMetalTexture?
-      guard CVMetalTextureCacheCreateTextureFromImage(nil,cache,b,nil,i==1 ? .rg8Unorm : .r8Unorm,
-              CVPixelBufferGetWidthOfPlane(b,i),CVPixelBufferGetHeightOfPlane(b,i),i,&tex)==0,
-            let texture = tex,let t = CVMetalTextureGetTexture(texture),let mapped = t.iosurface,
-            IOSurfaceGetID(mapped)==IOSurfaceGetID(ref) else { throw Fault("mapping") }
-      views.append(texture)
+    if views.isEmpty {
+      for i in 0..<3 {
+        var tex:CVMetalTexture?
+        guard CVMetalTextureCacheCreateTextureFromImage(nil,cache,b,nil,i==1 ? .rg8Unorm : .r8Unorm,
+                CVPixelBufferGetWidthOfPlane(b,i),CVPixelBufferGetHeightOfPlane(b,i),i,&tex)==0,
+              let texture = tex,let t = CVMetalTextureGetTexture(texture),let mapped = t.iosurface,
+              IOSurfaceGetID(mapped)==IOSurfaceGetID(ref) else { throw Fault("mapping") }
+        views.append(t)
+        leases.append(texture)
+      }
     }
     peak = max(peak,size)
     surface = b; index += 1
   }
   deinit {
-    views.removeAll(); surface = nil
+    views.removeAll(); leases.removeAll(); surface = nil
     VTDecompressionSessionInvalidate(session)
     CVMetalTextureCacheFlush(cache,0)
     reader.cancelReading()

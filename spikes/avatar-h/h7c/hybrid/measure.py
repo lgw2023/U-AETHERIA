@@ -12,7 +12,8 @@ MIB = 1024**2
 
 def surfaces(pid):
     result = sp.check_output(['vmmap', '-wide', str(pid)], text=True)
-    return [s for s in result.splitlines() if re.match(r'^IOSurface\s+[0-9a-f]+-', s)]
+    footprint = re.search(r'^Physical footprint:\s+([.0-9]+[A-Z])', result, re.M)
+    return footprint[1] if footprint else 'unknown', [s for s in result.splitlines() if re.match(r'^IOSurface\s+[0-9a-f]+-', s)]
 
 
 def profile(rows):
@@ -30,27 +31,29 @@ def profile(rows):
 
 
 def sample(pid, device, target):
-    linked = [s for s in surfaces(pid) if '(v0a8)' in s]
+    footprint, app = surfaces(pid)
+    linked = [s for s in app if '(v0a8)' in s]
     if len(linked) != 1:
         raise ValueError('ambiguous output')
     service = re.search(r'VTDecoderXPCService\[(\d+)\]', linked[0])[1]
     key = linked[0].split('SurfaceID: ')[1].split()[0]
-    rows = surfaces(service)
+    _, rows = surfaces(service)
     output = [s for s in rows if '(v0a8)' in s]
     if len(output) != 1 or f'SurfaceID: {key} ' not in output[0]:
         raise ValueError('shared output mismatch')
     s = profile(rows)
     # The three CVMetalTexture views alias the very same VM mapping.
     base = device-target-3*s['output']
-    return dict(device=device, target=target, metal=base, **s, total=base+sum(s.values()))
+    return dict(footprint=footprint, device=device, target=target, metal=base, **s, total=base+sum(s.values()))
 
 
-def stress(root, command):
+def measure(root, command, trial):
     ready = root/'map.ready'
     if ready.exists():
         raise ValueError('stale handshake')
-    with (root/'samples.csv').open('w') as f, sp.Popen(
-            command+['--hybrid-stress',str(root)], env=dict(os.environ,H7C_MAP='1')) as proc:
+    report, flag = ('trial.csv','--hybrid-proof') if trial else ('samples.csv','--hybrid-stress')
+    with (root/report).open('w') as f, sp.Popen(
+            command+[flag,str(root)], env=dict(os.environ,H7C_MAP='1'),stdout=sp.DEVNULL) as proc:
         count = 0
         try:
             while proc.poll() is None:
@@ -66,14 +69,14 @@ def stress(root, command):
                     writer.writeheader()
                 writer.writerow(row)
                 f.flush()
-                if row['total']>19.5*MIB or row['total']+target>24*MIB:
+                if row['total']+target>24*MIB or (not trial and row['total']>19.5*MIB):
                     raise ValueError('over budget')
                 count += 1
                 ready.unlink()
         finally:
             if proc.poll() is None:
                 proc.terminate()
-        if proc.wait() or count != 60:
+        if proc.wait() or count != (6 if trial else 60):
             raise ValueError('incomplete stress')
 
 
@@ -81,8 +84,11 @@ def choose(roots):
     for root in roots:
         with (root/'movie.csv').open() as f:
             peak = max(int(r['device'])-int(r['output']) for r in csv.DictReader(f) if int(r['edge']))
-        s = profile((root/'V01.decoder').read_text().splitlines())
-        total = peak-3*s['output']+sum(s.values())
+        with (root/'trial.csv').open() as f:
+            samples = list(csv.DictReader(f))
+        if len(samples)!=6:
+            raise ValueError('missing trial')
+        total = max(peak-int(s['device'])+int(s['target'])+int(s['total']) for s in samples)
         print(root.name, total/MIB, file=sys.stderr)
         if total<=19*MIB:
             return root
@@ -92,5 +98,7 @@ def choose(roots):
 if __name__ == '__main__':
     if sys.argv[1]=='--choose':
         print(choose(map(Path,sys.argv[2:])))
+    elif sys.argv[1]=='--trial':
+        measure(Path(sys.argv[2]), sys.argv[3:], True)
     else:
-        stress(Path(sys.argv[1]), sys.argv[2:])
+        measure(Path(sys.argv[1]), sys.argv[2:], False)

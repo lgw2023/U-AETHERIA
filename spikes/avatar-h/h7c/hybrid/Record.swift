@@ -11,9 +11,9 @@ func record(_ player:StageH6,_ body:Wardrobe,_ dir:URL,_ stress:Bool) throws {
   guard let target = gpu.makeTexture(descriptor:d),
         target.allocatedSize+Hybrid.ceiling<=24*MiB else { throw Failure("target") }
   var raw = Data(count:600*1040*4)
-  var csv = "frame,state,edge,index,tick,turn,commit,undo,charged,device,output,drains,retired,expression,phone\n"
+  var csv = "frame,state,edge,index,tick,turn,commit,undo,charged,device,output,drains,retired,plate,phone,expression\n"
   if !stress { h.command(19) }
-  var n = 0
+  var n = 0, sampled = -1
   while stress ? h.crossings<60 : !h.done {
     try require(n<12000,"score timeout")
     try autoreleasepool {
@@ -23,7 +23,8 @@ func record(_ player:StageH6,_ body:Wardrobe,_ dir:URL,_ stress:Bool) throws {
       cmd.commit()
       cmd.waitUntilCompleted()
       try require(cmd.status == .completed && h.charged<=Hybrid.ceiling,"proof budget")
-      if stress && h.edge != 0 && h.frame == 24 && ProcessInfo.processInfo.environment["H7C_MAP"]=="1" {
+      if h.edge != 0 && h.frame == 24 && sampled != h.crossings && ProcessInfo.processInfo.environment["H7C_MAP"]=="1" {
+        sampled = h.crossings
         // Freeze the sole output after GPU completion for a companion vmmap snapshot.
         let url = dir.appendingPathComponent("map.ready")
         let row = "\(getpid()),\(h.crossings),\(gpu.currentAllocatedSize),\(target.allocatedSize)"
@@ -36,7 +37,7 @@ func record(_ player:StageH6,_ body:Wardrobe,_ dir:URL,_ stress:Bool) throws {
       }
       let r = h.actor.reader
       csv += "\(n),\(h.state.rawValue),\(h.edge),\(h.frame),\(r.ticks),\(r.turn),\(r.committed),\(r.reversals),"
-      csv += "\(h.charged),\(gpu.currentAllocatedSize),\(target.allocatedSize),\(h.crossings),\(body.retired),\(h.actor.affect.plate),\(h.actor.affect.phoneme)\n"
+      csv += "\(h.charged),\(gpu.currentAllocatedSize),\(target.allocatedSize),\(h.crossings),\(body.retired),\(h.actor.affect.plate),\(h.actor.affect.phoneme),\(h.expression)\n"
       if !stress {
         raw.withUnsafeMutableBytes {
           target.getBytes($0.baseAddress!,bytesPerRow:2400,from:MTLRegionMake2D(0,0,600,1040),mipmapLevel:0)

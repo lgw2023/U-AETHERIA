@@ -20,6 +20,8 @@ fragment float4 video(Quad q [[stage_in]], texture2d<float> y [[texture(0)]],
     float l=(y.sample(s,p).r*255-16)/219;
     float2 cbcr=(uv.sample(s,p).rg*255-128)/224;
     float3 rgb=l+float3(1.5748*cbcr.y,-.187324*cbcr.x-.468124*cbcr.y,1.8556*cbcr.x);
+    // Chroma reconstruction can introduce isolated green texels on the keyed rim.
+    rgb.g=min(rgb.g,max(rgb.r,rgb.b));
     float alpha=a.sample(s,p).r;
     return float4(linearRGB(saturate(rgb/max(.001f,alpha)))*alpha,alpha);
 }

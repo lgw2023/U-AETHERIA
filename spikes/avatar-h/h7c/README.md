@@ -9,7 +9,7 @@
 - `Movement` 只编排姿态和意图。H7 Reader 保存页、行、点、插值、视线和随机状态，随同一个 120 Hz Actor 推进。构建 6 用手绘纸页和指腹共享可逆的页角轨迹。S2 不加载正面书图集。持久范围沿用 H7 的会话，退出进程后不保留。过渡采用有限原画与局部关节运动，姿态边界仍需实机目检。
 - 预检签名、依赖、尺寸、索引和对齐开销后，串行队列在上一命令完成后清退旧目标、索引和压缩纹理，并核对弱引用。复用一个 256 KiB 窗口。坐姿和 R3 无双身驻留。系统 drawable、驱动及 CPU 来源另列，离线诊断额外目标计入 24 MiB 约束。诊断仅读本进程自己的 Metal 目标。
 
-## 私有构建
+## 私有构建（构建 7 编译至 build.sh，设置六对参数后转到文末混合步骤）
 
 沿用 [R3 前五对输入](../h8a/README.md)。第六对为签名坐姿包及固定公钥。依赖 Xcode、libpng、pkg-config，离线编译另用 NumPy、OpenCV、astc-encoder-py 0.1.12。目录使用绝对路径。不要在仓内生成或提交资源。
 
@@ -78,3 +78,31 @@ python3 -B hybrid/page.py "$INPUT" "$OUT"
 ```
 
 首轮素材为 24 Hz。校验显示时间、尺寸和首尾 RGB 差异，裁掉首尾静止段，保留动作中间的停顿。按前靴行校正平移。线性预乘图在交接处依次使用 Metal 原图、配准后的等权混合和视频。S4 仅供拆段比较。V05 只导出右手与翻页区域的块、覆盖率和双向光流，角色左手由原图集保持。
+
+## 构建 7 · 硬解桥与可逆局部翻页
+
+独立 App 正常入口与 `--hybrid-proof` 共用 Hybrid。按 A 或面板上的演示按钮，先撤页一次再完整翻页一次。V04 收书落定后由 H6 / H6D 回应。表情与口型可以单独选择。全身桥期间显示整幅可灵动作，控制时钟继续走，落定才可见实时头部。站姿可开关圆凳。上一节之前的构建 4–6 检查命令保留作历史对照，旧 `--proof` 不验收混合路径。
+
+- 全身桥开始前等上一命令完成，验证旧身形、索引、过滤目标和堆已释放。每次只开一个强制硬解会话。检查硬解属性、时间戳、三面共用的 IOSurface ID 及尺寸。保留一组三面 Metal 视图，每次刷新前释放上一帧。换面或平台不符合 M4 资格时停止预览。没有软件解码兜底。
+- V05 以 S2 书封跟踪定位。14 个姿态共用块表布局，相邻两帧驻留。块含右手、袖口、补底和翻页的覆盖信息及双向光流。H7 的 120 Hz 时钟决定正播、制动和反向采样，617 / 618 步分界保持不变。
+- 试档时每条主桥取第 24 号样本，记录本进程与共享输出对应的 VT 服务映射。对 Metal 逐帧分配计数扣除诊断目标和共享输出的三份视图记账，再加服务中所有 IOSurface 映射，含该输出一次。独立诊断目标另按 24 MiB 检查。保留半 MiB 安全余量选择最高档。此口径覆盖可见资源，无法证明不可见驱动瞬态或系统合成器总量。
+- 追加 60 次换载验证，每次握手只输出数字。使用本机独立目录，禁止并发复用同一测试目录。需要本机 vmmap 可读取当前用户的硬解服务。
+
+完成上节双输入签名验证和离线素材步骤后，保留六对参数 `"$@"`。下列命令在仓外生成两档并选择交付资源。
+
+```sh
+mkdir -p "$OUT/540/qa"
+cp "$OUT"/*.bgra "$OUT"/V05.bin "$OUT/540/"
+cp hybrid/Bridge.metal "$OUT/"
+cp hybrid/Bridge.metal "$OUT/540/"
+python3 -B hybrid/plates.py "$INPUT" "$OUT/540" "$OUT/pack" --width 540 --only 01 02 03 04 06 07
+for d in "$OUT" "$OUT/540"; do
+    python3 -B hybrid/measure.py --trial "$d" "$OUT/build/H7C" "$@"
+done
+H7C_BRIDGES=$(python3 -B hybrid/measure.py --choose "$OUT" "$OUT/540") || exit 1
+export H7C_BRIDGES
+python3 -B hybrid/measure.py "$H7C_BRIDGES" "$OUT/build/H7C" "$@"
+bash make-preview.sh "$OUT/build" "$OUT/栖光坐读.app" "$@"
+"$OUT/栖光坐读.app/Contents/MacOS/H7C" --audit-demo
+"$OUT/build/H7C" "$@" --hybrid-proof "$H7C_BRIDGES" > "$OUT/demo.bgra"
+```

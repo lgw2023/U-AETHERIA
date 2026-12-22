@@ -12,7 +12,8 @@ final class Hybrid {
   var actor = Acting(), tracker = Tracking(), mixer = Mixer()
   private var stream:Stream?
   private var buffer:MTLBuffer?
-  private var loaded = -1, expression = 1
+  private var loaded = -1
+  private(set) var expression = 1
   private var queuedTurn = false, call = false
   private var target = Destination.stand, landing = Destination.stand
   private(set) var state = Destination.stand
@@ -99,7 +100,7 @@ final class Hybrid {
     case 4 where age>=814 && actor.reader.turn==0: queuedTurn = true
     case 5 where age>=1880 && actor.reader.turn==0:
       actor.reader.receive(.call(5)); call = true; target = .sit
-    case 6 where state == .sit && age>=384: target = .rest
+    case 6 where state == .sit && age>=852: target = .rest
     case 7 where state == .rest && age>=144: target = .sit
     case 8 where state == .sit && age>=84: target = .stand
     case 9 where state == .stand && age>=90: done = true
@@ -116,8 +117,8 @@ final class Hybrid {
       queuedTurn = false
     }
     actor.step(reduced:reduced)
-    let speaking = demoStep == 6 && state == .sit && edge == 0 && age<340
-    let e = speaking ? min(12,1+age/28) : id
+    let speaking = demoStep == 6 && state == .sit && edge == 0 && age<792
+    let e = speaking ? min(12,1+age/66) : id
     if e != expression {
       expression = e
       if e==1 { mixer.select(nil) } else if e==6 { mixer.select(.E06) } else { mixer.painted(e) }
@@ -217,7 +218,7 @@ final class Hybrid {
       pass.colorAttachments[0].storeAction = .store
       guard let draw = cmd.makeRenderCommandEncoder(descriptor:pass) else { throw Failure("bridge") }
       quad(draw,video,out,SIMD4(0,0,600,1040))
-      for (i,v) in s.views.enumerated() { draw.setFragmentTexture(CVMetalTextureGetTexture(v),index:i) }
+      for (i,v) in s.views.enumerated() { draw.setFragmentTexture(v,index:i) }
       draw.drawPrimitives(type:.triangleStrip,vertexStart:0,vertexCount:4)
       draw.endEncoding()
       return
