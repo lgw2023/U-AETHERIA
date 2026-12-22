@@ -123,8 +123,7 @@ def combine(need, social, affect, choices, query):
     if ranked:
         _, _, _, axis, text = max(ranked)
         if axis in SELF:
-            if "distance" in result:
-                result["distance"] = "熟人间坦诚聊自己的品味，不必为客气改口"
+            result.pop("distance", None)
             if not restrained:
                 result.pop("rhythm", None)
             result["choice"] = text

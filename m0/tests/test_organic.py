@@ -377,8 +377,15 @@ class Paired(unittest.IsolatedAsyncioTestCase):
         social = dict(days=9, humor=1, boundaries={})
         cues = [("code", "暗号", True, 1.), ("taste", "留白", False, .4)]
         card = combine("choose", social, ["打趣"], cues, "取舍")
-        self.assertEqual(set(card), {"choice", "distance"})
-        self.assertIn("坦诚", card["distance"])
+        self.assertEqual(card, {"choice": "留白"})
+        relaxed = {"distance": "相识互动9天，自然放松"}
+        self.assertEqual(combine("choose", social, [], [], ""), relaxed)
+        self.assertEqual(combine("ordinary", social, [], cues, ""), {"approach": "暗号", **relaxed})
+        for need, axis in (("play", "wit"), ("hurt", "empathy")):
+            state = combine(need, social, [], cues + [(axis, "接续", True, 1.)], "")
+            self.assertEqual(state["approach"], "接续")
+            self.assertEqual(state["distance"], relaxed["distance"])
+            self.assertNotIn("choice", state)
         self.assertEqual(combine("company", social, ["打趣"], cues, ""), {"rhythm": "安静陪伴"})
 
     def test_independent_trace_and_shape(self):
@@ -468,7 +475,7 @@ class Paired(unittest.IsolatedAsyncioTestCase):
         for need in ("lookup", "ordinary", "rest", "company", "hurt", "play", "choose"):
             state = combine(need, social, [], cues, "审美依据")
             self.assertEqual("choice" in state, need == "choose")
-            self.assertEqual("品味" in str(state), need == "choose")
+            self.assertEqual("distance" in state, need in ("ordinary", "hurt", "play"))
             self.assertEqual(state.get("approach"), {"play": "玩笑", "hurt": "倾听"}.get(need))
 
     def test_local_semantic_routes(self):
