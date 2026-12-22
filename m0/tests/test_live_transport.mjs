@@ -242,11 +242,30 @@ test('natural chat isolates read-only context and has no citation protocol', asy
   for (const change of [{ actor: 'p1' }, { phase: 'completed' }, { subject_id: 'local' }, { follow_up: 'yes' }])
     assert.ok(!validMemory({ ...memory, event: { ...memory.event, ...change } }, true))
   const empty = naturalInstructions({ ...doc, turns: [] })
-  assert.doesNotMatch(empty, /turns|identity|memory|近期对话|已审核的长期记忆/)
+  assert.doesNotMatch(empty, /turns|identity|memory|近期对话|熟悉的人和事/)
+  assert.doesNotMatch(naturalInstructions({ ...doc, turns: [] }, true), /无匹配条目|缺证时/)
+  const thread = { ...doc, turns: [], companionship: { recent: [{ summary: '晚安' }] } }
+  assert.match(naturalInstructions(thread, true), /已回应表示当时接过话/)
+  const followup = naturalInstructions({ ...thread, turns: [{ entries: [] }] }, true)
+  assert.doesNotMatch(followup, /已回应表示当时接过话/)
+  assert.match(followup, /不要再打招呼.*不换说法催问/)
+  assert.match(followup, /只说自己的不确定/)
+  assert.match(followup, /不推断对方说过没有，不补原因或追问/)
+  assert.doesNotMatch(naturalInstructions({ ...thread, episodes: [{}] }, true), /完整回复只说一句/)
+  assert.match(followup, /不延续旧争辩/)
+  const afterQuestion = naturalInstructions({ ...thread, turns: [{ entries: [
+    { role: 'user', text: '回来了。' }, { role: 'assistant', text: '有消息了吗？' },
+  ] }] }, true)
+  assert.match(afterQuestion, /不要接连发问/)
+  assert.match(afterQuestion, /不追问细节/)
+  assert.doesNotMatch(followup, /不要接连发问/)
+  assert.match(empty, /【本轮输入】/)
+  assert.match(naturalInstructions({ ...doc, turns: [], episodes: [{}] }, true), /相关摘录不等于命中/)
+  assert.match(empty, /街道和门牌号/)
   assert.match(empty, /不要提及内部结构/)
   assert.match(empty, /不能猜测具体答案/)
   const system = naturalInstructions({ ...doc, turns: [{ entries: [{role: 'user', text: '测试'}] }], memory: [memory] })
-  for (const label of ['角色基础设定', '已审核的长期记忆', '近期对话', '只读', '回执', '用户自己改期', '区分原定日期和新日期', '禁止用任何标签或占位符包裹回复'])
+  for (const label of ['角色基础设定', '熟悉的人和事', '近期对话', '只读', '回执', '用户自己改期', '区分原定日期和新日期', '禁止用任何标签或占位符包裹回复'])
     assert.ok(system.includes(label))
   assert.match(system, /全部属于第三方/)
   const own = { ...memory, content: '我订票', event: { ...memory.event, actor: 'owner' } }
@@ -375,4 +394,24 @@ test('paired excerpts retain speaker order and Flash uses a compact scheduling r
   assert.throws(() => validateArchive(archive, true, false, false, true))
   pair.pop()
   assert.throws(() => validateArchive(archive, true, false, false, true))
+})
+
+test('a pause can end the exchange without limiting explicit multi-subject recall', async () => {
+  const { naturalInstructions } = await import('../../aetheria_m0/live_transport.mjs')
+  for (const turns of [[], [{entries: [{role: 'assistant', text: '要出门吗？'}]}]]) {
+    const prompt = naturalInstructions({ turns }, true)
+    assert.ok(prompt.includes('不回到旧话题'))
+    assert.ok(prompt.includes('跨窗回溯时不限一件'))
+    assert.ok(prompt.includes('上一轮实际说了什么'))
+    assert.equal(prompt.includes('我有点记不清啦'), false)
+  }
+})
+
+test('coverage binds only admitted positions to the current turn', async () => {
+  const { coverage } = await import('../../aetheria_m0/live_transport.mjs')
+  const archive = { turns: [], memory: [{content: '下周去取画框'}, {content: '喜欢浅烘咖啡'}],
+    episodes: [{excerpts: [[{role:'assistant', text:'我曾推荐过青石馆'}]]}] }
+  assert.deepEqual(coverage(archive, '青石馆取画框是哪天？'),
+    {status:'direct_span', direct:{memory:[1], episodes:[1], turns:[]}})
+  assert.equal(coverage(archive, '我的相机型号呢？').status, 'uncovered')
 })

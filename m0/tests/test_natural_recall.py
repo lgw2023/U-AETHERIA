@@ -146,6 +146,16 @@ class NaturalRecall(unittest.IsolatedAsyncioTestCase):
         remaining, = (await self.ask("小余喜欢喝什么，我爱喝什么？")).document["memory"]
         self.assertEqual(remaining["type"], "fact")
 
+    async def test_no_unsolicited_people_on_return_or_pause(self):
+        self.event(1, "搭档林沐喜欢黑巧克力", "喜欢", "林沐", object="黑巧克力")
+        self.event(2, "朋友唐梨喜欢桂花乌龙茶", "喜欢", "唐梨", object="桂花乌龙茶")
+        for query in ("我回来啦。", "先歇一会儿，喝口茶。"):
+            doc = (await self.ask(query)).document
+            self.assertNotIn("林沐", str(doc))
+            self.assertNotIn("唐梨", str(doc))
+        for query in ("林沐和唐梨各喜欢什么", "我那位喜欢黑巧克力的搭档叫啥？"):
+            self.assertIn("林沐", str((await self.ask(query)).document))
+
     async def test_unnamed_project_and_occupation(self):
         self.event(1, "同事小余负责刻版，爱喝桂花茶", "负责", "小余", object="刻版")
         for query in ("我那位负责刻版的朋友叫啥？", "我同事平时爱喝什么？"):

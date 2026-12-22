@@ -3,7 +3,7 @@ import asyncio
 import json
 import sqlite3
 
-from . import chapters, continuity, evolution_ledger as ledger
+from . import projection_gate, format_retry, growth_metrics, chapters, continuity, evolution_ledger as ledger
 from .batch_memory import day
 from .cognitive import LiveMemoryContextRequest
 from .evolution_contract import REFLECTION, MODEL, SCHEMA, SURFACE, corrections, parse
@@ -21,12 +21,24 @@ def select(lines, conversation, mode):
     # Reserve slots for older, possibly contradictory messages and recent independent sessions.
     terms = pairs(" ".join(r.text for r in focus))
     others = [r for r in lines if r.conversation != conversation]
+    # An unrelated session cannot establish a repeated activity. A single
+    # source is still enough for an observation or refusal, never a proposal.
+    if not any(pairs(r.text) & terms for r in others):
+        return focus, focus
     related = sorted(others, key=lambda r: len(pairs(r.text) & terms), reverse=True)[:8]
     sessions = {}
     for line in others:
         sessions.setdefault(line.conversation, line)
     recent = list(sessions.values())[:8]
     return tuple(dict.fromkeys((*focus, *related, *recent))), focus
+
+
+def needs_brake(text, learned):
+    # Fast path only. Ordinary reflection still checks every learned slot,
+    # including global boundaries and refusals with no shared words.
+    terms = pairs(text)
+    return any(item["scene"] in text or terms.intersection(pairs(item["value"]))
+               for item in learned)
 
 
 def stamp(db, scope):
@@ -70,6 +82,7 @@ class Worker:
                 or (not sent and (d.core.active or d.core.store.queued())) or not d.batches.available(scope, now)
                 or d.core.store.persona.paused(scope[:2]) or changed
                 or current["binding_hash"] != digest(binding) or d.api_binding(ready=False)[1] != binding
+                or not projection_gate.permits(projection_gate.denied(d.db, scope), refs)
                 or not ledger.eligible(d.db, scope[:2], ledger.active(d.db, scope[:2]), refs, now)):
             raise Rejected("invalidated")
 
@@ -118,10 +131,14 @@ class Worker:
                 or not chapters.consent(db, scope, grant["binding_hash"])
                 or d.batches.summary(grant)["used"] >= binding["batch_limit"]):
             return
+        # Immediate corrections stay newest first. Reflect a local day in
+        # spoken order so a closing pleasantry cannot jump ahead of its topic.
         rows = db.execute("""
             SELECT n.source_event_id,n.quiet_since,x.conversation_id,n.state FROM memory_inbox n
             JOIN continuous_grants g ON g.id=n.grant_id JOIN experience_sources x USING(source_event_id)
-            WHERE g.binding_hash=? AND n.state IN ('done','pending','dialogue') ORDER BY x.history_seq DESC
+            WHERE g.binding_hash=? AND n.state IN ('done','pending','dialogue') ORDER BY
+            (n.state='pending') DESC, CASE WHEN n.state='pending' THEN x.history_seq END DESC,
+            date(n.quiet_since/1000,'unixepoch','localtime') DESC, x.history_seq ASC
         """, (grant["binding_hash"],)).fetchall()
         available = None
         attempted = dict(db.execute("""SELECT attempt_id,sent_at FROM memory_batches
@@ -150,12 +167,23 @@ class Worker:
             if available is None:
                 available = tuple(continuity.sources(d.core.store, request, permission, include_current=True))
             target = next((r for r in available if r.source == event), None)
-            if not target:
+            if not target or mode == "brake" and not needs_brake(target.text, learned):
                 continue
             lines, focus = select(tuple(
                 r for r in available if r.conversation != conversation or r == target), conversation, mode)
             if not focus or focus[0].source != event:
                 continue
+            # Repeated practices can be withdrawn before trait promotion.
+            # Reuse this reflection and its exact evidence, never send an
+            # extra request or turn a provisional slot into a persona entry.
+            self.provisional = {}
+            if mode == "reflect":
+                for token, sources in projection_gate.repeated(target.text, target, lines):
+                    if len(self.provisional) >= 3 or any(token in r["value"] for r in learned):
+                        continue
+                    slot = len(learned) + 1
+                    self.provisional[slot] = token, sources
+                    learned.append(dict(slot=slot, field="habit", target="", scene=token, value=token))
             aliases = {}
             records = [dict(id=i, session=aliases.setdefault(r.conversation, len(aliases)+1),
                             day=r.day, owner=r.text) for i, r in enumerate(lines, 1)]
@@ -206,6 +234,7 @@ class Worker:
         if db.execute("SELECT 1 FROM memory_batches WHERE attempt_id=?", (key,)).fetchone():
             return
         self.review_ids = list(reviews)
+        self.cursor = cursor
         self.prior = chapters.prior_layers(previous, lines)
         self.start(key, scope, grant, binding, chapters.payload(lines, profile["description"], cursor, reviews.values()),
                    lines, (), permission, now)
@@ -225,10 +254,33 @@ class Worker:
         self.task = d.batches.task = asyncio.create_task(self.run(key, payload, lines, focus, permission))
         self.task.add_done_callback(lambda task: self.retire() if task is self.task else None)
 
+    async def duplicate(self, proposal, scope, permission):
+        """Use the same warm local activity matcher for alternate surface labels."""
+        d = self.driver
+        engine = d.core.hybrid_recall
+        if not engine or not engine.worker.encoder:
+            return False
+        domains = [(item["id"], item["domain"]) for item in ledger.entries.items(
+            d.core.store.persona, scope[:2], permission)
+            if item["field_id"] == proposal["field"] and (not item["target"] or not proposal.get("target")
+                or item["target"] == proposal["target"] or item["manual"] or item["locked"])]
+        if not domains:
+            return False
+        from .evolution_projection import scene_vectors
+        try:
+            scores = await asyncio.get_running_loop().run_in_executor(
+                engine.pool, scene_vectors, engine.worker.encoder, domains, {}, proposal["scene"])
+            return any(score >= .55 for score in scores.values())
+        except (ValueError, RuntimeError, OSError):
+            return True  # preserve the existing entries on encoder failure
+
     async def run(self, key, payload, lines, focus, permission):
         d = self.driver
         scope, _, binding, _, _ = self.snapshot
         state = "invalidated"
+        parsed = valid = saved = False
+        cohort = "unknown"
+        issues = set()
         try:
             self.check()
             chapter = payload["mode"] == "chapters"
@@ -236,12 +288,25 @@ class Worker:
             if not approval:
                 raise Rejected("authorization_changed")
             outbound = dict(binding, chapter_approval=approval["approval"])
-            guard = d.core.background_send("memory_batches", key, d.clock()+2000, self.check, d.clock)
             async with asyncio.timeout(150 if chapter else 90):
-                raw = await d.core.gateway.messages(
-                    key, outbound, chapters.INSTRUCTION if chapter else REFLECTION,
-                    json.dumps(payload, ensure_ascii=False), guard)
-            result = chapters.parse(raw, lines, self.prior) if chapter else parse(raw, payload["mode"], len(lines))
+                raw = await format_retry.messages(
+                    d, key, outbound, chapters.INSTRUCTION if chapter else REFLECTION,
+                    json.dumps(payload, ensure_ascii=False), self.check,
+                    "reflection" if payload["mode"] == "reflect" else payload["mode"])
+            if chapter:
+                cohort = chapters.batch_kind(chapters.response(raw), payload["originals"])
+                parsed = True
+                result = chapters.parse(raw, lines, self.prior, issues=issues, cursor=self.cursor,
+                                        notes_only=payload.get("notes_only", False))
+                fresh = {r.source for r, entry in zip(lines, payload["originals"]) if entry["fresh"]}
+                valid = any(p["source"] in fresh for group in result[0] for p in group["points"])
+                if not valid:
+                    issues.add("empty")
+            else:
+                result = parse(raw, payload["mode"], len(lines), issues=issues)
+                parsed = True
+                if result.get("proposal") and await self.duplicate(result["proposal"], scope, permission[0]):
+                    result["proposal"] = None
             with d.db:
                 d.db.execute("BEGIN IMMEDIATE")
                 self.check()
@@ -254,28 +319,73 @@ class Worker:
                     except (TypeError, ValueError, KeyError):
                         # An unknown slot cannot change a trait, nor discard
                         # separately verified original quotes and their cursor.
+                        issues.add("stale_id")
                         events = []
                         result = (result[0], None)
+                    if any(kind == "boundary" for _, _, kind in events):
+                        issues.add("boundary")
                     chapters.soften(d.core.store.persona, scope[:2], self.review_ids, lines, events, d.clock())
-                    chapters.save(d.core.store.persona, scope[:2], permission[0], lines, result, d.clock(), key)
+                    saved = chapters.save(d.core.store.persona, scope[:2], permission[0], lines, result, d.clock(), key)
                     d.batches.end(key, "consolidated")
                     return
                 if (result.get("proposal") and result["proposal"]["field"] not in SURFACE
                         and chapters.consent(d.db, scope, permission[1])):
                     result["proposal"] = None
                 try:
-                    result["resolved"] = [(self.slots[i-1], entire) for i, entire in
-                                          corrections(result.get("stops", []), self.slots, focus[0].text)]
+                    stops = result.get("stops", [])
+                    resolved = list(corrections(stops, payload["learned"], focus[0].text))
+                    provisional = set()
+                    for (i, _), stop in zip(resolved, stops, strict=True):
+                        if i in self.provisional:
+                            token, sources = self.provisional[i]
+                            if token not in stop["quote"]:
+                                raise ValueError("unbound correction")
+                            provisional.update(sources)
+                    result["resolved"] = [(self.slots[i-1], entire) for i, entire in resolved if i <= len(self.slots)]
+                    if provisional:
+                        projection_gate.withdraw(d.db, scope, focus[0], provisional)
+                        issues.add("boundary")
+                        result.pop("summary", None)
+                        valid = True
                 except (ValueError, TypeError, KeyError):
+                    issues.add("stale_id")
                     result["proposal"] = None  # no mutation from a fabricated or ambiguous slot
+                valid = valid or "summary" in result or bool(result.get("resolved"))
+                if result.get("resolved"):
+                    issues.add("boundary")
                 ledger.apply(d.core.store.persona, scope[:2], permission[0], lines, focus, result, d.clock())
+                if result.get("duplicate_stop"):
+                    issues.add("stale_id")
+                    valid = "summary" in result
+                saved = valid
                 d.batches.end(key, "reflected")
         except Rejected as exc:
             if exc.args in (("invalid_output",), ("response_size_limit",)):
                 state = "failed"
-        except (TimeoutError, OSError, ProtocolError, sqlite3.Error, TypeError, ValueError, KeyError, RecursionError):
+                issues.add("format")
+            else:
+                issues.add("invalidated")
+        except asyncio.CancelledError:
+            issues.add("cancelled")
+            raise
+        except (TimeoutError, OSError, ProtocolError, sqlite3.Error, TypeError, ValueError, KeyError, RecursionError) as exc:
             state = "failed"
+            if isinstance(exc, TimeoutError):
+                issues.add("timeout")
+            elif isinstance(exc, sqlite3.Error):
+                issues.add("storage")
+            elif isinstance(exc, (OSError, ProtocolError)):
+                issues.add("transport")
+            else:
+                issues.add("evidence" if parsed else "format")
         finally:
             self.snapshot = None
             with d.db:
                 d.batches.end(key, state)
+            sent, final = d.db.execute("SELECT sent_at,state FROM memory_batches WHERE attempt_id=?", (key,)).fetchone()
+            if final == "invalidated":
+                current = d.current()
+                issues.add("window" if not current or d.scope_of(current) != scope else "invalidated")
+            growth_metrics.batch(payload["mode"], sent is not None, parsed, valid,
+                                 saved and final in ("consolidated", "reflected"), issues,
+                                 cohort=cohort, consolidated=final == "consolidated")

@@ -1,5 +1,6 @@
 """Volatile, role-tagged dialogue. Only the user's own authorized words are evidence."""
 import asyncio
+from collections import Counter
 from dataclasses import asdict, dataclass
 from datetime import date
 from hashlib import sha256
@@ -7,6 +8,7 @@ import json
 from pathlib import Path
 import sqlite3
 
+from . import projection_gate
 from .memory import digest
 from .natural_recall import pairs
 from .turn_privacy import current_only, sensitive_turn
@@ -40,10 +42,9 @@ def checksum(text):
 
 
 def allowed_pair(row):
-    from .full_message_claim import DIALOGUE_PRIVATE
-    from .turn_privacy import compact
-    return all(t and t.strip() and not current_only(t) and not sensitive_turn(t)
-               and not DIALOGUE_PRIVATE.search(compact(t)) for t in (row["content"], row["reply"]))
+    from .turn_privacy import exchange
+    owner, reply = row["content"], row["reply"]
+    return bool(owner and owner.strip() and reply and reply.strip() and not exchange(owner, reply))
 
 
 def dependencies(store, scope, operation, now, legacy):
@@ -58,7 +59,8 @@ def dependencies(store, scope, operation, now, legacy):
         if not legacy and not metadata.get("experience_refs") and turn_snapshot_live(store, origin, metadata):
             return ()
         return None
-    if (not store.cognitive.check(origin, manifest).allows()
+    if (not projection_gate.live(projection_gate.denied(store.db, scope), manifest)
+            or not store.cognitive.check(origin, manifest).allows()
             or not store.db.execute("SELECT 1 FROM conversations WHERE id=? AND context_generation=?",
                                     (origin[2], manifest.get("context_generation"))).fetchone()):
         return None
@@ -75,10 +77,18 @@ def dependencies(store, scope, operation, now, legacy):
 
 
 def valid(store, scope, version, refs, now):
+    blocked = projection_gate.denied(store.db, scope) if refs else ()
+    return valid_at_snapshot(store, scope, version, refs, now, blocked)
+
+
+def valid_at_snapshot(store, scope, version, refs, now, blocked):
+    """Reuse one immutable exclusion set during synchronous assembly only."""
     pending = [(r, True) for r in refs]
     seen = set()
     while pending:
         ref, direct = pending.pop()
+        if ref["source"] in blocked:
+            return False
         key = (ref["source"], ref["binding"], ref["hash"], ref.get("reply_hash"), direct)
         if key in seen:
             continue
@@ -104,6 +114,8 @@ def valid(store, scope, version, refs, now):
 def live(store, scope, manifest):
     refs = manifest.get("episode_sources", ())
     try:
+        if not projection_gate.live(projection_gate.denied(store.db, scope), manifest):
+            return False
         if manifest.get("care_sources"):
             from .care import live as live_care
             if not all(live_care(store, scope, ref, store.cognitive.clock()) for ref in manifest["care_sources"]):
@@ -151,8 +163,9 @@ def sources(store, request, permission, *, include_current=False, after=None, se
     if after is not None:
         sql += " AND (x.history_seq>? OR x.source_event_id IN (SELECT value FROM json_each(?)))"
         args += (after, json.dumps(list(selected)))
+    blocked = projection_gate.denied(store.db, request.scope)
     for row in store.db.execute(sql + " ORDER BY x.history_seq DESC", args):
-        if row["dialogue"] and not allowed_pair(row):
+        if row["source_event_id"] in blocked or row["dialogue"] and not allowed_pair(row):
             continue
         if not row["source_hash"] and dependencies(store, request.scope, row["operation"], now, True) is None:
             continue
@@ -182,13 +195,17 @@ def notes(lines, vectors, prompts):
     return summaries
 
 
-def select(lines, summaries, text, vectors, query, similarities=None):
+def select(lines, summaries, text, vectors, query, similarities=None, postings=None):
     result = []
     for group in summaries:
         result.append((dict(kind="episode", day=group[-1].day,
                             excerpts=[r.excerpt(96) for r in group]), [r.ref() for r in group]))
     terms = pairs(text)
-    literal = sorted(((len(terms & (pairs(r.text) | pairs(r.reply))), r.seq, r) for r in lines), reverse=True)
+    if postings is None:
+        literal = sorted(((len(terms & (pairs(r.text) | pairs(r.reply))), r.seq, r) for r in lines), reverse=True)
+    else:
+        hits = Counter(i for term in terms for i in postings.get(term, ()))
+        literal = sorted(((n, lines[i].seq, lines[i]) for i, n in hits.items()), reverse=True)
     lexical = [r for score, _, r in literal if score][:12]
     semantic = []
     if query is not None:
@@ -208,7 +225,7 @@ class Episodes:
     def __init__(self):
         self.task = self.stamp = None
         self.vectors, self.summaries, self.domains = {}, [], {}
-        self.cache = None
+        self.cache = self.postings = self.matrix = None
 
     def close(self):
         if self.task:
@@ -224,6 +241,12 @@ class Episodes:
         prior = self.vectors if self.stamp and self.stamp[:2] == stamp[:2] else {}
         unchanged = set(self.stamp[2]) if prior else set()
         self.stamp = stamp
+        self.postings = self.matrix = None
+        if sum(len(r.text)+len(r.reply) for r in lines) <= 250_000:
+            self.postings = {}
+            for i, r in enumerate(lines):
+                for term in pairs(r.text) | pairs(r.reply):
+                    self.postings.setdefault(term, []).append(i)
         self.vectors = {key[0]: prior[key[0]] for key in stamp[2] if key in unchanged and key[0] in prior}
         self.summaries = notes(lines, {}, ())
 
@@ -250,6 +273,10 @@ class Episodes:
                     self.summaries = notes(lines, self.vectors, prompts)
                     await asyncio.sleep(0)
             self.summaries = notes(lines, self.vectors, prompts)
+            if self.vectors and len(self.vectors) <= 4096:
+                import numpy as np
+                self.matrix = np.stack(list(self.vectors.values()))
+                self.vectors = dict(zip(self.vectors, self.matrix, strict=True))
 
         if lines and engine.worker.root:
             self.task = asyncio.create_task(build())
@@ -264,9 +291,11 @@ class Episodes:
         try:
             permission = grant(core.store, request)
             if permission:
-                lines = tuple(sources(core.store, request, permission))
-                self.cache = None
-                self.schedule(core.hybrid_recall, core.store, request, permission, lines)
+                self.refresh(core.hybrid_recall, core.store, request)
+                from . import experience_window, evolution_ledger
+                auth = evolution_ledger.active(core.store.db, scope[:2])
+                if auth and auth[0] == scope[2] and permission == (auth[1], auth[2]):
+                    experience_window.window(core.store, scope[:2], auth, core.store.cognitive.clock())
         except (sqlite3.Error, ValueError, KeyError):
             self.close()
 
@@ -324,5 +353,8 @@ class Episodes:
                 pass
         if not self.cache or self.cache[1] is not lines:
             return (), {}
-        scores = {k: float(v @ query) for k, v in self.vectors.items()} if query is not None else {}
-        return tuple(select(lines, self.summaries, request.user_input, self.vectors, query, scores)), scores
+        if query is not None and self.matrix is not None:
+            scores = dict(zip(self.vectors, (self.matrix @ query).tolist(), strict=True))
+        else:
+            scores = {k: float(v @ query) for k, v in self.vectors.items()} if query is not None else {}
+        return tuple(select(lines, self.summaries, request.user_input, self.vectors, query, scores, self.postings)), scores

@@ -53,7 +53,9 @@ async def scenario(s, realtime):
 
     pulse()
     text = "我明天下午三点要去参观天文台。配乐需要一开始就铺满吗？"
-    await chat(text)
+    with patch("aetheria_m0.identity.time") as simulated:
+        simulated.time_ns.return_value = clock * 1_000_000
+        await chat(text)
     clock += 46000
     observed = []
     def respond(text, archive):
@@ -98,14 +100,23 @@ async def scenario(s, realtime):
             if realtime == "fence":
                 await asyncio.sleep(2.05)
             guard()
+            if key.startswith("format2_"):
+                assert "顶层结构" in text
+                return respond(text.split("\n", 1)[1], None)
+            if key.startswith("format1_"):
+                assert "JSON 无法解析" in text
+                return "{}"
             return "{"
         with patch.object(s.core.gateway, "messages", fail_once):
             driver.tick()
             await driver.batches.task
-        row = s.db.execute("SELECT state,sent_at FROM memory_batches ORDER BY rowid DESC LIMIT 1").fetchone()
-        assert tuple(row) == (("care_fence", None) if realtime == "fence" else ("care_format", clock)), tuple(row)
-        assert not care.decision(s.db, s.scope, plan)
-        assert await step() == "care_done"
+        rows = s.db.execute("SELECT state,sent_at FROM memory_batches ORDER BY rowid DESC LIMIT 3").fetchall()
+        if realtime == "fence":
+            assert tuple(rows[0]) == ("care_fence", None)
+            assert not care.decision(s.db, s.scope, plan)
+            assert await step() == "care_done"
+        else:
+            assert list(map(tuple, rows)) == [("format_sent", clock)] * 2 + [("care_done", clock)]
         assert care.decision(s.db, s.scope, plan)["state"] == "open"
         assert not policy.care.calendar(s.scope, clock)
         print(realtime, "recovered under a fresh budgeted admission")

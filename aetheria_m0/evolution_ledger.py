@@ -4,7 +4,7 @@ from datetime import date
 
 from .continuity import SQL, ordinary, allowed_pair
 from .evolution_contract import SCHEMA, SURFACE, MODEL, signals
-from . import persona_entries as entries
+from . import persona_entries as entries, projection_gate
 from .identity import Rejected, new_id, now_ms
 from .memory import VISIBILITY, digest
 
@@ -101,18 +101,31 @@ def locked(persona, scope, key):
 
 def learned(persona, scope, permission):
     # Send only automatic descriptors. Never include local edits in the model input.
+    from .projection_gate import denied, permits
+    blocked = denied(persona.db, scope)
     return [item for item in entries.items(persona, scope, permission)
             if item["state"] == "active" and not item["manual"] and not item["locked"]
-            and not locked(persona, scope, item["field_id"])]
+            and not locked(persona, scope, item["field_id"])
+            and permits(blocked, json.loads(persona.candidate(scope, item["candidate_id"])["reason"])["refs"])]
 
 
 def brake(persona, scope, permission, stops, source):
     """The worker resolves ephemeral slot numbers against its reviewed snapshot."""
+    # A single owner event may be processed by brake, reflection and chapters.
+    # After withdrawal, slot 1 can point to an entirely different entry.
+    # Keep all targets of the first decision atomic and reject later remappings.
+    if persona.db.execute("""SELECT 1 FROM persona_entries e JOIN evolution_candidates c ON c.id=e.candidate_id
+            WHERE (e.owner_id,e.character_id)=(?,?) AND e.state='withdrawn' AND e.locked=1
+            AND c.permission_version=? AND json_extract(c.reason,'$.contrasts[0].source')=? LIMIT 1""",
+            (*scope, permission, source.source)).fetchone():
+        return False
     available = learned(persona, scope, permission)
+    applied = False
     for key, entire in stops:
         hit = next((x for x in available if x["id"] == key), None)
         if not hit:
             continue
+        applied = True
         field = hit["field_id"]
         current = persona.current(scope)
         rows = entries.revisions(persona, scope, current)
@@ -125,12 +138,27 @@ def brake(persona, scope, permission, stops, source):
             entries.append(persona, scope, row, version, state="withdrawn", locked=1)
             candidate = persona.candidate(scope, row["candidate_id"])
             meta = json.loads(candidate["reason"])
+            projection_gate.withdraw(persona.db, scope, source, meta["support"])
             meta.update(contrasts=[source.ref()], suspended=True)
             persona.db.execute("UPDATE evolution_candidates SET reason=?,version=version+1 WHERE id=?",
                                (json.dumps(meta), row["candidate_id"]))
         if entire:
             change = dict(action="lock", field_id=field, locked=True, expected_persona_version=version)
             persona._control_locked(scope, permission, new_id(), change, digest(change))
+    return applied
+
+
+def same_scene(left, right, left_domain="", right_domain=""):
+    """Match explicit aliases supplied by the activity domain, never by the requested behavior."""
+    left, right = (s.removesuffix("时").strip().casefold() for s in (left, right))
+    if left == right:
+        return True
+    if min(len(left), len(right)) < 2:
+        return False
+    return (left in right_domain.casefold() or right in left_domain.casefold()
+            or bool(left_domain and left_domain == right_domain)
+            or any(len(name) > 2 and name[-2:] in domain and name[-2:] in own
+                   for name, domain, own in ((left, right_domain, left_domain), (right, left_domain, right_domain))))
 
 
 def propose(persona, scope, permission, lines, focus, data, proposal, now):
@@ -138,7 +166,15 @@ def propose(persona, scope, permission, lines, focus, data, proposal, now):
     db = persona.db
     version = persona.current(scope)
     fields = persona.values(scope, permission, version)
-    if (key in fields or locked(persona, scope, key) or persona.paused(scope)
+    domain = proposal.get("domain", scene)
+    if key in fields:
+        previous = json.loads(fields[key][0])
+        if (key not in SURFACE and key not in entries.DAILY or not isinstance(previous, dict)
+                or same_scene(previous.get("scene", ""), scene, "", domain)
+                or previous.get("value") in (scene, value, proposal.get("title", scene))
+                or any(len(term) >= 2 and term in previous.get("value", "") for term in (scene, value))):
+            return
+    if (locked(persona, scope, key) or persona.paused(scope)
             or proposal["contrary"] or not proposal["check"].strip()):
         return
     support = [lines[i-1] for i in sorted(set(proposal["support"]))]
@@ -150,9 +186,9 @@ def propose(persona, scope, permission, lines, focus, data, proposal, now):
     for item in entries.items(persona, scope, permission, version):
         if item["field_id"] != key:
             continue
-        same_scene = item["pair"]["scene"].removesuffix("时") == scene.removesuffix("时")
-        if (item["id"] == entry or same_scene and
-                (item["manual"] or item["locked"] or key in SURFACE and item["target"] == target)):
+        overlap = same_scene(item["pair"]["scene"], scene, item["domain"], domain)
+        if (item["id"] == entry or overlap and
+                (item["manual"] or item["locked"] or not item["target"] or not target or item["target"] == target)):
             return
     if db.execute("""
         SELECT 1 FROM evolution_candidates c JOIN evolution_candidate_changes d ON d.candidate_id=c.id
@@ -190,7 +226,8 @@ def apply(persona, scope, permission, lines, focus, result, now):
     if persona.paused(scope):
         raise Rejected("automatic_unavailable")
     if result.get("resolved"):
-        brake(persona, scope, permission, result["resolved"], focus[0])
+        if not brake(persona, scope, permission, result["resolved"], focus[0]):
+            result["duplicate_stop"] = True
     if "summary" not in result:
         return
     from .batch_memory import day
@@ -200,13 +237,28 @@ def apply(persona, scope, permission, lines, focus, result, now):
     at = persona.db.execute("SELECT received_at FROM experience_sources WHERE source_event_id=?",
                             (latest.source,)).fetchone()[0]
     from .reply_status import summary
+    excerpt = result["summary"]
+    if excerpt not in latest.text or len(excerpt) > 48:
+        # A non-verbatim paraphrase cannot become a fact. Prefer a grounded
+        # event quote over cutting off the important part of a long message.
+        signal = result.get("signals")
+        excerpt = signal.get("quote", "") if isinstance(signal, dict) else ""
+        if not isinstance(excerpt, str):
+            excerpt = ""
     observation = dict(data, at=at, conversation=latest.conversation, source=latest.source, day=latest.day,
-                       summary=summary(latest.text, result["mood"]), mood=result["mood"], positive=result["positive"])
+                       summary=summary(latest.text, result["mood"], excerpt=excerpt),
+                       salience=min(48, len(latest.text)), mood=result["mood"], positive=result["positive"])
     if result.get("signals"):
         try:
             observation["signals"] = signals(result["signals"], latest.text)
         except (TypeError, KeyError, ValueError):
             pass  # An invalid optional signal never becomes a relationship fact.
+    boundary = observation.get("signals", {}).get("boundary")
+    if boundary and not result.get("resolved"):
+        witnesses = projection_gate.prior_witnesses(boundary, latest, lines)
+        if witnesses:
+            projection_gate.withdraw(persona.db, scope, latest, witnesses)
+            return
     insert(persona, scope, permission, "energy", "{}", observation,
            digest([OBSERVATION, latest.source]), now, "accepted")
     if not result.get("resolved") and not result["corrections"] and result.get("proposal"):
@@ -226,25 +278,27 @@ def retire_invalid(db, now):
     from .chapters import SCHEMA as CHAPTERS
     scopes = db.execute("""
         SELECT DISTINCT owner_id,character_id FROM evolution_candidates
-        WHERE extractor IN (?,?,?) AND reason<>'{}'
-    """, (SCHEMA, OBSERVATION, CHAPTERS)).fetchall()
+        WHERE extractor IN (?,?,?,?) AND reason<>'{}'
+    """, (SCHEMA, OBSERVATION, CHAPTERS, "chapters_v1")).fetchall()
     for pair in scopes:
         scope = tuple(pair)
         auth = active(db, scope)
         if not auth and db.execute(f"SELECT 1 FROM cognition_scopes WHERE {SCOPE} AND mode='paused'", scope).fetchone():
             continue
         rows = db.execute(f"""SELECT id,permission_version,reason,extractor FROM evolution_candidates
-            WHERE {SCOPE} AND extractor IN (?,?,?) AND reason<>'{{}}'""",
-            (*scope, SCHEMA, OBSERVATION, CHAPTERS)).fetchall()
+            WHERE {SCOPE} AND extractor IN (?,?,?,?) AND reason<>'{{}}'""",
+            (*scope, SCHEMA, OBSERVATION, CHAPTERS, "chapters_v1")).fetchall()
         expired = []
+        lost = False
         for cid, permission, raw, extractor in rows:
             data = json.loads(raw)
             if not auth or tuple(auth)[1:] != (permission, data["binding"], data["profile"]):
+                lost |= extractor == OBSERVATION
                 expired.append((cid,))
                 continue
             refs = data["refs"]
             live = live_sources(db, scope, auth, refs, now)
-            if extractor == CHAPTERS:
+            if extractor in (CHAPTERS, "chapters_v1"):
                 from .chapters import prune
                 fixed = prune(data, live)
                 if not fixed["groups"] and refs:
@@ -267,6 +321,7 @@ def retire_invalid(db, now):
                     contrary = live_sources(db, scope, auth, data["contrasts"], now)
                     fixed["contrasts"] = [r for r in data["contrasts"] if r["source"] in contrary]
             else:
+                lost |= extractor == OBSERVATION
                 expired.append((cid,))
                 continue
             if fixed != data:
@@ -274,3 +329,11 @@ def retire_invalid(db, now):
                            (json.dumps(fixed), cid))
         db.executemany("""UPDATE evolution_candidates SET status='invalid',reason='{}',version=version+1
                           WHERE id=?""", expired)
+
+        if lost:
+            # Same transaction as retirement, including withdrawals outside recall triggers.
+            from . import care
+            source = db.execute("SELECT id FROM conversations WHERE (owner_id,character_id)=(?,?) LIMIT 1",
+                                scope).fetchone()
+            if source:
+                care.write(db, (*scope, source[0]), "experience", revision=new_id())

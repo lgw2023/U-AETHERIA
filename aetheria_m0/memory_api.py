@@ -9,6 +9,7 @@ import re
 import ssl
 from urllib.parse import urlsplit
 
+from .model_policy import permitted
 from .identity import Rejected
 from .gateway_transport import current_transport
 
@@ -97,18 +98,18 @@ def binding(state):
         raise Rejected("memory_api_unconfigured") from None
 
 
-ASTRA_EFFORT = "low"
+REVIEW_EFFORT = "low"
 
 
 def payload(plan, instruction, source):
     # V3 requires Messages streaming through ModelGateway, never this JSON transport.
     from .memory_extraction_v3 import SCHEMA
-    if plan.get("discovery_rules") == SCHEMA:
+    if not permitted(plan) or plan.get("discovery_rules") == SCHEMA:
         raise Rejected("authorization_changed")
     messages = [{"role": "system", "content": instruction}, {"role": "user", "content": source}]
     if plan["provider"] == "openai":
         return dict(model=plan["model"], input=messages, store=False,
-                    reasoning={"effort": ASTRA_EFFORT if plan["model"] == "gpt-6.3-astra" else "high"},
+                    reasoning={"effort": REVIEW_EFFORT},
                     text={"format": {"type": "json_object"}}, max_output_tokens=plan["max_tokens"])
     return dict(model=plan["model"], messages=messages, stream=False, temperature=0,
                 max_tokens=plan["max_tokens"], enable_thinking=True, response_format={"type": "json_object"})
@@ -182,9 +183,11 @@ async def infer(plan, instruction, source, before_send):
                 finally:
                     writer.close()
             data = json.loads(raw)
-            if plan["provider"] == "openai" and plan["model"] == "gpt-6.3-astra":
-                if (data.get("model") != plan["model"] or data.get("store") is not False
-                        or data.get("reasoning", {}).get("effort") != ASTRA_EFFORT):
+            if data.get("model") != plan["model"]:
+                raise ValueError
+            if plan["provider"] == "openai":
+                if (data.get("store") is not False
+                        or data.get("reasoning", {}).get("effort") != REVIEW_EFFORT):
                     raise ValueError
             return result_text(plan["provider"], data)
     except TimeoutError:

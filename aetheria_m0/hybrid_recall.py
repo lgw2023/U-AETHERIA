@@ -11,6 +11,7 @@ import sqlite3
 import time
 from threading import Event
 
+from . import recall_timing
 from . import natural_recall, typed_memory
 from .identity import Rejected, valid_id
 from .live import route_memory_enabled
@@ -49,6 +50,7 @@ def epoch(db):
     return row[0]
 
 
+@recall_timing.measured("authority")
 def authority(store, request):
     scope = request.scope
     if (
@@ -245,6 +247,7 @@ def batch(db, access, keys, sql, extra=()):
     )
 
 
+@recall_timing.measured("sqlite")
 def gate(db, access, keys, kind, now, boundaries):
     p, table = access.permission, typed_memory.TABLE[kind]
     bounds = "d.due_until,d.state" if kind == "open_loop" else "NULL,NULL"
@@ -325,6 +328,7 @@ def witness_current(store, access, ref, now):
         return False
 
 
+@recall_timing.measured("sqlite")
 def bodies(db, access, nodes):
     groups, results = {}, {}
     for k, node in nodes.items():
@@ -370,6 +374,7 @@ def chat_memory(data, now):
     return result
 
 
+@recall_timing.measured("evidence")
 def verified(key, nodes, payloads, boundaries):
     if not nodes.keys() <= payloads.keys():
         raise Rejected("invalid_source")
@@ -463,6 +468,7 @@ def complete_scores(query, candidates, scorer):
     return ranked
 
 
+@recall_timing.measured("rank")
 def natural_rank(index, text, objects, encoder, now, deadline):
     vector, literal, inventory, ranked, today = natural_recall.rank(
         index, text, objects, encoder, now, deadline, complete_scores)
@@ -535,6 +541,7 @@ class Recall:
         self.pool.shutdown(wait=False, cancel_futures=True)
 
     async def build(self, store, access, *, literal_deadline=None):
+        recall_timing.rebuilding()
         db, now = store.db, store.cognitive.clock()
         cursor, count = "", 0
         pages, buffer, conflicts = [], [], set()
@@ -650,14 +657,19 @@ class Recall:
         if not index or not index.current(access, store.cognitive.clock()):
             index = None
             if self.worker.root and not decision.recall and not self.unavailable():
-                self.ensure(store, access)
                 # A ready encoder can index a small ledger within the same
                 # budget. Never join native startup or a full rebuild.
                 if self.worker.encoder is not None:
+                    self.ensure(store, access)
                     await asyncio.wait((self.building,), timeout=min(0.055, max(0, deadline - time.monotonic())))
                     index = self.index
             if index is None:
-                index = await self.build(store, access, literal_deadline=deadline)
+                try:
+                    index = await self.build(store, access, literal_deadline=deadline)
+                finally:
+                    # Avoid interleaving duplicate SQL page reads with a cold lexical build.
+                    if self.worker.root and not decision.recall and not self.unavailable():
+                        self.ensure(store, access)
         if not index or not index.current(access, store.cognitive.clock()):
             return None
         episodes, scores = ((), {}) if decision.recall else await self.episodes.lookup(self, store, request)
@@ -672,10 +684,11 @@ class Recall:
         if index is self.index and self.worker.encoder is not None and not decision.recall:
             cutoff = deadline - 0.025
             work = asyncio.get_running_loop().run_in_executor(
-                self.pool, natural_rank, *args, self.worker.encoder,
+                self.pool, recall_timing.queued(natural_rank), *args, self.worker.encoder,
                 now, cutoff)
             try:
                 ranking = await asyncio.wait_for(work, max(0, cutoff - time.monotonic()))
+                recall_timing.resumed()
             except (TimeoutError, RuntimeError, OSError, ImportError, ValueError):
                 pass
         if ranking is None:
@@ -702,6 +715,7 @@ class Prepared:
     episodes: tuple = ()
     episode_scores: dict | None = None
 
+    @recall_timing.measured("project")
     def project(self, store, request, decision, now):
         if self.query != request.user_input or self.decision != decision or time.monotonic() >= self.deadline:
             return []
@@ -726,9 +740,14 @@ class Prepared:
                             cache[key] = None
                     for kind, keys in groups.items():
                         cache.update(gate(store.db, access, keys, kind, now, []))
+                    # Fetch this page's independent roots in one query per table.
+                    # Dependent bodies still require the entire graph to pass first.
+                    roots = {k: cache[k] for keys in groups.values() for k in keys
+                             if cache[k] and not cache[k][-1]}
+                    page_data = bodies(store.db, access, roots)
                 try:
                     unit, ref = (project_fact(store, access, e, now) if e.fields.topic
-                                 else project_typed(store, access, e, now, cache))
+                                 else project_typed(store, access, e, now, cache, page_data))
                 except Rejected:
                     continue
                 cost = natural_recall.estimate(unit)
@@ -745,10 +764,10 @@ class Prepared:
         return results if time.monotonic() < self.deadline else []
 
 
-def project_typed(store, access, e, now, cache=None):
+def project_typed(store, access, e, now, cache=None, page_data=None):
     key = e.item.memory_id, e.item.version
     nodes = graph(store.db, access, key, now, [], {} if cache is None else cache)
-    payloads = bodies(store.db, access, nodes)
+    payloads = page_data if page_data is not None and len(nodes) == 1 else bodies(store.db, access, nodes)
     item, proof, _, _, nodes, end = verified(key, nodes, payloads, [])
     if bytes.fromhex(proof) != e.proof or item != e.item:
         raise Rejected("stale_node")

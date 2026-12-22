@@ -16,6 +16,16 @@ class ReplyStatus(unittest.TestCase):
             with self.assertRaises(ValueError):
                 summary(owner, "joy", json.dumps(dict(record, **patch)))
 
+    def test_response_to_feeling_keeps_open_event(self):
+        owner = "影展明天放榜。我好紧张。"
+        raw = json.dumps(dict(schema="reply_status_v1", addressed=True, topic="我好紧张"))
+        text = summary(owner, "warm", raw, excerpt="影展明天放榜")
+        self.assertIn("影展明天放榜", text)
+        self.assertIn("栖光已回应", text)
+        self.assertNotIn("已入围", summary(owner, "warm", raw, excerpt="已入围"))
+        with self.assertRaises(ValueError):
+            summary(owner, "warm", raw.replace("true", "1"), excerpt="影展明天放榜")
+
     def test_multiline_privacy(self):
         self.assertTrue(ordinary_reply("我在听。\n\n配乐可以稍后再进。"))
         for text in ("\n", "好呀。\r\n我的银行卡密码是123456。", "好呀。\n<face:happy>", "a\x00"):

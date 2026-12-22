@@ -1,8 +1,10 @@
 """Minimal natural-chat guidance. A separate purpose receipt protects both direct and quoted use."""
 import json
+from time import perf_counter_ns
+from . import growth_metrics, projection_gate
 
-from . import chapters, continuity, evolution_ledger as ledger
-from .evolution_contract import SURFACE
+from . import care, experience_window, reply_status, chapters, continuity, evolution_ledger as ledger
+from .evolution_contract import SURFACE, safe
 from .memory import digest
 
 
@@ -31,7 +33,12 @@ def scene_hint(scene, value):
 
 
 def live(store, scope, receipt, now):
+    if not projection_gate.permits(projection_gate.denied(store.db, scope), receipt["sources"]):
+        return False
     auth = ledger.active(store.db, scope[:2])
+    if "experience" in receipt and (receipt["experience"] != care.read(
+            store.db, scope, "experience").get("revision", 0) or now >= receipt["until"]):
+        return False
     if receipt.get("chapterApproval") and (not auth or not chapters.consent(store.db, scope, auth[2])
             or receipt["chapterApproval"] != chapters.approval(auth[2])):
         return False
@@ -44,9 +51,20 @@ def live(store, scope, receipt, now):
                 and ledger.eligible(store.db, scope[:2], auth, receipt["sources"], now))
 
 
-def project(store, request, now, opening, *, off_scene=None, scores=None, conflicts=()):
+def project(store, request, now, opening, *, off_scene=None, scores=None, conflicts=(), incidental=False):
+    excluded = set() if off_scene is None else off_scene
+    start = perf_counter_ns()
+    try:
+        return _project(store, request, now, opening, excluded, scores, conflicts, incidental)
+    finally:
+        growth_metrics.emit(lane="projection", us=(perf_counter_ns()-start)//1000, off_scene=len(excluded))
+
+
+def _project(store, request, now, opening, off_scene, scores, conflicts, incidental):
     db, persona = store.db, store.persona
     scope = request.scope[:2]
+    withdrawn = projection_gate.denied(db, scope)
+    off_scene.update(withdrawn)
     auth = ledger.active(db, scope)
     if (not auth or auth[0] != request.scope[2] or persona.paused(scope)
             or continuity.grant(store, request) != (auth[1], auth[2])):
@@ -61,6 +79,8 @@ def project(store, request, now, opening, *, off_scene=None, scores=None, confli
     originals = {}
 
     def include(data):
+        if not projection_gate.permits(withdrawn, data["refs"]):
+            return False
         missing = [r for r in data["refs"] if r["source"] not in refs]
         if data["binding"] != auth[2] or data["profile"] != auth[3]:
             return False
@@ -78,8 +98,6 @@ def project(store, request, now, opening, *, off_scene=None, scores=None, confli
     traits = []
     query = request.user_input or ""
     items = list(ledger.entries.items(persona, scope, auth[1], version))
-    if off_scene is None:
-        off_scene = set()
     blocked = {(e["field_id"], e["pair"]["scene"], e["target"]) for e in items if e["state"] != "active"}
     domains = {e["pair"]["scene"] for e in items if e["pair"]["scene"] in query}
     targets = {}
@@ -91,6 +109,8 @@ def project(store, request, now, opening, *, off_scene=None, scores=None, confli
         match = matches(entry, query, scores)
         candidate = persona.candidate(scope, entry["candidate_id"])
         meta = json.loads(candidate["reason"])
+        if not projection_gate.permits(withdrawn, meta["refs"]):
+            continue
         if entry["state"] != "active" or field in SURFACE and (field, item["scene"], entry["target"]) in blocked:
             continue
         if field in SURFACE or field in ledger.entries.DAILY:
@@ -105,29 +125,58 @@ def project(store, request, now, opening, *, off_scene=None, scores=None, confli
             continue
         if not query and entry["manual"]:
             continue
+        if conflicts:
+            support = ledger.live_originals(db, scope, auth, meta["refs"], now)
+            if any(k in text for text in support.values() for k in conflicts):
+                continue
         if include(meta):
             traits.append([candidate["id"], candidate["version"]])
             deep |= bool(meta.get("chapter"))
             hints.append(scene_hint(item["scene"], item["value"]))
             on_scene.update(meta["support"])
-    archive = chapters.project(db, scope, query, include, originals, off_scene, scores, conflicts) if query else []
+    topics = {}
+    archive = chapters.project(db, scope, query, include, originals, off_scene, scores, conflicts,
+                               topics, withdrawn=withdrawn, incidental=incidental) if query else []
     off_scene.difference_update(on_scene)
-    # One batched source read, including the full dated relationship history.
-    candidates = [data for _, _, data in ledger.observations(db, scope)
-                  if data["binding"] == auth[2] and data["profile"] == auth[3]]
+    off_scene.update(withdrawn)
+    cache = experience_window.window(store, scope, auth, now, withdrawn)
+    candidates = experience_window.selected(db, cache, auth[0], opening)
     available = ledger.live_originals(db, scope, auth, [r for d in candidates for r in d["refs"]], now)
-    observations = []
-    for data in sorted(candidates, key=lambda d: d["at"], reverse=True):
+    observations, grouped = [], {}
+    for data in candidates:
         if not all(r["source"] in available for r in data["refs"]):
+            # Do not reuse counters when a selected source fails the final check.
+            store._experience = None
+            return
+        if incidental and data["source"] in off_scene and data["source"] not in topics:
             continue
-        refs.update((r["source"], r) for r in data["refs"])
         observations.append(data)
         conversation = data["conversation"]
-        if (conversation != auth[0] and len(summaries) < (4 if opening else 2) and conversation not in summaries
-                and not any(k in data["summary"] for k in conflicts)
-                and not any(r["source"] in off_scene for r in data["refs"])):
-            summaries[conversation] = data
-    social = relationship.profile(observations)
+        if (not opening or conversation == auth[0] or data["source"] in withdrawn
+                or any(k in data["summary"] for k in conflicts)):
+            continue
+        if any(r["source"] in off_scene for r in data["refs"]):
+            # Keep a grounded subject or dated event, never a disallowed choice.
+            topic = topics.get(data["source"])
+            # Multi-point chapters can lack a dated point. Only extend a
+            # witnessed subject with the same owner's checked open event.
+            signal = data.get("signals") or {}
+            quote = signal.get("quote")
+            if (topic and signal.get("event") == "open" and quote and topic in quote
+                    and safe(quote, 48) and quote in available[data["source"]]):
+                topic = quote
+            if not topic or topic not in available[data["source"]] or any(k in topic for k in conflicts):
+                continue
+            status = "栖光已回应。" if data.get("addressed") else ""
+            data = dict(data, summary=f"聊到「{topic}」。" + status)
+        grouped.setdefault(conversation, []).append(data)
+    for conversation, notes in list(grouped.items())[:4]:
+        chosen = reply_status.combine(notes)
+        if chosen:
+            summaries[conversation] = dict(day=notes[0]["day"], summary=" ".join(d["summary"] for d in chosen))
+            refs.update((r["source"], r) for d in chosen for r in d["refs"])
+    social = relationship.profile(observations, now)
+    cache.totals(social)
     social_hints = [hint for hint in relationship.guidance(social, proactive=not query)
                     if not any(k in hint for k in conflicts)]
     affect = list(emotion.guidance(observations, now, opening))
@@ -136,8 +185,12 @@ def project(store, request, now, opening, *, off_scene=None, scores=None, confli
         payload = dict(tone=hints, recent=[dict(day=d["day"], summary=d["summary"]) for d in summaries.values()])
         if archive:
             payload["archive"] = archive
+        if social_hints or affect:
+            refs.update((r["source"], r) for d in observations for r in d["refs"])
         receipt = dict(authority=list(auth), traits=traits, version=version, sources=list(refs.values()),
                        proof=digest([payload, list(refs)]))
+        if social_hints:
+            receipt.update(experience=cache.stamp[-1], until=cache.until)
         if archive or deep:
             receipt["chapterApproval"] = chapters.approval(auth[2])
         return payload, receipt

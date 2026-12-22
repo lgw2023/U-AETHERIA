@@ -244,7 +244,7 @@ def run(opts):
             assert opened_service["status"]["state"] == "unconfigured"
             if opts.mode == "A":
                 settings(pet,"fill",fields=dict(service="本机文字服务", endpoint=f"http://127.0.0.1:{endpoint.server_port}",
-                         model="fixture",credential_ref=REF,max_calls=2,max_output_tokens=128))
+                         model="deepseek-flash",credential_ref=REF,max_calls=2,max_output_tokens=128))
                 checked = settings(pet,"review")["checked"]["review"]
                 assert not checked["credential_available"]
                 save(opts.output/"offline-review.json",dict(credential_available=False,

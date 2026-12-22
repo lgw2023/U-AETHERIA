@@ -1,0 +1,28 @@
+"""Fixed vocabulary only. Core stderr is appended to the local host log."""
+import json
+import sys
+from time import time
+
+CODES = frozenset(("timeout", "format", "stale_id", "boundary", "invalidated", "window",
+                   "transport", "storage", "scene_unanchored", "evidence", "empty", "cancelled"))
+
+
+def emit(**fields):
+    try:
+        print("growth_v2", json.dumps(dict(ts=int(time()), **fields), separators=(",", ":")),
+              file=sys.stderr, flush=True)
+    except (OSError, ValueError):
+        pass
+
+
+def batch(mode, sent, parsed, valid, persisted, reasons, *, cohort="unknown", consolidated=False):
+    lane = {"reflect": "reflection", "chapters": "chapters", "brake": "brake"}[mode]
+    counts = {}
+    if mode == "chapters":
+        substantive = sent and (valid or cohort == "substantive")
+        skip = sent and not substantive and cohort == "skip"
+        normal = skip and parsed and consolidated and not persisted and reasons <= {"empty", "boundary"}
+        counts = dict(substantive=int(substantive), substantive_saved=int(substantive and persisted),
+                      skip_expected=int(skip), skipped=int(normal), unclassified=int(sent and not substantive and not skip))
+    emit(lane=lane, **counts, sent=int(sent), parsed=int(sent and parsed), evidence_valid=int(sent and valid),
+         persisted=int(sent and persisted), reasons=sorted(CODES.intersection(reasons)))

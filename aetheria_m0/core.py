@@ -227,7 +227,10 @@ class Core:
                 if not db.in_transaction:
                     raise Rejected("invalidated")
                 now = clock()
-                if table == "memory_batches" and attempt.startswith("review_"):
+                if table == "memory_batches" and attempt.startswith(("format1_", "format2_")):
+                    from .format_retry import receipt
+                    changed = receipt(db, attempt, now)
+                elif table == "memory_batches" and attempt.startswith("review_"):
                     # The single running extraction owns its evidence. Charge its
                     # one optional second send as a sealed, source-free record.
                     from .batch_memory import day
