@@ -119,3 +119,15 @@ struct Movement {
     } else if r.needPages { r.receive(.leave) }
   }
 }
+
+// The display clock owns the ramp. A single 60 → 12 Hz request can hold the
+// previous drawable for 11 refreshes. Allow two pulses at each divisor of 60.
+struct QuietRamp {
+  private static let rates: [Float] = [60,30,30,20,20,15,15,12]
+  private var index = 0
+
+  mutating func next(quiet: Bool) -> Float {
+    index = quiet ? min(index + 1, Self.rates.count - 1) : 0
+    return Self.rates[index]
+  }
+}

@@ -84,3 +84,11 @@ func posture() {
 
 posture()
 interruptions()
+
+for interrupted in 0...10 {
+  var ramp = QuietRamp()
+  let expected: [Float] = [30,30,20,20,15,15,12,12,12,12]
+  for hz in expected.prefix(interrupted) { precondition(ramp.next(quiet:true) == hz) }
+  precondition(ramp.next(quiet:false) == 60 && ramp.next(quiet:false) == 60)
+  for hz in expected { precondition(ramp.next(quiet:true) == hz) }
+}

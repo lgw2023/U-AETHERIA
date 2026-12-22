@@ -30,7 +30,7 @@ do {
     malloc_zone_pressure_relief(nil,0)
     NSApplication.shared.setActivationPolicy(option.isEmpty ? .regular : .accessory)
     let duration: Double? = option.isEmpty ? nil :
-      (option == "--hot" || option == "--swap" || option == "--window-proof" ? 75 : option == "--quiet" ? 251 : 1813)
+      (option == "--hot" || option == "--swap" || option == "--window-proof" ? 75 : option == "--quiet" ? 253 : 1813)
     try Review(player,body,seconds:duration).run()
   }
 } catch {

@@ -34,7 +34,7 @@
    let renderer: StageH6
    let trace: Trace
    let surface: CAMetalLayer
-@@ -161,25 +162,33 @@
+@@ -161,24 +162,32 @@
      let age = driveFrom.map { t - $0 } ?? 0
      let testing = driveFrom != nil
      let force = testing && !companion
@@ -49,13 +49,14 @@
 -        if testing { throw error }
 -        input.full = false
 -      }
+-    }
 +    if swap {
 +      let n = min(60,Int(max(0,age)/2)*2 + (max(0,age).truncatingRemainder(dividingBy:2) >= 0.50 ? 1 : 0))
 +      let dest: Destination = n%2 == 0 ? .stand : [.sit,.read,.rest][(n/2)%3]
 +      if body.motion.goal != dest { body.motion.sample(dest,&acting.reader) }
 +    } else if testing && age >= -3 && body.motion.goal != .read {
 +      body.motion.sample(.read,&acting.reader)
-     }
++    }
 +    for tag in input.commands {
 +      if tag == 19 { driverTick = 0; body.motion.command(10,&acting.reader) }
 +      else { body.motion.command(tag,&acting.reader) }
@@ -72,14 +73,13 @@
            input.expression = 1 + (driverTick / 144) % 12
            input.voice = (driverTick / 48) % 10 - 1
            driverTick += 1
-         }
++        }
 +        if !swap { body.motion.advance(&acting.reader) }
 +        if force && !swap && !companion && driverTick % 1680 == 385 {
 +          acting.reader.receive(.turn)
-+        }
+         }
          if expression != input.expression {
            expression = input.expression
-           if expression == 6 { mix.select(.E06) }
 @@ -188,19 +197,37 @@
          }
          mix.advance(1/120)
@@ -150,7 +150,15 @@
        trace.event("body",id,Double(body.generation),Double(body.live),Double(body.drains))
        trace.event("size",id,Double(drawable.texture.width),Double(drawable.texture.height),body.full ? 1:0)
        previousBody = body.generation
-@@ -305,7 +335,7 @@
+@@ -297,6 +327,7 @@
+ // serialized there. No view or window access from this thread.
+ private final class DisplayClock: NSObject, CAMetalDisplayLinkDelegate, @unchecked Sendable {
+   private let playback: Playback
++  private var ramp = QuietRamp()
+   private let ready = DispatchSemaphore(value: 0)
+   private var loop: CFRunLoop!
+   private var link: CAMetalDisplayLink?
+@@ -305,7 +336,7 @@
      self.playback = playback
      super.init()
      let thread = Thread { [self] in run() }
@@ -159,7 +167,16 @@
      thread.qualityOfService = .userInteractive
      thread.start()
      ready.wait()
-@@ -391,7 +421,7 @@
+@@ -351,7 +382,7 @@
+   func metalDisplayLink(_ link: CAMetalDisplayLink, needsUpdate update: CAMetalDisplayLink.Update) {
+     let arrived = CACurrentMediaTime()
+     playback.pulse(update.targetTimestamp, update.drawable, arrived)
+-    let rate: Float = playback.quiet ? 12 : 60
++    let rate = ramp.next(quiet:playback.quiet)
+     if link.preferredFrameRateRange.preferred != rate {
+       link.preferredFrameRateRange = CAFrameRateRange(minimum: rate, maximum: rate, preferred: rate)
+     }
+@@ -391,7 +422,7 @@
      if seconds == nil {
        setFrameSize(NSSize(width: 300, height: 520))
        playback.title = { [weak self] name in
@@ -168,7 +185,7 @@
        }
      }
      playback.failed = { [weak self] in
-@@ -412,6 +442,7 @@
+@@ -412,6 +443,7 @@
        contentRect: bounds, styleMask: style,
        backing: .buffered, defer: false)
      panel.isReleasedWhenClosed = false
@@ -176,7 +193,16 @@
      panel.isOpaque = false
      panel.backgroundColor = .clear
      panel.contentView = self
-@@ -436,7 +467,7 @@
+@@ -426,7 +458,7 @@
+     if let seconds, let screen = panel.screen {
+       let from = CACurrentMediaTime() + (seconds > 60 ? 10 : 7)
+       playback.work.async { [playback] in playback.driveFrom = from }
+-      playback.trace.event("motion", 0, from, from + (seconds > 1000 ? 1800 : seconds > 200 ? 240 : 60))
++      playback.trace.event("motion", 0, from, from + (seconds > 1000 ? 1800 : seconds > 200 ? 241 : 60))
+       if seconds >= 60 {
+         DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [playback] in
+           playback.work.async { playback.input.held = true }
+@@ -436,7 +468,7 @@
          }
        }
        let area = screen.visibleFrame
@@ -185,7 +211,7 @@
        panel.setFrameOrigin(NSPoint(x: area.maxX - panel.frame.width - gap, y: area.minY + 12))
        panel.level = .floating
        panel.orderFrontRegardless()
-@@ -449,8 +480,8 @@
+@@ -449,8 +481,8 @@
      } else {
        panel.makeKeyAndOrderFront(nil)
        showControls(panel)
@@ -196,7 +222,7 @@
            DispatchQueue.main.asyncAfter(deadline: .now() + 1 + Double(i) * 1.1) { [weak self] in
              self?.selectAction(tag)
            }
-@@ -541,11 +572,11 @@
+@@ -541,11 +573,11 @@
 
    private func showControls(_ panel: NSWindow) {
      let width: CGFloat = 276
@@ -210,7 +236,7 @@
      tools.isReleasedWhenClosed = false
      controls = tools
      func heading(_ text: String, _ y: CGFloat) {
-@@ -567,21 +598,22 @@
+@@ -567,21 +599,22 @@
          tools.contentView?.addSubview(b)
        }
      }
@@ -244,7 +270,7 @@
      let screen = panel.screen?.visibleFrame ?? panel.frame
      panel.setFrameOrigin(
        NSPoint(
-@@ -600,10 +632,10 @@
+@@ -600,10 +633,10 @@
      }
      playback.invalidate(visible) { s in
        switch tag {
