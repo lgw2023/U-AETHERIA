@@ -1,6 +1,6 @@
 --- Atlas.swift
 +++ Atlas.swift
-@@ -83,8 +83,12 @@
+@@ -83,8 +83,16 @@
  }
 
  final class Wardrobe {
@@ -9,13 +9,17 @@
 +  static let steady = 19070976, peak = 19333120, window = MiB/4
 +  private let standing: Data, seat: Seat
 +  private let seated: MTLRenderPipelineState
++  // A single pool backs either form. Charge its full capacity, including slack.
++  private var arena: MTLHeap?
++  private weak var oldArena: MTLHeap?
++  private(set) var occupied = 0
 +  private var bank: MTLTexture?
 +  private weak var oldBank: MTLTexture?
 +  var motion = Movement()
    private let player: StageH6
    private let pipeline: MTLRenderPipelineState
    private let sampler: MTLSamplerState
-@@ -96,12 +100,12 @@
+@@ -96,12 +104,12 @@
    private(set) var high = 0, live = 0, generation = 0
    private(set) var drains = 0
    var ready: Bool { target != nil }
@@ -32,7 +36,7 @@
      player = renderer
      let gpu = renderer.queue.device
      let folder = Bundle.main.resourceURL ?? Bundle.main.executableURL!.deletingLastPathComponent()
-@@ -118,6 +122,11 @@
+@@ -118,6 +126,11 @@
      c.destinationRGBBlendFactor = .oneMinusSourceAlpha
      c.destinationAlphaBlendFactor = .oneMinusSourceAlpha
      pipeline = try gpu.makeRenderPipelineState(descriptor:d)
@@ -44,16 +48,33 @@
      let s = MTLSamplerDescriptor()
      s.maxAnisotropy = 4
      s.minFilter = .linear; s.magFilter = .linear; s.mipFilter = .linear
-@@ -130,7 +139,7 @@
+@@ -128,43 +141,65 @@
+     _ = try select(true,fenced:true)
+   }
 
-   func release() -> Bool {
+-  func release() -> Bool {
++  private func drain() -> Bool {
      if target != nil {
 -      oldTarget = target; oldTiles = tiles
 +      oldTarget = target; oldTiles = tiles; oldBank = bank; bank = nil
        target = nil; tiles = nil
        live = base
      }
-@@ -142,14 +151,16 @@
+-    return retired
++    occupied = arena?.usedSize ?? 0
++    return retired && occupied == 0
+   }
++
++  func release() -> Bool {
++    guard drain() else { return false }
++    oldArena = arena
++    arena = nil
++    return oldArena == nil
++  }
++
+   // Serial render queue only. A busy GPU keeps the current generation visible.
+   @discardableResult func select(_ next: Bool, fenced: Bool) throws -> Bool {
+     if target != nil && full == next { return true }
      if !fenced { return false }
      let gpu = player.queue.device
      let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat:Renderer.format,
@@ -66,31 +87,52 @@
      }
 -    let atlas = next ? size(source.count) : 0
 -    let reserve = next ? size(Self.window) : 0
+-    let cost = base + head + atlas
 +    let source = next ? standing : seat.index
 +    let compressed = next ? 0 : Budget.aligned(gpu.heapTextureSizeAndAlign(descriptor:seat.descriptor).size)
-+    let atlas = size(source.count) + compressed
++    let storage = size(source.count)
++    let atlas = max(size(standing.count),storage+compressed)
++    let capacity = max(atlas,arena?.size ?? 0)
 +    let reserve = size(Self.window)
-     let cost = base + head + atlas
++    let cost = base + head + capacity
      try require(cost <= Self.steady && cost+reserve <= Self.peak && high <= Self.peak,
                  "budget base=\(base) head=\(head) atlas=\(atlas) peak=\(cost+reserve)")
-@@ -162,9 +173,9 @@
+     let had = ready
+-    guard release() else { return false }
++    guard drain() else { return false }
+     if had { drains += 1 }
+     do {
+       try autoreleasepool {
++        if arena == nil {
++          let h = MTLHeapDescriptor()
++          h.size = capacity
++          h.storageMode = .shared
++          h.hazardTrackingMode = .tracked
++          arena = gpu.makeHeap(descriptor:h)
++        }
++        guard let heap = arena, heap.usedSize == 0, heap.size == capacity,
++              heap.currentAllocatedSize <= capacity else { throw Failure("exclusive heap") }
+         guard let t = gpu.makeTexture(descriptor:d), t.allocatedSize <= head else {
            throw Failure("head allocation")
          }
          target = t
 -        if next {
-+        do {
-           guard let dst = gpu.makeBuffer(length:source.count,options:.storageModeShared),
+-          guard let dst = gpu.makeBuffer(length:source.count,options:.storageModeShared),
 -                dst.allocatedSize <= atlas,
-+                dst.allocatedSize <= atlas-compressed,
++        do {
++          guard let dst = heap.makeBuffer(length:source.count,options:.storageModeShared),
++                dst.allocatedSize <= storage,
                  let stage = gpu.makeBuffer(length:Self.window,options:.storageModeShared),
                  stage.allocatedSize <= reserve else { throw Failure("body allocation") }
            transfer = stage
-@@ -175,13 +186,14 @@
+@@ -175,13 +210,16 @@
                dst.contents().advanced(by:i).copyMemory(from:stage.contents(),byteCount:n)
              }
            }
-+          if !next { bank = try seat.upload(gpu,stage,compressed) }
++          if !next { bank = try seat.upload(heap,stage,compressed) }
            tiles = dst
++          occupied = heap.usedSize
++          try require(occupied <= capacity && heap.currentAllocatedSize <= capacity,"arena")
          }
        }
        try require(retired,"staging retained")
@@ -101,7 +143,7 @@
        throw error
      }
      live = cost; high = max(high,cost+reserve)
-@@ -201,10 +213,10 @@
+@@ -201,10 +239,10 @@
      pass.colorAttachments[0].clearColor = MTLClearColorMake(0,0,0,0)
      pass.colorAttachments[0].storeAction = .store
      guard let draw = cmd.makeRenderCommandEncoder(descriptor:pass) else { throw Failure("stage") }
@@ -115,7 +157,7 @@
      uniforms.withUnsafeBytes {
        draw.setVertexBytes($0.baseAddress!,length:$0.count,index:0)
        draw.setFragmentBytes($0.baseAddress!,length:$0.count,index:0)
-@@ -217,9 +229,10 @@
+@@ -217,9 +255,10 @@
        draw.setVertexBytes(&dummy,length:16,index:1)
        draw.setFragmentBytes(&dummy,length:16,index:1)
      }

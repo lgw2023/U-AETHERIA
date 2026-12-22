@@ -13,7 +13,7 @@ spec.loader.exec_module(prior)
 def generations(events, swap):
     commits, sizes, bodies = (events[k] for k in ("commit","size","body"))
     peak = events["release"][0][1]
-    if not bodies.keys() <= commits.keys() or sizes.keys() != bodies.keys():
+    if events["heap"].keys() != bodies.keys() or not bodies.keys() <= commits.keys() or sizes.keys() != bodies.keys():
         raise ValueError("uncommitted body")
     generation = 0
     for i in sorted(commits):
@@ -21,6 +21,9 @@ def generations(events, swap):
             generation += 1
             g, size, drains = bodies[i]
             w, h, standing = sizes[i]
+            used, cleared, retired = events["heap"][i]
+            if not (0 < used <= size and cleared == drains and retired == 1):
+                raise ValueError("old body retained")
             if not (g == generation and drains == g-1 and standing == g%2
                     and (w,h) in [(300,520),(600,1040)] and 0 < size <= 19070976
                     and size+262144 <= peak <= 19333120):
@@ -41,7 +44,7 @@ def evaluate(folder, mode):
             writer.writerow(row)
             name,key,*values = row
             if name in ("commit","body","size","release","motion","cpu","head","turnLoads",
-                        "stop","reader","cadence"):
+                        "stop","reader","cadence","heap"):
                 events.setdefault(name,{})[key] = values
     with trace.open() as f:
         report = prior.h7.h6.analyze(f)

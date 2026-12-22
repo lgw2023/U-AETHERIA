@@ -53,8 +53,8 @@ struct Seat {
     descriptor.usage = .shaderRead
   }
 
-  func upload(_ gpu: MTLDevice,_ stage: MTLBuffer,_ limit: Int) throws -> MTLTexture {
-    guard let t = gpu.makeTexture(descriptor:descriptor), t.allocatedSize <= limit
+  func upload(_ heap: MTLHeap,_ stage: MTLBuffer,_ limit: Int) throws -> MTLTexture {
+    guard let t = heap.makeTexture(descriptor:descriptor), t.allocatedSize <= limit
       else { throw Failure("H7C storage") }
     colors.withUnsafeBytes { ptr in
       for i in stride(from:0,to:ptr.count,by:stage.length) {

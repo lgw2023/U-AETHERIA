@@ -98,7 +98,7 @@ fragment float4 paint(V v [[stage_in]],constant U &u [[buffer(0)]],
         float4 c=rig.sample(s,uv,level(log2(1.25f/(1.02f*scale))));
         float side=smoothstep(30.f,76.f,abs(q.x-405));
         float start=mix(399.f,416.f,side);
-        float clipHair=1-smoothstep(76.f,115.f,abs(q.x-405))*smoothstep(383.f,406.f,q.y);
+        float clipHair=1-smoothstep(66.f,98.f,abs(q.x-405))*smoothstep(383.f,406.f,q.y);
         return c*clipHair*(1-smoothstep(start,start+15,q.y));
     }
     if(j==14) {
@@ -135,6 +135,11 @@ fragment float4 paint(V v [[stage_in]],constant U &u [[buffer(0)]],
         return atlas.sample(p-shift-sway*(1-leg),scale);
     }
     if(j==3||j==4) {
+        // The left sleeve tip of S2 is behind the lap at rest.
+        if(rest>0 && p.y<915 && p.x<206 && j==4){
+            float edge=mix(183.f,126.f,smoothstep(845.f,911.f,p.y));
+            if(p.x<edge)return 0;
+        }
         float2 q=p-seat*(1-smoothstep(850.f,1220.f,p.y));
         if(j==3)q.x-=u.sway.z*smoothstep(896.f,1250.f,p.y);
         return atlas.sample(q,scale);
@@ -142,8 +147,9 @@ fragment float4 paint(V v [[stage_in]],constant U &u [[buffer(0)]],
     float2 q=p-sway*(1-smoothstep(590.f,840.f,p.y));
     if(j==8) {
         q-=seat;
-        q-=float2(104,174)*rest*(1-smoothstep(545.f,897.f,p.y));
-        return atlas.sample(q,scale);
+        q-=float2(89,146)*rest*(1-smoothstep(566.f,897.f,p.y));
+        float edge=smoothstep(38.f,69.f,abs(q.x-270.f));
+        return atlas.sample(q,scale)*smoothstep(490.f+edge*13,494.f+edge*13,q.y);
     }
     if(j==9||j==10) {
         q=p-sway-lean*(1-smoothstep(670.f,922.f,p.y));
@@ -152,13 +158,31 @@ fragment float4 paint(V v [[stage_in]],constant U &u [[buffer(0)]],
             float2 d=p-sway-float2(413,882);
             q=float2(413,882)+float2(dot(d,float2(cos(angle),sin(angle))),dot(d,float2(-sin(angle),cos(angle))));
         }
-        return atlas.sample(q,scale);
+        float4 painted=atlas.sample(q,scale);
+        if(j==9 && q.y>630 && q.y<894 && q.x>345 && q.x<465) {
+            // A concealed upper sleeve connects the shoulder to the supporting
+            // elbow. The palm can now rotate away without exposing the cutout.
+            float h=clamp((q.y-647.f)/240.f,0.f,1.f);
+            float center=mix(396.f,415.f,h);
+            float radius=mix(31.f,42.f,smoothstep(0.f,.45f,h));
+            float mask=(1-smoothstep(radius-4,radius,abs(q.x-center)))*
+                smoothstep(635.f,659.f,q.y)*(1-smoothstep(849.f,893.f,q.y));
+            Sheet lining={meta+8*12+1,(device const ushort*)(meta+168),bank};
+            float2 uv=float2(mix(373.f,384.f,h)+.56f*(q.x-center),mix(623.f,797.f,h));
+            float4 arm=lining.sample(uv,scale);
+            arm.rgb*=.79f;
+            painted+=arm*(mask*(1-painted.a));
+        }
+        return painted;
     }
     // The forearms carry the book, with the elbows as pivots.
     float hold=(1-read)*smoothstep(508.f,640.f,q.y)*(1-smoothstep(690.f,849.f,q.y));
     q.x=308.f+(q.x-308.f)*(1+.28f*hold);
     q.y-=52*hold;
-    if(j==7)return atlas.sample(q,scale);
+    if(j==7) {
+        float edge=smoothstep(38.f,69.f,abs(q.x-270.f));
+        return atlas.sample(q,scale)*smoothstep(490.f+edge*13,494.f+edge*13,q.y);
+    }
     float pinch=smoothstep(80.f,420.f,t)*(1-smoothstep(617.738f,765.f,t));
     float fall=sin(M_PI_F*smoothstep(620.f,980.f,t));
 

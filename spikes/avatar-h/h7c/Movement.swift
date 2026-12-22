@@ -106,6 +106,9 @@ struct Movement {
     }
   }
 
+  // Direct pose probes should display the selected key on the very first drawable.
+  mutating func previewPose() { book = goal == .read ? 1 : 0 }
+
   // Stress mode traverses every destination on the same rig without a new reader.
   mutating func sample(_ pose: Destination,_ r: inout Reader) {
     goal = pose
