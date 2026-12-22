@@ -21,9 +21,9 @@ def gestures(folder):
     for i in (570,706,801,930,1202,1330):
         image = shot(i)
         # Count isolated silhouette coverage, not highlights inside the hand.
-        _, _, stats, _ = cv.connectedComponentsWithStats((image[:,:,3] > 64).astype('uint8'))
+        _, _, stats, _ = cv.connectedComponentsWithStats((image[:,:,3] > 3).astype('uint8'))
         islands = [area for x,y,_,_,area in stats[1:]
-                   if 224 < x < 400 and 333 < y < 460 and area < 10]
+                   if 224 < x < 408 and 333 < y < 460 and area < 100]
         require(not islands, f"book silhouette F{i}")
     pull, release, support = map(shot, (706,801,1330))
     # A warm hand enters the upper corner while the dark cover is exposed.

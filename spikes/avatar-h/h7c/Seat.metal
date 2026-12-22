@@ -208,7 +208,8 @@ fragment float4 paint(V v [[stage_in]],constant U &u [[buffer(0)]],
             float2 uv=float2(mix(373.f,384.f,h)+.56f*(q.x-center),mix(623.f,797.f,h));
             float4 arm=lining.sample(uv,scale);
             arm.rgb*=.79f;
-            mask*=1-smoothstep(.05f,.54f,u.contact.z);
+            mask*=(1-smoothstep(.05f,.54f,u.contact.z))*
+                   (1-smoothstep(850.f,890.f,q.y)*smoothstep(0.f,.2f,u.contact.z));
             painted+=arm*(mask*(1-painted.a));
         }
         if(j==9 && u.contact.z>0 && p.x>276 && p.x<462 && p.y>555 && p.y<923) {
@@ -236,6 +237,9 @@ fragment float4 paint(V v [[stage_in]],constant U &u [[buffer(0)]],
     q.x=308.f+(q.x-308.f)*(1+.28f*hold);
     q.y-=52*hold;
     if(j==7) {
+        // The supporting hand also touches the old bodice cut. Its filtered
+        // fringe must not remain behind the lifted wrist.
+        if(t>12 && t<966 && q.x>399 && q.y>625 && q.y<690)return 0;
         float edge=smoothstep(38.f,69.f,abs(q.x-270.f));
         return atlas.sample(q,scale)*smoothstep(490.f+edge*13,494.f+edge*13,q.y);
     }
@@ -281,5 +285,7 @@ fragment float4 paint(V v [[stage_in]],constant U &u [[buffer(0)]],
     Sheet open={meta+17*12+1,map,bank};
     float4 hand=mix(pinch.sample(local,scale),open.sample(local,scale),release);
     float4 result=mix(grip,hand,pose);
+    // Suppress the transparent edge noise of the filtered patch only.
+    result*=smoothstep(.015f,.065f,result.a);
     return result*(1-smoothstep(691.f,709.f,q.y));
 }
