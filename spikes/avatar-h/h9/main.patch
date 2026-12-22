@@ -1,5 +1,8 @@
 --- main.swift
 +++ main.swift
+@@ -6 +6 @@
+-  if args.count == 1 || args.last == "--audit-demo" || args[1].hasPrefix("-psn_") {
++  if args.count == 1 || ["--audit-demo","--audit-window"].contains(args.last ?? "") || args[1].hasPrefix("-psn_") {
 @@ -15,0 +16 @@
 +  var scene:BookScene?
 @@ -19 +20 @@
