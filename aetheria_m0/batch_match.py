@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 import sqlite3
 
-from . import plan_calendar, typed_memory
+from . import plan_calendar, typed_memory, person_anchors, growth_metrics
 from .identity import Identity, Rejected
 from .memory import Memory
 
@@ -52,6 +52,9 @@ def ledger(memory, scope, permission, now):
             else:
                 detail = typed_memory.closure(memory, scope, permission, *key, at=now)[key]
                 data = dict(detail["payload"], _people=detail["people"])
+            if data.get("phase") in ("planned", "changed", "cancelled"):
+                from .plan_history import watermark
+                data["_clock"] = watermark(memory.db, mid)
             entries.append((key, None, data, stance))
         except Rejected:
             continue
@@ -161,24 +164,39 @@ def compare(proposals, snapshot, encoder, received=None, bases=None):
 
     results, rows = [], list(snapshot)
     people = identities(rows)
+    catalog = person_anchors.profiles(rows)
     mentions = {}
     for _, source, data, _, _ in proposals:
         mentions.setdefault(source, set()).update(
             v["mention"] for v in data.values() if isinstance(v, dict) and "mention" in v)
     for pos, source, data, stance, replaces in proposals:
         names = mentions[source] | people.keys()
+        resolved = None
+        if bases is not None and bases.get(pos) == "reported":
+            results.append(("ambiguous", None, None))
+            continue
         if bases is not None and (stance == "relation" or isinstance(data.get("actor"), dict)):
-            from .reference_scope import ambiguous
             refs = [v["mention"] for v in data.values() if isinstance(v, dict) and "mention" in v]
-            if bases.get(pos) != "third_party" or any(
-                    len(people.get(name, ())) > 1 or ambiguous(data["quote"], name, names) for name in refs):
+            status, resolved = (person_anchors.resolve(refs[0], data, people, catalog, names)
+                                if len(refs) == 1 else ("ambiguous", None))
+            if bases.get(pos) != "third_party" or status == "ambiguous":
+                growth_metrics.event("identity_ambiguous")
                 results.append(("ambiguous", None, None))
                 continue
         if stance == "relation":
-            duplicate = duplicate_relation(data, rows)
+            duplicate = duplicate_relation(data, rows) if not (
+                bases is not None and not resolved and data.get("anchors")) else None
             results.append(duplicate or ("candidate", None, None))
             if not duplicate:
                 rows.append((None, pos, data, stance))
+            continue
+        if (received and stance == "event" and data.get("actor") == "owner"
+                and data["phase"] in ("planned", "cancelled")
+                and any(old.get("_clock", -1) >= received[source - 1]
+                        and old.get("actor") == "owner" and old.get("object") == data["object"]
+                        for _, _, old, _ in rows)):
+            growth_metrics.event("older_plan")
+            results.append(("ambiguous", None, None))
             continue
         matches = []
         moving = plan_calendar.rescheduled(data) or (stance == "event" and bool(replaces))
@@ -186,7 +204,7 @@ def compare(proposals, snapshot, encoder, received=None, bases=None):
         previous_day = int(move[0][1].timestamp() * 1000) if move else None
         updating = moving or data.get("phase") == "cancelled" or bool(replaces)
         owner = data.get("actor") == "owner"
-        person = None if owner else resolve_person(data, people, names)
+        person = resolved if bases is not None else (None if owner else resolve_person(data, people, names))
         if data.get("alias") and not person:
             results.append(("ambiguous", None, None))
             continue
@@ -300,7 +318,8 @@ def merge_reschedules(messages, proposals, matches):
                 or data["actor"] != "owner" or "condition" in data):
             continue
         literal = data.get("time_quote")
-        received = messages[n - 1]["received_at"]
+        raw = messages[n - 1]
+        received = raw["occurred_at"] if "occurred_at" in raw.keys() else raw["received_at"]
         result = plan_calendar.resolve(literal, received) if literal else None
         # Never collapse distinct time slots or infer a date from a suffix.
         if not result or result[0] != literal or not plan_calendar.mentions_day(data["quote"], literal):

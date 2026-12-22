@@ -71,12 +71,14 @@ class Timeline:
         run = loop.run_in_executor
 
         def submit(pool, fn, *args):
-            if not timer.active or pool is not engine.pool:
+            if not timer.active or pool is not engine.foreground:
                 return run(pool, fn, *args)
             old = timer.switch("dispatch")
 
             def work():
-                timer.switch("rank" if getattr(fn, "__name__", "") == "run" else "embedding")
+                label = {"natural_rank": "rank", "scene_vectors": "scene"}.get(
+                    getattr(fn, "__name__", ""), "embedding")
+                timer.switch(label)
                 try:
                     return fn(*args)
                 finally:

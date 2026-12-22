@@ -51,6 +51,24 @@ class ExchangePrivacy(unittest.TestCase):
                         self.assertFalse(continuity.allowed_pair(dict(content=owner, reply=reply)))
                 self.assertFalse(reply_status.ordinary_reply(text), text)
 
+    def test_iso_day_in_discovery_and_both_dialogue_roles(self):
+        reply = "青瓷馆取茶壶挪到下周六，也就是 2027-01-02，下午四点去。"
+        for text in (reply, "2028-02-29", "定在2027-01-02 16:00去", "2027-01-02、2027-01-03"):
+            self.assertTrue(reply_status.ordinary_reply(text), text)
+            for owner, answer in ((text, "收到"), ("哪天去", text)):
+                self.assertIsNone(turn_privacy.exchange(owner, answer, observe=True, discovery_at=1))
+                self.assertTrue(continuity.allowed_pair(dict(content=owner, reply=answer)))
+
+    def test_calendar_does_not_mask_other_restrictions(self):
+        day = "2027-01-02"
+        bad = ("2027-02-29", "0000-01-01", "2027-13-01", "20270102", "x" + day,
+               day + "7", day + "-123", "12-34 " + day + " 567", day + "。别记。",
+               "密码 " + day, "证件号码 " + day, "手机号 " + day, "病历 " + day, "卡号 " + day)
+        for text in (*bad, *(day + "。" + secret for secret in SECRETS)):
+            with self.subTest(text=text):
+                self.assertEqual(turn_privacy.exchange(text, "好"), "user")
+                self.assertEqual(turn_privacy.exchange("好", text), "assistant")
+
     def test_metadata_only_and_owner_precedence(self):
         with patch.object(growth_metrics, "emit") as emit:
             for owner, reply in (("只看这一条，明天休息。", "收到"), (SECRETS[0], SECRETS[1]),

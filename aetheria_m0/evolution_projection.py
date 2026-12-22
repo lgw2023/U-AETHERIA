@@ -1,7 +1,7 @@
 """Minimal natural-chat guidance. A separate purpose receipt protects both direct and quoted use."""
 import json
 from time import perf_counter_ns
-from . import growth_metrics, projection_gate, organic, living_state
+from . import recall_timing, growth_metrics, projection_gate, organic, living_state
 
 from . import care, experience_window, reply_status, chapters, continuity, evolution_ledger as ledger
 from .evolution_contract import SURFACE, safe
@@ -17,6 +17,7 @@ def matches(entry, query, scores):
     return (scores or {}).get(("scene", entry["id"], entry["version"]), 0.) >= .55
 
 
+@recall_timing.measured("scene_match")
 def scene_vectors(encoder, entries, cache, text, query=None):
     """Use only the activity domain, never the style or the requested behavior."""
     if query is None:
