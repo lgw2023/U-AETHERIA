@@ -114,7 +114,13 @@ class Order(unittest.TestCase):
         row = dict(source=1, actor="owner", phase="planned", stance="event", basis="explicit",
                    content=text, object="茶壶", action="取", time_quote="下周二下午三点")
         raw = json.dumps(dict(schema=batch_protocol.SCHEMA, items=[row]))
-        claim = batch_protocol.parse(raw, [dict(content=text, received_at=spoken)])[0][2]
+        import sqlite3
+        db = sqlite3.connect(":memory:")
+        self.addCleanup(db.close)
+        db.row_factory = sqlite3.Row
+        source = db.execute("SELECT ? AS content, ? AS occurred_at, ? AS received_at",
+                            (text, spoken, spoken + 7 * 86400000)).fetchone()
+        claim = batch_protocol.parse(raw, [source])[0][2]
         anchored = plan_calendar.anchor(claim, spoken)
         self.assertEqual(anchored["slot"], "下午三点")
         self.assertEqual(plan_calendar.schedule(anchored, spoken), "2026-12-29")

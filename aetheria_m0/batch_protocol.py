@@ -215,7 +215,7 @@ def parse(raw, messages, *, bases=None):
                 modality="planned" if data["phase"] == "planned" else "asserted",
             )
             if (stance == "event" and data["actor"] == "owner" and "time_quote" in data
-                    and "received_at" in messages[n - 1]):
+                    and ("occurred_at" in messages[n - 1].keys() or "received_at" in messages[n - 1].keys())):
                 from .plan_calendar import move_literal, quoted_slot
                 raw = messages[n - 1]
                 spoken = raw["occurred_at"] if "occurred_at" in raw.keys() else raw["received_at"]
