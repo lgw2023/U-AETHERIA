@@ -161,9 +161,9 @@ def retouch(path, base):
     return atlas
 
 
-def compile_atlas(path):
+def compile_atlas(path, *, parts=None, source=MASTER, version="H8A.1"):
     table, tiles, rects = [], [], []
-    for name,x,y,a in layers(path):
+    for name,x,y,a in (layers(path) if parts is None else parts):
         h,w = a.shape[:2]
         rects.append([x,y,w,h])
         before = len(tiles)
@@ -176,7 +176,7 @@ def compile_atlas(path):
         raise ValueError("budget")
     enc = lambda b: base64.b64encode(b).decode()
     print("tiles",len(tiles),"table",len(table))
-    return dict(source=MASTER,version="H8A.1",names=NAMES,rects=rects,
+    return dict(source=source,version=version,names=NAMES,rects=rects,
                 table=enc(np.array(table,dtype='<u2').tobytes()),colors=enc(b''.join(tiles)))
 
 

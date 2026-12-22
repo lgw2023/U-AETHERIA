@@ -32,7 +32,7 @@ import sys,plistlib
 meta = dict(CFBundleIdentifier="org.uaetheria.preview.h8a",
             CFBundleName="栖光全身", CFBundleDisplayName="栖光全身",
             CFBundlePackageType="APPL", CFBundleExecutable="H8A",
-            CFBundleVersion="4", NSHighResolutionCapable=True,
+            CFBundleVersion="5", NSHighResolutionCapable=True,
             NSPrincipalClass="NSApplication")
 (Path(sys.argv[1])/"Contents/Info.plist").write_bytes(plistlib.dumps(meta))
 PY

@@ -9,7 +9,7 @@ vertex Vertex tileVertex(uint id [[vertex_id]], uint instance [[instance_id]],
     bool full = u.screen.w != 0;
     float2 canvas = full ? float2(800,2080) : float2(576,768);
     int j = int(instance)-1;
-    float4 rect = float4(0,0,canvas.x,full ? 458 : 768);
+    float4 rect = float4(0,0,canvas.x,full ? 440 : 768);
     if (j>=0) rect = float4(meta[j*12])+float4(-12,-12,24,24);
     float2 p = rect.xy+float2(id&1,id>>1)*rect.zw;
     float2 clip = (p-canvas*.5f)*u.screen.z/u.screen.xy*float2(2,-2);
@@ -49,21 +49,37 @@ fragment float4 tileFragment(Vertex v [[stage_in]],constant Params &u [[buffer(0
     float2 p=v.point;
     int j=v.layer;
     if(u.screen.w==0)return rig.sample(s,p/float2(576,768));
-    // Neutral registration: (x+224,y)/2. Crop H6D at (192,64), scale 5/8.
     float4 m=u.motion;
-    float2 q=p-float2(m.x,0);
-    float2 headUV=(q-float2(208,32))/float2(384,460.8f);
-    if(j<0)return rig.sample(s,headUV);
-    if(j==10 && p.y<458)return 0;
-    Tiles a={meta+j*12+1,(device const ushort *)(meta+168),
+    float2 q=p-float2(m.x,-2.25f*m.y);
+    // Invert one rigid registration after H6D has resolved occlusion.
+    // Clockwise positive in image space. H01 pivot (405,412.5) -> (417,418).
+    constexpr float baselineRoll = -6.4f * M_PI_F / 180.f;
+    constexpr float scale = 1.02f;
+    float2 delta=(q-float2(417,418))/scale;
+    float2 axis=float2(cos(baselineRoll),sin(baselineRoll));
+    float2 neutral=float2(405,412.5f)+float2(dot(delta,axis),dot(delta,float2(-axis.y,axis.x)));
+    float2 headUV=(neutral-float2(208,32))/float2(384,460.8f);
+    float side=smoothstep(30.f,64.f,abs(q.x-417.f));
+    // One primitive owns the entire transition, even at maximum inhalation.
+    if(j<0 && q.y<364.f) return rig.sample(s,headUV,level(log2(1.25f/(scale*u.screen.z))));
+    if(j==10 && p.y<440.f)return 0;
+    int part=j<0 ? 10 : j;
+    Tiles a={meta+part*12+1,(device const ushort *)(meta+168),
              (device const uchar4 *)(meta+2048)};
-    float weight=1-smoothstep(890.f,1650.f,p.y);
+    if(j<0) {
+        float4 head=rig.sample(s,headUV,level(log2(1.25f/(scale*u.screen.z))));
+        float backing=(1-smoothstep(68.f,88.f,abs(q.x-417.f)))*smoothstep(364.f,382.f,q.y);
+        float4 lining=a.sample(float2(clamp(q.x,354.f,481.f),max(q.y,420.f)),u.screen.z);
+        head+=lining*(1-head.a)*backing;
+        float start=mix(400.f,416.f,side);
+        return mix(head,a.sample(q,u.screen.z),smoothstep(start,start+14.f,q.y));
+    }
+    // Stop each leg before its own boot cuff, including the mip footprint.
+    float cuff = (j==3 ? 1580.f : 1640.f);
+    float weight=1-smoothstep(890.f,cuff,p.y);
     float2 shift=float2(weight*m.x,-2.25f*m.y*(1-smoothstep(500.f,850.f,p.y)));
     if(j<2)shift.x+=(j==0?m.z:m.w)*smoothstep(945.f,1495.f,p.y);
     if(j>=12)shift.x+=(j==12?-1.f:1.f)*m.y*2.2f*smoothstep(596.f,944.f,p.y);
     if(j==4||j==5)shift=0;
-    float4 c=a.sample(p-shift,u.screen.z);
-    if(j==10 && p.y<480)
-        c=mix(rig.sample(s,headUV,level(log2(1.25f/u.screen.z))),c,smoothstep(458.f,480.f,p.y));
-    return c;
+    return a.sample(p-shift,u.screen.z);
 }

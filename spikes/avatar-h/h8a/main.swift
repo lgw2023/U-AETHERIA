@@ -26,11 +26,11 @@ do {
   if option == "--proof" && args.count == 13 {
     try verify(player,body,url(12))
   } else {
-    try require(["","--soak","--pipe","--quiet","--hot","--swap"].contains(option),"mode")
+    try require(["","--soak","--pipe","--quiet","--hot","--swap","--window-proof"].contains(option),"mode")
     malloc_zone_pressure_relief(nil,0)
     NSApplication.shared.setActivationPolicy(option.isEmpty ? .regular : .accessory)
     let duration: Double? = option.isEmpty ? nil :
-      (option == "--hot" || option == "--swap" ? 75 : option == "--quiet" ? 251 : 1811)
+      (option == "--hot" || option == "--swap" || option == "--window-proof" ? 75 : option == "--quiet" ? 251 : 1811)
     try Review(player,body,seconds:duration).run()
   }
 } catch {

@@ -3,7 +3,7 @@ import Metal
 import CryptoKit
 
 struct Atlas: Decodable {
-  let version, source: String
+  let version, source, underpaint: String
   let names: [String]
   let rects: [[Int]]
   let table, colors: Data
@@ -14,18 +14,19 @@ struct Atlas: Decodable {
     let sig = try P256.Signing.ECDSASignature(derRepresentation:
       snapshot(url.appendingPathExtension("sig"),128))
     try require(digest(pub) == "7ebb8f22b3281abf04f74ef1afbc4c6705c5dbfe95232bddda545009ff71b1be" &&
-      digest(bytes) == "a1dc7514f638f8b267838a7a44952db2107fd58dbd5a88e9dfa4992154879342",
-      "R03 issuer or revision")
+      digest(bytes) == "749f1159c37263a4f8954600b90e4c651eb654cf16acd681890f3f895628173f",
+      "R3 issuer or revision")
     let verifier = try P256.Signing.PublicKey(x963Representation:pub)
-    try require(verifier.isValidSignature(sig,for:bytes), "R03 signature")
+    try require(verifier.isValidSignature(sig,for:bytes), "R3 signature")
     let dependency = try snapshot(turn,5*MiB)
     try require(digest(dependency) == "5dc892587b62991f5f0488559e59f2213f1d0da107eb1d7fd45620b3f0fbf4cc","H6D revision")
     return try JSONDecoder().decode(Self.self,from:bytes).pack()
   }
 
   func pack() throws -> Data {
-    try require(version == "H8A.1" &&
-      source == "078aad96cb995de2b3e9c7eebe2bab986c3e2ff2c0840b9a9fc3fcdf553cbb7f" &&
+    try require(version == "H8A.2-R3" &&
+      source == "134f682aed641e240b9df869665ac70e3c4d7310e663cf714f099c75a7447fa6" &&
+      underpaint == "b921cb12f65511a1ccf2f0b4825f8905c34b4ebf6a41fc5d3bd511e40fe64b55" &&
       names.joined(separator:" ") == "tail.R tail.L shin.R shin.L boot.R boot.L strap.R shorts panel.R panel.L mantle chest sleeve.R sleeve.L" &&
       rects.count == names.count && colors.count <= 5120*1024 && table.count <= 131072,
       "invalid atlas")
@@ -34,7 +35,7 @@ struct Atlas: Decodable {
     var index = 0, count = 0
     for r in rects {
       try require(r.count == 4 && r.allSatisfy { (0...2080).contains($0) } &&
-        r[0]+r[2] <= 800 && r[1] >= 440 && r[1]+r[3] <= 2080 && min(r[2],r[3])>0,
+        r[0]+r[2] <= 800 && r[1] >= 391 && r[1]+r[3] <= 2080 && min(r[2],r[3])>0,
         "bad crop")
       header.append(SIMD4(r.map(Int32.init)))
       var w = r[2], h = r[3], last = -1
