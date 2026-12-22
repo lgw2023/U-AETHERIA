@@ -170,6 +170,10 @@ def consider(driver, batch, scope, permission, proposals, bases, passed):
         if not row or not row["auto"] or (person and (row["category"] != "people" or not row["chat"])):
             continue
         cid = row["candidate_id"]
+        if row["category"] == "plan":
+            from . import plan_history
+            if not plan_history.admissible(db, scope, cid, payload, driver.clock()):
+                continue
         db.execute("SAVEPOINT automatic")
         try:
             item = memory.inspect(scope[1], cid)
@@ -188,6 +192,9 @@ def consider(driver, batch, scope, permission, proposals, bases, passed):
                 raise Rejected("subject_unresolved")
             db.execute("UPDATE memory_version_policy SET automatic=1 WHERE memory_id=? AND version=?",
                        (result["memory_id"], result["memory_version"]))
+            if row["category"] == "plan":
+                from . import growth_metrics
+                growth_metrics.event("plan_create")
         except Rejected:
             db.execute("ROLLBACK TO automatic")
         finally:

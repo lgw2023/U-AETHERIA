@@ -250,7 +250,7 @@ test('natural chat isolates read-only context and has no citation protocol', asy
   assert.doesNotMatch(followup, /已回应表示当时接过话/)
   assert.match(followup, /不要再打招呼.*不换说法催问/)
   assert.match(followup, /只说自己的不确定/)
-  assert.match(followup, /不推断对方说过没有，不补原因或追问/)
+  assert.ok(followup.includes('自己的不确定，到此为止'))
   assert.doesNotMatch(naturalInstructions({ ...thread, episodes: [{}] }, true), /完整回复只说一句/)
   assert.match(followup, /不延续旧争辩/)
   const afterQuestion = naturalInstructions({ ...thread, turns: [{ entries: [
@@ -302,6 +302,50 @@ test('natural reply header is separated before speech and the durable witness', 
     const text = output.trim().split('\n\n').map(line => JSON.parse(line.slice(6)).delta.text).join('')
     assert.equal(text, '测试正文')
     assert.deepEqual(values, !label || ['BAD','sad '].includes(label) || label.length > 64 ? [] : [label])
+  }
+})
+
+test('one separator belongs only to a recognized initial expression', async () => {
+  const { publicEvents } = await import('../../aetheria_m0/live_transport.mjs')
+  for (const [input, expected] of [['<face:happy>：好', '好'], ['<face:sad> :好', '好'],
+    ['<face:happy>::正文', ':正文'], [':正文', ':正文'], ['正文<face:happy>：好', '正文：好']]) {
+    const raw = [...input].map(text => 'data: ' + JSON.stringify({
+      type: 'content_block_delta', delta: {type: 'text_delta', text}
+    }) + '\n\n').join('')
+    const stream = new Response(raw).body.pipeThrough(publicEvents({}, () => {}))
+    const text = (await new Response(stream).text()).trim().split('\n\n')
+      .map(frame => JSON.parse(frame.slice(6)).delta.text).join('')
+    assert.equal(text, expected)
+  }
+})
+
+test('audit the original public prefix and consume one initial separator across SSE cuts', async () => {
+  const { publicEvents } = await import('../../aetheria_m0/live_transport.mjs')
+  for (const [input, expected] of [
+    ['<face:neutral>：正文', '正文'], ['<face:neutral> ： \t正文', '正文'],
+    ['<face:neutral>\n：\r\n正文', '正文'], ['<face:neutral> \n: \n:正文', ':正文'],
+    ['<face:neutral> \n正文：保留', '正文：保留'], ['<face:neutral> ：', ''],
+    ['<face:unknown> ：正文', ' ：正文'], ['<happy>：正文', '：正文'],
+    ['：开场', '：开场'], ['\n: 正文', '\n: 正文'], ['正文：原样', '正文：原样'],
+  ]) {
+    for (let i = 0; i <= input.length; i++) {
+      const parts = [input.slice(0, i), input.slice(i)]
+      const frames = [
+        {type:'content_block_start', content_block:{type:'text', text:parts[0]}},
+        {type:'content_block_delta', delta:{type:'thinking_delta', thinking:'private'}},
+        {type:'content_block_delta', delta:{type:'text_delta', text:''}},
+        {type:'content_block_delta', delta:{type:'text_delta', text:parts[1]}},
+        {type:'message_stop'},
+      ]
+      const raw = frames.map(e => 'data: '+JSON.stringify(e)+'\n\n').join('')
+      const w = {}
+      const stream = new Response(raw).body.pipeThrough(publicEvents(w, () => {}))
+      const wire = await new Response(stream).text()
+      assert.deepEqual(w.rawPrefix, parts.filter(Boolean))
+      assert.ok(!wire.includes('private'))
+      const out = wire.trim().split('\n\n').map(line => JSON.parse(line.slice(6)))
+      assert.equal(out.map(e => e.delta?.text ?? e.content_block?.text ?? '').join(''), expected)
+    }
   }
 })
 
@@ -414,4 +458,26 @@ test('coverage binds only admitted positions to the current turn', async () => {
   assert.deepEqual(coverage(archive, '青石馆取画框是哪天？'),
     {status:'direct_span', direct:{memory:[1], episodes:[1], turns:[]}})
   assert.equal(coverage(archive, '我的相机型号呢？').status, 'uncovered')
+})
+
+test('one typed state with exclusive strategy, never an arbitrary tone list', () => {
+  const check = state => validateArchive({...doc, local_date:'2026-12-20 周日 上午 08:30',
+    companionship:{recent:[], state}}, true, false, false, true)
+  check({boundary:'明确界限', rhythm:'放慢', approach:'先听'})
+  check({choice:'保留独立判断'})
+  for (const bad of [[], null, {tone:[]}, {choice:'a',approach:'b'}, {distance:'<tag>'}, {style:1}])
+    assert.throws(() => check(bad))
+})
+
+test('next calendar week follows the local civil day, including across year boundaries', async () => {
+  const { naturalInstructions } = await import('../../aetheria_m0/live_transport.mjs')
+  for (const local_date of ['2026-12-21 周一 下午 14:00', '2026-12-27 周日 下午 14:00']) {
+    const archive = { turns: [], local_date }
+    assert.ok(!naturalInstructions(archive, true).includes('下周日历'))
+    for (const phase of ['planned', 'cancelled']) {
+      const text = naturalInstructions({ ...archive, memory: [{ content: '安排', event: { phase } }] }, true)
+      for (const label of ['周一 2026-12-28', '周六 2027-01-02', '周日 2027-01-03'])
+        assert.ok(text.includes(label))
+    }
+  }
 })

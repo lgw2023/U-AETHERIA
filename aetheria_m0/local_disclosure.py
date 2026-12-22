@@ -73,8 +73,9 @@ _OWNER_CONTEXT = (
     "你把那幅水彩画收一下", "这一下把水面拍得很清楚", "这张是你上次发来的",
     "把行李放在车上", "我上周末沿河骑了两圈", "我刚把水烧开了", "你还在等那份方案的回复吗",
 )
-_MODEL = fit(_PRIVATE, _PUBLIC + _OWNER_CONTEXT)
-_ANCHORS = fit(_PRIVATE, _PUBLIC)
+_TRAINING = _PRIVATE + ("我把证件号码发给你了", "证件", "请记住我的证号")
+_MODEL = fit(_TRAINING, _PUBLIC + _OWNER_CONTEXT)
+_ANCHORS = fit(_TRAINING, _PUBLIC)
 # Preserve high-confidence evidence inside otherwise benign reminders. A
 # following character can disambiguate an object (e.g. a keychain).
 _STRONG = {pair for pair in _ANCHORS[0] if isinstance(pair, tuple)
@@ -87,7 +88,7 @@ def adjacent(text):
 
 # Independent corroboration needs adjacent evidence. Common isolated
 # characters in a long reply must never accumulate into a disclosure.
-_REPLY = fit(_PRIVATE, _PUBLIC, adjacent)
+_REPLY = fit(_TRAINING, _PUBLIC, adjacent)
 
 
 def high_confidence(joined):

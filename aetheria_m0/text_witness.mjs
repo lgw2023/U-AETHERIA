@@ -64,6 +64,8 @@ export class Witness {
   }
 
   seal(marker, proof) {
+    // A consumer can finish at message_stop without reading transport EOF.
+    if (this.rawPrefix) this.capture('prefix.json', JSON.stringify({parts: this.rawPrefix}))
     if (this.body) this.files[this.bodyName] = this.body.descriptor()
     for (const file of this.openFiles) file.seal()
     syncDirectory(dirname(this.prefix))

@@ -5,7 +5,10 @@ import json
 
 from . import care, evolution_ledger as ledger
 from .evidence_verifier import exact, record, require, string
-from .evolution_contract import DEEP, REFLECTION, safe
+from .evolution_contract import (DEEP, REFLECTION, DECIDE, M10A_DECIDE, CHOICE, RESONANCE, M8_REFLECTION,
+                                 PAIR_DECIDE, CHOICE_DECIDE, LEGACY_DECIDE, LEGACY_PAIR_DECIDE,
+                                 PREVIOUS_REFLECTION, PREVIOUS_DECIDE, FIRST_REFLECTION, FIRST_DECIDE,
+                                 SECOND_CHOICE, SECOND_DECIDE, safe)
 from .memory import digest
 from .natural_recall import pairs
 
@@ -42,7 +45,7 @@ THINKING = "disabled"
 
 
 def approval(binding):
-    return digest([SCHEMA, INSTRUCTION, REFLECTION, binding, ledger.MODEL, THINKING])
+    return digest([SCHEMA, INSTRUCTION, REFLECTION, CHOICE, RESONANCE, DECIDE, binding, ledger.MODEL, THINKING])
 
 
 def reviewed_cut(db, scope, binding):
@@ -52,6 +55,18 @@ def reviewed_cut(db, scope, binding):
         return
     if row.get("approval") in (
             approval(binding),
+            digest([SCHEMA, INSTRUCTION, REFLECTION, CHOICE, RESONANCE, M10A_DECIDE,
+                    binding, ledger.MODEL, THINKING]),
+            digest([SCHEMA, INSTRUCTION, PREVIOUS_REFLECTION, CHOICE, RESONANCE, PREVIOUS_DECIDE,
+                    binding, ledger.MODEL, THINKING]),
+            digest([SCHEMA, INSTRUCTION, PREVIOUS_REFLECTION, CHOICE, RESONANCE, LEGACY_DECIDE,
+                    binding, ledger.MODEL, THINKING]),
+            digest([SCHEMA, INSTRUCTION, PREVIOUS_REFLECTION, CHOICE, RESONANCE, LEGACY_PAIR_DECIDE,
+                    binding, ledger.MODEL, THINKING]),
+            digest([SCHEMA, INSTRUCTION, PREVIOUS_REFLECTION, SECOND_CHOICE, RESONANCE, SECOND_DECIDE,
+                    binding, ledger.MODEL, THINKING]),
+            digest([SCHEMA, INSTRUCTION, FIRST_REFLECTION, FIRST_DECIDE, binding, ledger.MODEL, THINKING]),
+            digest([SCHEMA, INSTRUCTION, M8_REFLECTION, binding, ledger.MODEL, THINKING]),
             digest([legacy.SCHEMA, legacy.INSTRUCTION, legacy.REFLECTION, binding, ledger.MODEL, THINKING]),
             digest([legacy.SCHEMA, legacy.M6A_INSTRUCTION, binding, ledger.MODEL, THINKING])):
         return row["after"]
@@ -523,6 +538,14 @@ def signals(raw, payload, lines):
     require(type(data) is list and len(data) <= 32)
     seen = set()
     for item in data:
+        # Recover an omitted slot only from a unique reviewed target
+        # inside the exact, fresh correction. Never guess a persona id.
+        if isinstance(item, dict) and item.keys() in ({"kind", "quote", "id"}, {"type", "quote", "id"}):
+            require(item.get("kind", item.get("type")) == "boundary" and type(item["quote"]) is str)
+            hits = [r["slot"] for r in payload.get("reviewing", ())
+                    if r.get("target") and r["target"] in item["quote"]]
+            require(len(hits) == 1)
+            item = dict(id=item["id"], quote=item["quote"], kind="boundary", slot=hits[0])
         exact(item, "slot", "id", "quote", "kind")
         slot, i = item["slot"], item["id"]
         require(type(slot) is int and 1 <= slot <= len(payload.get("reviewing", []))

@@ -47,6 +47,7 @@ def queued(func):
     context = copy_context()
     start = perf_counter_ns()
 
+    @wraps(func)
     def run(*args):
         fields["queue"] += (perf_counter_ns() - start) // 1000
         try:

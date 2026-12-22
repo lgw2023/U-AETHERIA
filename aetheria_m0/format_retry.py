@@ -4,11 +4,12 @@ import json
 from . import growth_metrics
 from .batch_protocol import MAX_ITEMS
 from .identity import Rejected
-from .evolution_contract import MOODS
+from .evolution_contract import ACTIVITIES, MOODS, SENSES, VERDICT_RULE
 from .turn_privacy import current_only, sensitive_turn
 
 SCHEMAS = {
-    "extraction": "memory_batch_v1",
+    "choice": "choice_v1", "resonance": "resonance_v1",
+    "organic": "organic_v1", "extraction": "memory_batch_v1",
     "chapters": "chapters_v2", "reflection": "companionship_v1", "brake": "companionship_v1",
     "batch_fidelity": "memory_fidelity_v2", "owner_schedule": "care_calendar_v1",
     "response_status": "reply_status_v1", "opening_mention": "care_mention_v1",
@@ -22,6 +23,29 @@ def shape(kind, obj):
     if type(obj) is not dict or (schema and obj.get("schema") != schema):
         return False
     keys = obj.keys() - {"schema"}
+    if kind in ("choice", "resonance"):
+        if keys != {"trace"}:
+            return False
+        cue = obj["trace"]
+        if cue is None:
+            return True
+        if type(cue) is not dict or type(cue.get("turn")) is not int:
+            return False
+        fields = {"axis", "topic", "act", "turn"}
+        fields.update({"why", "activity", "sense"} if kind == "choice" else {"kind", "feedback"})
+        if cue.keys() != fields or any(type(cue[k]) is not str for k in fields - {"turn"}):
+            return False
+        if kind == "choice":
+            return (cue["axis"] in ("taste", "stance") and cue["activity"] in ACTIVITIES
+                    and cue["sense"] in SENSES)
+        return cue["axis"] in ("pace", "wit", "empathy", "rapport") and cue["kind"] in ("uptake", "friction")
+    if kind == "organic":
+        if "id" in keys:
+            if obj["id"] is not None and type(obj["id"]) is not int:
+                return False
+            keys.remove("id")
+        return (keys == {"verdict", "scene", "direction"} and all(type(obj[k]) is str for k in keys)
+                and obj["verdict"] in ("support", "refute", "unrelated", "abstain"))
     if kind == "extraction":
         return keys == {"items"} and type(obj["items"]) is list and len(obj["items"]) <= MAX_ITEMS
     if kind == "chapters":
@@ -32,7 +56,7 @@ def shape(kind, obj):
             type(obj[k]) is list or (k == "proposals" and obj[k] is None) for k in keys)
     if kind in ("reflection", "brake"):
         flags = obj.get("corrections")
-        return (keys - {"signals", "stops"} == {"summary", "mood", "corrections", "positive", "proposal"}
+        return (keys - {"signals", "stops", "cue"} == {"summary", "mood", "corrections", "positive", "proposal"}
                 and type(flags) is dict and flags.keys() == {"expression_style", "interaction_preference"}
                 and all(type(v) is bool for v in flags.values()) and type(obj["positive"]) is bool
                 and type(obj["summary"]) is str and type(obj["mood"]) is str
@@ -56,7 +80,7 @@ def shape(kind, obj):
                                           and type(obj["text"]) is str)
 
 
-def failure(kind, raw):
+def failure(kind, raw, *, candidates=None):
     # Keep every duplicate visible, including a negative decision hidden by a later key.
     duplicate = veto = False
 
@@ -66,9 +90,23 @@ def failure(kind, raw):
         # Fidelity isolates malformed rows so other verdicts still stand.
         if kind not in ("batch_fidelity", "extraction") or "reviews" in obj or "items" in obj or "schema" in obj:
             duplicate |= len(obj) != len(pairs)
+        if kind == "organic" and candidates is not None:
+            ids = [v for k, v in pairs if k == "id"]
+            if len(ids) > 1 or ("verdict" in obj and obj.get("id") is None):
+                veto = True
         for k, v in pairs:
+            # A malformed enum can be repaired, never a negative vote or a
+            # foreign source ID. Inspect every occurrence, even shadowed keys.
+            if kind == "organic":
+                if k == "verdict" and v in ("refute", "unrelated", "abstain", "counter", "boundary", "privacy"):
+                    veto = True
+                if k == "privacy" and v:
+                    veto = True
+                if k == "id" and v is not None and (type(v) is not int or
+                        (candidates is not None and v not in candidates)):
+                    veto = True
             if ((k == "corrections" and type(v) is dict and any(v.values()))
-                    or (k == "verdict" and v != "pass") or (k == "pass" and v is not True)
+                    or (k == "verdict" and kind != "organic" and v != "pass") or (k == "pass" and v is not True)
                     or (k in ("boundary", "contrary", "stops") and v)
                     or (k in ("kind", "layer", "reason") and v in ("boundary", "privacy", "silent"))
                     or (k == "basis" and v in ("sensitive", "uncertain", "reported"))
@@ -102,8 +140,9 @@ def receipt(db, attempt, now):
     """, (attempt, day(now), now, now, parent)).rowcount
 
 
-async def messages(driver, key, binding, instruction, text, check, kind, *, wrap=lambda guard: guard):
-    lane = kind if kind in ("chapters", "brake", "reflection", "batch_fidelity", "extraction") else "care"
+async def messages(driver, key, binding, instruction, text, check, kind, *, wrap=lambda guard: guard,
+                   candidates=None):
+    lane = kind if kind in ("choice", "resonance", "organic", "chapters", "brake", "reflection", "batch_fidelity", "extraction") else "care"
     reason = None
 
     def recheck():
@@ -118,6 +157,8 @@ async def messages(driver, key, binding, instruction, text, check, kind, *, wrap
         if index:
             recheck()
             detail = ERRORS[reason]
+            if kind == "organic":
+                detail += "，" + VERDICT_RULE
             if kind == "extraction":
                 detail += f"，items 必须是数组，至多 {MAX_ITEMS} 项，每项带 stance"
             if kind == "chapters":
@@ -132,7 +173,7 @@ async def messages(driver, key, binding, instruction, text, check, kind, *, wrap
         parsed = False
         try:
             raw = await driver.core.gateway.messages(attempt, binding, instruction, body, wrap(guard))
-            reason = failure(kind, raw)
+            reason = failure(kind, raw, candidates=candidates)
             parsed = reason is None
             if parsed:
                 return raw

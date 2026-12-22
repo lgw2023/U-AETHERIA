@@ -137,7 +137,7 @@ class Continuity(unittest.IsolatedAsyncioTestCase):
     async def test_paired_retrieval_never_extracts_reply_and_forget_revokes_both(self):
         from aetheria_m0 import care
         text = "我喜欢红茶"
-        reply = "我推荐《浮光集》，也许你会喜欢绿茶。"
+        reply = "我推荐《浮光集》，2027-01-02 上架，也许你会喜欢绿茶。"
         event = source(self.store, self.first, new_id(), text, reply=reply)
         with self.db:
             self.db.execute("INSERT INTO memory_inbox VALUES (?,?,?,?,0,0,?,'done',NULL,NULL)",
