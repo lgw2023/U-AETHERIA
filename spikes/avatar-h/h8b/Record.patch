@@ -1,0 +1,11 @@
+--- Record.swift
++++ Record.swift
+@@ -14 +14 @@
+-  var csv = "frame,state,edge,index,tick,turn,commit,undo,charged,device,output,drains,retired,plate,phone,expression\n"
++  var csv = "frame,state,edge,index,tick,turn,commit,undo,charged,device,output,drains,retired,plate,phone,expression,x\n"
+@@ -40 +40 @@
+-      csv += "\(h.charged),\(gpu.currentAllocatedSize),\(target.allocatedSize),\(h.crossings),\(body.retired),\(h.actor.affect.plate),\(h.actor.affect.phoneme),\(h.expression)\n"
++      csv += "\(h.charged),\(gpu.currentAllocatedSize),\(target.allocatedSize),\(h.crossings),\(body.retired),\(h.actor.affect.plate),\(h.actor.affect.phoneme),\(h.expression),\(h.offset)\n"
+@@ -55 +55 @@
+-    try require(h.actor.reader.committed==1 && h.actor.reader.reversals==1 && h.crossings==6,"incomplete circuit")
++    try require(h.actor.reader.committed==1 && h.actor.reader.reversals==1 && h.crossings==16,"incomplete circuit")
