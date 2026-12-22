@@ -307,7 +307,7 @@ test('natural reply header is separated before speech and the durable witness', 
 
 test('one separator belongs only to a recognized initial expression', async () => {
   const { publicEvents } = await import('../../aetheria_m0/live_transport.mjs')
-  for (const [input, expected] of [['<face:happy>：好', '好'], ['<face:sad> :好', ' 好'],
+  for (const [input, expected] of [['<face:happy>：好', '好'], ['<face:sad> :好', '好'],
     ['<face:happy>::正文', ':正文'], [':正文', ':正文'], ['正文<face:happy>：好', '正文：好']]) {
     const raw = [...input].map(text => 'data: ' + JSON.stringify({
       type: 'content_block_delta', delta: {type: 'text_delta', text}
@@ -316,6 +316,36 @@ test('one separator belongs only to a recognized initial expression', async () =
     const text = (await new Response(stream).text()).trim().split('\n\n')
       .map(frame => JSON.parse(frame.slice(6)).delta.text).join('')
     assert.equal(text, expected)
+  }
+})
+
+test('audit the original public prefix and consume one initial separator across SSE cuts', async () => {
+  const { publicEvents } = await import('../../aetheria_m0/live_transport.mjs')
+  for (const [input, expected] of [
+    ['<face:neutral>：正文', '正文'], ['<face:neutral> ： \t正文', '正文'],
+    ['<face:neutral>\n：\r\n正文', '正文'], ['<face:neutral> \n: \n:正文', ':正文'],
+    ['<face:neutral> \n正文：保留', '正文：保留'], ['<face:neutral> ：', ''],
+    ['<face:unknown> ：正文', ' ：正文'], ['<happy>：正文', '：正文'],
+    ['：开场', '：开场'], ['\n: 正文', '\n: 正文'], ['正文：原样', '正文：原样'],
+  ]) {
+    for (let i = 0; i <= input.length; i++) {
+      const parts = [input.slice(0, i), input.slice(i)]
+      const frames = [
+        {type:'content_block_start', content_block:{type:'text', text:parts[0]}},
+        {type:'content_block_delta', delta:{type:'thinking_delta', thinking:'private'}},
+        {type:'content_block_delta', delta:{type:'text_delta', text:''}},
+        {type:'content_block_delta', delta:{type:'text_delta', text:parts[1]}},
+        {type:'message_stop'},
+      ]
+      const raw = frames.map(e => 'data: '+JSON.stringify(e)+'\n\n').join('')
+      const w = {}
+      const stream = new Response(raw).body.pipeThrough(publicEvents(w, () => {}))
+      const wire = await new Response(stream).text()
+      assert.deepEqual(w.rawPrefix, parts.filter(Boolean))
+      assert.ok(!wire.includes('private'))
+      const out = wire.trim().split('\n\n').map(line => JSON.parse(line.slice(6)))
+      assert.equal(out.map(e => e.delta?.text ?? e.content_block?.text ?? '').join(''), expected)
+    }
   }
 })
 

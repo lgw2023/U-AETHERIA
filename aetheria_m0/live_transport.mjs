@@ -55,11 +55,17 @@ function exceeded(witness, cause, limit) {
 const faces = new Set(['neutral', 'happy', 'surprised', 'shy', 'pout', 'annoyed',
   'warm_laugh', 'serious', 'sad', 'comfort'])
 
+function textBlock(event) {
+  return event?.type === 'content_block_start' && event.content_block?.type === 'text'
+    ? event.content_block : event?.type === 'content_block_delta' && event.delta?.type === 'text_delta'
+    ? event.delta : null
+}
+
 // Only the first leading canonical control may select an expression. Strip
 // repeated, closing and shorthand controls before SDK delivery and recovery.
 function faceControls(onFace) {
   const markers = ['<face:', '</face:', '</face>', ...[...faces].flatMap(f => ['<' + f + '>', '</' + f + '>'])]
-  let separator = false, leading = true, name = null, prefix = ''
+  let separator = null, leading = true, name = null, prefix = ''
   const pending = []
   const drain = () => {
     for (const frame of pending) frame.emit(frame.changed)
@@ -73,9 +79,7 @@ function faceControls(onFace) {
     drain()
   }
   const accept = (event, emit) => {
-    const block = event?.type === 'content_block_start' && event.content_block?.type === 'text'
-      ? event.content_block : event?.type === 'content_block_delta' && event.delta?.type === 'text_delta'
-      ? event.delta : null
+    const block = textBlock(event)
     if (event?.type === 'message_stop') literal()
     const frame = { block, emit, changed: false }
     pending.push(frame)
@@ -83,15 +87,19 @@ function faceControls(onFace) {
       const raw = block.text
       let text = ''
       for (const ch of raw) {
-        if (separator && ch.trim()) {
-          separator = false
-          if (ch === ':' || ch === '：') continue
+        if (separator) {
+          if (!ch.trim()) continue
+          if (separator === 'beforeColon' && (ch === ':' || ch === '：')) {
+            separator = 'afterColon'
+            continue
+          }
+          separator = null
         }
         if (name !== null) {
           if (ch === '>' || ch === '\n' || ch === '\r') {
             if (leading && ch === '>' && faces.has(name)) {
               onFace(name)
-              separator = true
+              separator = 'beforeColon'
             }
             leading = false
             name = null
@@ -132,8 +140,28 @@ function faceControls(onFace) {
   return { accept, flush: literal }
 }
 
+// Only public text blocks, after private-field removal and before control
+// separation. Keep the first 64 code points with their nonempty delta cuts.
+// The prefix is sealed beside the SSE and never used for replay or speech.
+function prefixRecorder(witness) {
+  const parts = witness.rawPrefix = []
+  let remaining = 64
+  return event => {
+    if (!remaining) return
+    const block = textBlock(event)
+    if (typeof block?.text !== 'string' || !block.text) return
+    let part = ''
+    for (const ch of block.text) {
+      part += ch
+      if (!--remaining) break
+    }
+    parts.push(part)
+  }
+}
+
 export function publicEvents(witness, onFace) {
   const separate = onFace && faceControls(onFace)
+  const recordPrefix = separate && witness ? prefixRecorder(witness) : null
   const decoder = new TextDecoder('utf-8', { fatal: true })
   const encoder = new TextEncoder()
   let rawBytes = 0, line = '', lines = [], cr = false
@@ -162,6 +190,7 @@ export function publicEvents(witness, onFace) {
       const payload = changed || modified ? ['data: ' + JSON.stringify(event)] : frame.filter(s => s.startsWith('data:'))
       controller.enqueue(encoder.encode([...names, ...payload, '', ''].join('\n')))
     }
+    recordPrefix?.(event)
     if (separate) separate.accept(event, emit)
     else emit()
   }
