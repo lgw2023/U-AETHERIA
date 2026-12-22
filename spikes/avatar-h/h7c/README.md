@@ -106,3 +106,16 @@ bash make-preview.sh "$OUT/build" "$OUT/栖光坐读.app" "$@"
 "$OUT/栖光坐读.app/Contents/MacOS/H7C" --audit-demo
 "$OUT/build/H7C" "$@" --hybrid-proof "$H7C_BRIDGES" > "$OUT/demo.bgra"
 ```
+
+## 构建 8 · 绿幕角落和左侧书封
+
+逐帧读出 1080 × 1920 BGR 后，先把左上 `[0,208) × [0,112)` 和右下 `[704,1080) × [1816,1920)` 恢复为纯色绿幕。坐标先列 x 再列 y。裁帧、配准、抠像与 V05 都走这个入口。全幅抠像后再次清空两处预乘像素。区域仅适用本批九个固定机位取景，换片或改变构图须重新核对。审阅录像保留可灵 AI 来源说明。
+
+V05 以书封配准全部 73 帧，对 72 对相邻帧做像素差分，在画面左侧前臂、手掌和书本上沿范围内筛选连通动区。画面左侧是角色右手。用九个手指移开的关键姿态的中值复原画面左侧书封，保留起止姿态的原手指。块内四个光流字节均为零表示不覆盖该实时像素。构建 8 的块与着色器必须配套使用。
+
+在构建 7 的两档离线步骤之后运行硬解验收。只在独立检查器中回读 Alpha，交付播放路径不创建回读缓冲。任一受检区域含非零 Alpha 即判失败。
+
+```sh
+swiftc -O hybrid/Stream.swift hybrid/CheckAlpha.swift -o "$OUT/check-alpha"
+"$OUT/check-alpha" "$OUT"/V*.mov "$OUT"/540/V*.mov > "$OUT/corners.csv"
+```

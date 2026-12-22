@@ -49,8 +49,7 @@ float4 patch(device const ushort *table,float2 p) {
 fragment float4 page(Quad q [[stage_in]],device const ushort *a [[buffer(0)]],
                      device const ushort *b [[buffer(1)]],constant float &t [[buffer(2)]]) {
     Texel u=fetch(a,int2(q.p)),v=fetch(b,int2(q.p));
-    int2 tile=int2(q.p)>>4;
-    if(a[tile.y*15+tile.x]==0)discard_fragment();
+    if(all(u.flow==uchar4(0)))discard_fragment();
     if(u.bgra.a==0 && v.bgra.a==0)return 0;
     float2 f=(float2(u.flow.zw)-128)*.5;
     float2 r=(float2(v.flow.xy)-128)*.5;

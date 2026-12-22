@@ -15,6 +15,17 @@ K = np.arange(256,dtype='float32')/255
 LINEAR = np.where(K<.04045,K/12.92,((K+.055)/1.055)**2.4)
 
 
+# Source coordinates, exclusive ends. Measured on all nine locked 1080 x 1920 clips.
+CORNERS = (np.s_[:112,:208], np.s_[1816:,704:])
+
+
+def clean_plate(bgr):
+    if bgr.shape != (1920,1080,3) or bgr.dtype != np.uint8:
+        raise ValueError('unexpected plate geometry')
+    for roi in CORNERS:
+        bgr[roi] = (64,177,0)
+    return bgr
+
 
 def decode(path):
     timestamps = json.loads(sp.check_output(['ffprobe','-v','error','-select_streams','v:0',
@@ -28,7 +39,11 @@ def decode(path):
             '-vf','scale=in_color_matrix=bt709','-fps_mode','passthrough','-pix_fmt','bgr24',
             '-f','rawvideo','-'],stdout=sp.PIPE) as proc:
         for t in pts:
-            yield t,np.frombuffer(proc.stdout.read(1920*1080*3),np.uint8).reshape(1920,1080,3)
+            buf = bytearray(1920*1080*3)
+            if proc.stdout.readinto(buf) != len(buf):
+                raise ValueError('truncated frame')
+            # Run before motion detection, registration, keying and the V05 crop.
+            yield t,clean_plate(np.frombuffer(buf,np.uint8).reshape(1920,1080,3))
         if proc.stdout.read(1) or proc.wait():
             raise ValueError('decoder count')
 
@@ -112,7 +127,11 @@ def matte(bgr):
     rb = (rgb[:,:,0]+rgb[:,:,2])*.5
     rgb[:,:,1][rim] = np.minimum(rgb[:,:,1][rim],rb[rim])
     rgb *= a[:,:,None]
-    return np.dstack((rgb,a))
+    result = np.dstack((rgb,a))
+    if a.shape == (1920,1080):
+        for roi in CORNERS:
+            result[roi] = 0
+    return result
 
 
 def project(frame):
