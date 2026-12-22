@@ -38,7 +38,20 @@ func interruptions() {
     r = reader; m = movement
     advance(&r,&m,boundary)
     m.command(16,&r)
-    for _ in 0..<1100 where r.action != .read { advance(&r,&m,1) }
+    var previous = PageTime.location(r.turn)
+    var reversing = false
+    for _ in 0..<1100 where r.action != .read {
+      advance(&r,&m,1)
+      let current = PageTime.location(r.turn)
+      precondition(current>=0 && Int(current)+1<14)
+      if latch==0 {
+        precondition(current<9)
+        if current<previous { reversing = true }
+        if reversing { precondition(current<=previous) }
+      } else if r.turn>0 { precondition(current>=previous && current>=9) }
+      previous = current
+    }
+    precondition(previous==0)
     precondition(r.committed == latch && r.reversals == 1-latch && r.cursor == expected)
   }
 }

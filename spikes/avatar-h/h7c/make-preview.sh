@@ -9,7 +9,9 @@ shift 2
 [[ "$app" = /*.app && ! -e "$app" ]] || exit 2
 mkdir -p "$app/Contents/"{MacOS,Resources/{bundle,pin}}
 cp "$build/H7C" "$app/Contents/MacOS/"
-cp "$build"/{H6,Turn,Body,Seat}.metal "$app/Contents/Resources/"
+cp "$build"/{H6,Turn,Body,Seat,Bridge}.metal "$app/Contents/Resources/"
+assets=${H7C_BRIDGES:-"$build/bridges"}
+cp "$assets"/V0{1,2,3,4,6,7}.{mov,json} "$assets"/{stool,V05}.bin "$app/Contents/Resources/"
 exe="$app/Contents/MacOS/H7C"
 lib=$(otool -L "$exe" | awk '/libpng16.*dylib/ {print $1}')
 [[ -f "$lib" ]] || exit 2
@@ -32,7 +34,7 @@ import sys,plistlib
 meta = dict(CFBundleIdentifier="org.uaetheria.preview.h7c",
             CFBundleName="栖光坐读", CFBundleDisplayName="栖光坐读",
             CFBundlePackageType="APPL", CFBundleExecutable="H7C",
-            CFBundleVersion="6", NSHighResolutionCapable=True,
+            CFBundleVersion="7", NSHighResolutionCapable=True,
             NSPrincipalClass="NSApplication")
 (Path(sys.argv[1])/"Contents/Info.plist").write_bytes(plistlib.dumps(meta))
 PY

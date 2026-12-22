@@ -6,10 +6,10 @@ import sys
 import cv2 as cv
 import numpy as np
 
-from plates import M, decode, scan, raw, bgra
+from plates import M, decode, scan, raw, bgra, matte
 
 SAMPLES = [0,6,9,12,18,24,30,33,36,39,42,51,63,72]
-BOX = np.s_[336:544,160:368]
+BOX = np.s_[336:592,128:368]
 
 
 def pack(frames,mask):
@@ -20,13 +20,13 @@ def pack(frames,mask):
         for j in (max(0,i-1), min(len(gray)-1,i+1)):
             v = flow.calc(gray[i],gray[j],None)
             maps.append(np.clip(np.rint(v*2)+128,0,255).astype('uint8'))
-        data = np.dstack([image,mask,*maps])
-        table = np.zeros((13,13),'<u2')
+        data = np.dstack([image,*maps])
+        table = np.zeros((16,15),'<u2')
         tiles = []
-        for y in range(13):
-            for x in range(13):
+        for y in range(16):
+            for x in range(15):
                 a = data[y*16:y*16+16,x*16:x*16+16]
-                if a[:,:,3].any():
+                if mask[y*16:y*16+16,x*16:x*16+16].any():
                     tiles.append(a.tobytes())
                     table[y,x] = len(tiles)
         yield table.tobytes()+bytes(512-table.nbytes)+b''.join(tiles)
@@ -34,7 +34,7 @@ def pack(frames,mask):
 
 def compile_page(src,out):
     report = scan(src,'05',['04_S2_reading']*2)
-    base = bgra(raw(out,'S2'))
+    base = raw(out,'S2')
     frames = []
     for i,(_,bgr) in enumerate(decode(src/'V05.mp4')):
         if i not in SAMPLES:
@@ -46,26 +46,24 @@ def compile_page(src,out):
         _,score,_,(x,y) = cv.minMaxLoc(cv.matchTemplate(img[403:459,280:325],patch,cv.TM_CCOEFF_NORMED))
         if score<.55:
             raise ValueError(('spine',i,score))
-        img = cv.warpAffine(img,np.float32([[1,0,6-x],[0,1,6-y]]),(600,1040))
+        img = cv.warpAffine(matte(img),np.float32([[1,0,6-x],[0,1,6-y]]),(600,1040))
         frames.append(img[BOX])
     if len(frames)!=14:
         raise ValueError('incomplete page')
     # Includes the exposed cover under the original fingers. Leave the supporting hand,
     # wrist, gold star, spine and lower part of the opposite cover on Metal.
-    polygon = [(183,456),(214,427),(220,381),(258,355),(327,350),(353,389),
-               (328,409),(303,412),(298,468),(271,476),(269,514),(211,538),(178,489)]
+    polygon = [(129,465),(170,431),(220,381),(258,355),(327,350),(353,389),
+               (328,409),(303,412),(298,468),(272,476),(282,524),(237,577),(145,575),(129,520)]
     mask = np.zeros(base.shape[:2],np.uint8)
     cv.fillPoly(mask,[np.array(polygon,np.int32)],255)
     mask = cv.GaussianBlur(mask,(15,15),3)
-    mask[cv.erode(base[:,:,3],np.ones((7,7),np.uint8))<245]=0
     mask = mask[BOX].copy()
+    f = mask[:,:,None].astype('float32')/255
     for i,image in enumerate(frames):
-        # A retreating sleeve may reveal the screen. Never copy that into the persistent sleeve.
-        b,g,r = cv.split(image)
-        outside = g.astype('float32')>np.maximum(r,b)+3
-        image[outside] = base[BOX][:,:,:3][outside]
-        if i in (0,13):
-            image[:] = base[BOX][:,:,:3]
+        # Replace the old hand AND its occluded sleeve pixels, including newly empty areas.
+        # The other hand, face, waist, knees and stool remain direct outputs of Seat.
+        mix = base[BOX] if i in (0,13) else image*f+base[BOX]*(1-f)
+        frames[i] = bgra(mix)
     chunks = list(pack(frames,mask))
     if len(set(map(len,chunks)))!=1:
         raise ValueError('tile stride')

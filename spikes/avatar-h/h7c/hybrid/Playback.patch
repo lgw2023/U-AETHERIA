@@ -1,0 +1,103 @@
+--- Review.swift
++++ Review.swift
+@@ -91,5 +91,6 @@
+   // Only the serial render queue touches these fields.
+   var input = Input()
++  var hybrid:Hybrid?
+   var driveFrom: Double?
+   let body: Wardrobe
+   private var acting = Acting()
+@@ -153,6 +154,39 @@
+     }
+   }
+   private func render(_ t: Double, _ g: Int, _ id: Int, _ drawable: CAMetalDrawable) throws {
++    if let h = hybrid {
++      guard last == nil || last?.status == .completed else {
++        if last?.status == .error { throw Failure("hybrid GPU") }
++        return
++      }
++      last = nil
++      for tag in input.commands { h.command(tag) }
++      input.commands.removeAll(keepingCapacity:true)
++      if drawn == g && input.held { return }
++      let dt = previous==0 ? 1/60 : min(0.1,max(0,t-previous))
++      previous = t
++      phase += input.held ? 0 : dt*120
++      let ticks = Int(phase)
++      phase -= Double(ticks)
++      guard let cmd = renderer.queue.makeCommandBuffer() else { return }
++      try h.render(cmd,drawable.texture,ticks:ticks,expression:input.expression,
++                   voice:input.voice,point:input.point,reduced:input.reduced)
++      input.full = h.state == .stand
++      let status = h.edge>0 ? "V0"+String(h.edge) : ["站立","落座","端坐","坐读","托腮"][h.state.rawValue]
++      let text = status+"   ·   P"+String(h.actor.reader.cursor.page)+(input.held ? "   Ⅱ" : "")
++      if label != text { label = text; title?(text) }
++      guard gate.withLock({ visible && generation==g }) else { renderer.discard(); return }
++      pending.enter()
++      cmd.addCompletedHandler { [pending] _ in pending.leave() }
++      cmd.present(drawable)
++      cmd.commit()
++      last = cmd; drawn = g; submitted += 1
++      if h.done && CommandLine.arguments.last == "--audit-demo" {
++        print("hybrid completed",h.crossings,h.actor.reader.committed,h.actor.reader.reversals)
++        DispatchQueue.main.async { NSApp.windows.first(where: { $0.isKeyWindow })?.close() }
++      }
++      return
++    }
+     let dt = t - previous
+     // Advance the score independently of GPU availability. Never replay
+     // missed frames. Reset the integration clock after a discontinuity.
+@@ -313,7 +347,7 @@
+         Double(renderer.meshWrites))
+       last = nil
+       probe = nil
+-      let released = body.release()
++      let released = hybrid?.close() ?? body.release()
+       trace.event("turnLoads", renderer.turn?.uploads ?? 0, CACurrentMediaTime())
+       trace.event(
+         "release", 0, released ? 1 : 0, Double(body.high), Double(renderer.loading))
+@@ -415,6 +449,10 @@
+     surface.displaySyncEnabled = true
+     surface.maximumDrawableCount = 3
+     playback = Playback(renderer, pass, surface, try Trace(seconds != nil))
++    if seconds == nil {
++      let dir = Bundle.main.resourceURL ?? Bundle.main.executableURL!.deletingLastPathComponent()
++      playback.hybrid = try Hybrid(renderer,pass,dir)
++    }
+     self.seconds = seconds
+     super.init(frame: NSRect(x: 0, y: 0, width: 300, height: 520))
+     layer = surface
+@@ -511,6 +549,7 @@
+       }
+     }
+     clock?.pause(!visible)
++    if CommandLine.arguments.last == "--audit-demo" { selectAction(3) }
+     NSApp.run()
+     withExtendedLifetime(panel) {}
+     if failed { exit(1) }
+@@ -599,7 +638,7 @@
+         tools.contentView?.addSubview(b)
+       }
+     }
+-    heading("坐站与阅读", 8)
++    heading("坐站与阅读   ·   A 一键演示", 8)
+     buttons(["站立","落座","端坐","坐读","托腮","翻页","撤页","呼唤","静默"],10,32,3)
+     buttons(["缩放","演示","暂停","跟随"],2,129,4)
+     heading("表情    /    H6", 183)
+@@ -613,7 +652,7 @@
+     buttons(["停止发声  0", "中性表情"], 50, 466, 2)
+     heading("移入角色跟随   ·   点击切换身形", 509)
+     heading("空格暂停    B 换身    Esc 退出", 534)
+-    heading("300 × 520  /  220 × 380 pt", 558)
++    buttons(["站姿圆凳  ·  开 / 关"],64,552,1)
+     buttons(["左转", "回中", "右转", "跟随"], 60, 584, 4)
+     let screen = panel.screen?.visibleFrame ?? panel.frame
+     panel.setFrameOrigin(
+@@ -633,6 +672,7 @@
+     }
+     playback.invalidate(visible) { s in
+       switch tag {
++      case 64: s.commands.append(64)
+       case 10...18: s.automatic = false; s.commands.append(tag)
+       case 6: s.automatic = false; s.commands.append(s.full ? 13 : 10)
+       case 3:

@@ -108,7 +108,7 @@ struct Movement {
   }
 
   // Direct pose probes should display the selected key on the very first drawable.
-  mutating func previewPose() { book = goal == .read ? 1 : 0 }
+  mutating func previewPose() { book = goal == .read ? 1 : 0; page = 0 }
 
   // Stress mode traverses every destination on the same rig without a new reader.
   mutating func sample(_ pose: Destination,_ r: inout Reader) {
@@ -130,5 +130,13 @@ struct QuietRamp {
   mutating func next(quiet: Bool) -> Float {
     index = quiet ? min(index + 1, Self.rates.count - 1) : 0
     return Self.rates[index]
+  }
+}
+
+// The same coordinate is sampled in reverse during a pre-release brake.
+enum PageTime {
+  static func location(_ t:Double) -> Double {
+    if t<Reader.release { return max(0,t)*9/Reader.release }
+    return min(12.999999,9+(t-Reader.release)*4/(996-Reader.release))
   }
 }

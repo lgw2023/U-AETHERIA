@@ -96,7 +96,7 @@ def matte(bgr):
     core = (a>.86).astype('uint8')
     k,l,s,_ = cv.connectedComponentsWithStats(core)
     label = 1+s[1:,4].argmax()
-    if s[label,4]<150000:
+    if s[label,4]<a.size*.07:
         raise ValueError('missing figure')
     near = cv.dilate((l==label).astype('uint8'),np.ones((13,13),np.uint8))
     a *= near

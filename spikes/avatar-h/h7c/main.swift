@@ -3,7 +3,7 @@ import Metal
 
 var args = CommandLine.arguments
 do {
-  if args.count == 1 || args[1].hasPrefix("-psn_") {
+  if args.count == 1 || args.last == "--audit-demo" || args[1].hasPrefix("-psn_") {
     guard let folder = Bundle.main.resourceURL else { throw Failure("resources") }
     args = [args[0]] + (0..<6).flatMap { n in
       ["bundle","pin"].map { folder.appendingPathComponent("\($0)/\(n)").path }
@@ -23,7 +23,9 @@ do {
     return p
   }
   let body = try Wardrobe(player,data,Seat(url(11),url(12)))
-  if option == "--anchors" && args.count == 15 {
+  if ["--hybrid-proof","--hybrid-stress"].contains(option) && args.count == 15 {
+    try record(player,body,url(14),option == "--hybrid-stress")
+  } else if option == "--anchors" && args.count == 15 {
     try anchors(player,body,url(14))
   } else if option == "--proof" && args.count == 15 {
     try verify(player,body,url(14))

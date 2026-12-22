@@ -27,13 +27,13 @@ class Plates(unittest.TestCase):
             np.testing.assert_allclose(handoff(a,b,i),b+w*(a-b))
 
     def test_tiles(self):
-        a = np.ones((208,208,3),np.uint8)
+        a = np.ones((256,240,4),np.uint8)
         mask = np.zeros(a.shape[:2],np.uint8)
         mask[15:17,16] = 255
         chunk, = pack([a],mask)
         self.assertEqual(len(chunk),512+4096)
-        table = np.frombuffer(chunk,'<u2',169)
-        self.assertEqual((table[1],table[14],table.sum()),(1,2,3))
+        table = np.frombuffer(chunk,'<u2',240)
+        self.assertEqual((table[1],table[16],table.sum()),(1,2,3))
 
 
 if __name__=='__main__':
