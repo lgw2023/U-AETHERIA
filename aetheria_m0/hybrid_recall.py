@@ -487,11 +487,25 @@ def natural_rank(index, text, objects, encoder, now, deadline, query=None):
 
 
 class Worker:
-    """Only immutable admitted inputs cross into this single CPU worker."""
+    """Publish a ready, read-only encoder shared by two bounded CPU lanes."""
 
     def __init__(self, root, precision):
         self.root, self.precision = root, precision
-        self.encoder = None
+        self._encoder = None
+
+    @property
+    def encoder(self):
+        return self._encoder
+
+    @encoder.setter
+    @recall_timing.measured("static_domains")
+    def encoder(self, value):
+        # Also prepare externally supplied local encoders. Never cache a
+        # personal activity or user text outside the episode generation.
+        from .living_state import DOMAINS
+        if isinstance(value, Encoder) and not hasattr(value, "domains"):
+            value.domains = {("need", k): value.embed(v) for k, v in DOMAINS.items()}
+        self._encoder = value
 
     def warm(self):
         if self.encoder is None:
@@ -518,13 +532,15 @@ class Recall:
         self.episodes = Episodes()
         self.worker = Worker(root, precision)
         self.pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="memory-onnx")
+        # A whole index page can take longer than the scene deadline.
+        self.foreground = ThreadPoolExecutor(max_workers=1, thread_name_prefix="memory-query")
         self.index = self.building = self.pending = None
         self.cancelled = Event()
         self.warming = None
 
     def preheat(self):
         if self.worker.root and self.warming is None:
-            self.warming = self.pool.submit(self.worker.warm)
+            self.warming = self.pool.submit(recall_timing.queued(self.worker.warm))
 
     def unavailable(self):
         return self.warming is not None and self.warming.done() and self.warming.exception() is not None
@@ -538,6 +554,7 @@ class Recall:
     def close(self):
         self.invalidate()
         self.episodes.close()
+        self.foreground.shutdown(wait=False, cancel_futures=True)
         self.pool.shutdown(wait=False, cancel_futures=True)
 
     async def build(self, store, access, *, literal_deadline=None):
@@ -684,7 +701,7 @@ class Recall:
         if index is self.index and self.worker.encoder is not None and not decision.recall:
             cutoff = deadline - 0.025
             work = asyncio.get_running_loop().run_in_executor(
-                self.pool, recall_timing.queued(natural_rank), *args, self.worker.encoder,
+                self.foreground, recall_timing.queued(natural_rank), *args, self.worker.encoder,
                 now, cutoff, query)
             try:
                 ranking = await asyncio.wait_for(work, max(0, cutoff - time.monotonic()))

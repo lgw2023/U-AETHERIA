@@ -26,3 +26,8 @@ def batch(mode, sent, parsed, valid, persisted, reasons, *, cohort="unknown", co
                       skip_expected=int(skip), skipped=int(normal), unclassified=int(sent and not substantive and not skip))
     emit(lane=lane, **counts, sent=int(sent), parsed=int(sent and parsed), evidence_valid=int(sent and valid),
          persisted=int(sent and persisted), reasons=sorted(CODES.intersection(reasons)))
+
+
+def event(reason):
+    if reason in {"scene_timeout", "query_timeout"}:
+        emit(lane="recall", reason=reason, count=1)

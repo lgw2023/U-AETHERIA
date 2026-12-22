@@ -342,14 +342,22 @@ class Episodes:
             return {}
         entries = [(("scene", item["id"], item["version"]), item["domain"])
                    for item in items(store.persona, scope, permission[0]) if item["state"] == "active"]
+        from . import recall_timing, growth_metrics
         from .living_state import DOMAINS
-        entries.extend((("need", name), domain) for name, domain in DOMAINS.items())
         self.domains = {key: self.domains[key] for key, _ in entries if key in self.domains}
+        entries.extend((("need", name), domain) for name, domain in DOMAINS.items())
+        self.domains.update(getattr(encoder, "domains", {}))
         try:
             task = asyncio.get_running_loop().run_in_executor(
-                engine.pool, scene_vectors, encoder, entries, self.domains, request.user_input, query)
-            return await asyncio.wait_for(task, .035)
-        except (TimeoutError, ValueError, RuntimeError, OSError):
+                engine.foreground, recall_timing.queued(scene_vectors), encoder, entries,
+                self.domains, request.user_input, query)
+            result = await asyncio.wait_for(task, .035)
+            recall_timing.resumed()
+            return result
+        except TimeoutError:
+            growth_metrics.event("scene_timeout")
+            return {}
+        except (ValueError, RuntimeError, OSError):
             return {}
 
     async def lookup(self, engine, store, request):
@@ -359,10 +367,13 @@ class Episodes:
         query = None
         if self.vectors and engine.worker.encoder is not None:
             future = asyncio.get_running_loop().run_in_executor(
-                engine.pool, engine.worker.encoder.embed, request.user_input, True)
+                engine.foreground, engine.worker.encoder.embed, request.user_input, True)
             try:
                 query = await asyncio.wait_for(future, .025)
-            except (TimeoutError, ValueError, RuntimeError, OSError):
+            except TimeoutError:
+                from . import growth_metrics
+                growth_metrics.event("query_timeout")
+            except (ValueError, RuntimeError, OSError):
                 pass
         if not self.cache or self.cache[1] is not lines:
             return (), {}, None
