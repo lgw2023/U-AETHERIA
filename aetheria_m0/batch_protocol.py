@@ -165,9 +165,13 @@ def parse(raw, messages, *, bases=None):
             if anchors:
                 from .person_anchors import KINDS
                 require(basis == "third_party" and roles and type(anchors) is dict and anchors.keys() <= KINDS)
+                from .person_anchors import align
+                require(len(roles) == 1)
+                name = string(roles[0]["mention"])
                 for value in anchors.values():
-                    require(2 <= len(string(value)) <= 32 and value in text and value in data["content"]
-                            and value != data.get("object") and all(value != r.get("mention") for r in roles))
+                    require(2 <= len(string(value)) <= 32 and value in text
+                            and value != data.get("object") and value != name)
+                data["content"] = align(text, string(data["content"]), name, anchors)
             if stance == "relation":
                 require(data.keys() == {"content", "from", "to", "relation", "direction", "state"})
                 require(v3.protocol_labels(data["content"]) <= v3.protocol_labels(text))
@@ -212,9 +216,12 @@ def parse(raw, messages, *, bases=None):
             )
             if (stance == "event" and data["actor"] == "owner" and "time_quote" in data
                     and "received_at" in messages[n - 1]):
-                from .plan_calendar import move_literal
+                from .plan_calendar import move_literal, quoted_slot
                 raw = messages[n - 1]
-                data["time_quote"] = move_literal(data, raw["occurred_at"] if "occurred_at" in raw.keys() else raw["received_at"])
+                spoken = raw["occurred_at"] if "occurred_at" in raw.keys() else raw["received_at"]
+                data["time_quote"] = move_literal(data, spoken)
+                if slot is None and data["phase"] in ("planned", "cancelled") and basis == "explicit":
+                    slot = quoted_slot(data, spoken)
             v3.validate(data, text, message_level=True)
             if anchors:
                 data["anchors"] = anchors

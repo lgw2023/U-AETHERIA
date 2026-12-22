@@ -308,6 +308,24 @@ export function coverage(archive, input) {
   return { status: Object.values(direct).some(rows => rows.length) ? 'direct_span' : 'uncovered', direct }
 }
 
+// The local civil day already belongs to the signed context. UTC arithmetic
+// here avoids shifting week boundaries with the transport's timezone.
+function scheduleWeek(archive) {
+  if (!archive.local_date || !archive.memory?.some(item =>
+    ['planned', 'changed', 'cancelled'].includes(item.event?.phase))) return []
+  const local = archive.local_date.slice(0, 10)
+  const clock = new Date(local + 'T00:00:00Z')
+  if (!Number.isFinite(clock.valueOf()) || clock.toISOString().slice(0, 10) !== local) return []
+  clock.setUTCDate(clock.getUTCDate() + 7 - ((clock.getUTCDay() + 6) % 7))
+  const dates = Array.from('一二三四五六日', day => {
+    const label = '周' + day + ' ' + clock.toISOString().slice(0, 10)
+    clock.setUTCDate(clock.getUTCDate() + 1)
+    return label
+  })
+  return ['本轮的下周日历（仅供换算，不代表有安排）' + dates.join('，') +
+    '。以本人最新决定为准，旧回复不作证据。口头答复沿用对方的时间说法，跨年写清年月日。']
+}
+
 export function naturalInstructions(archive, memoryAllowed = false, input = '') {
   const last = archive.turns.at(-1)?.entries?.findLast(entry => entry.role === 'assistant')
   const pendingQuestion = last && /[?？]/u.test(last.text)
@@ -321,6 +339,7 @@ export function naturalInstructions(archive, memoryAllowed = false, input = '') 
       '【本轮证据】' + JSON.stringify(coverage(archive, input)),
       'direct_span 是字面线索序号，uncovered 表示缺少直接线索。按原话核实同义内容与主体。相关摘录不等于命中。'
     ] : []),
+    ...scheduleWeek(archive),
     '日常最多顺带一件相关旧事。明确盘点、多人物、多日程或跨窗回溯时不限一件，逐项答全。时间按 local_date，保留精度和地点，区分原定日期和新日期，用户自己改期以最新为准。计划不等于结果。日期不能证明实时天气。',
     ...(archive.turns.length ? ['不要再打招呼，不换说法催问。'] : archive.companionship?.recent?.length
       ? ['重开可轻接一件未完的事。已回应表示当时接过话，结果仍未知。'] : []),

@@ -54,6 +54,20 @@ class Identity(unittest.TestCase):
         self.assertEqual(identify(ids, profiles, [("role", "同事"), ("alias", "大明")]), ("ambiguous", None))
         self.assertEqual(identify({"a"}, profiles, [("role", "同事")]), ("new", None))
 
+    def test_event_context_cannot_replace_a_role_or_hide_a_collision(self):
+        from aetheria_m0.person_anchors import align, grounded, resolve
+        quote = "我高中同学周宁最爱喝桂花乌龙，每次同学聚会都点这个。"
+        spans = dict(role="高中同学", event="同学聚会")
+        content = align(quote, "周宁爱喝桂花乌龙", "周宁", spans)
+        data = dict(quote=quote, content=content, anchors=spans)
+        self.assertEqual(grounded(data), (("role", "高中同学"),))
+        self.assertEqual(resolve("周宁", data, {}, {}, set()), ("new", None))
+        for suffix in ("两个周宁我分不清。", "我也不知道指哪位。"):
+            self.assertEqual(resolve("周宁", dict(data, quote=quote + suffix), {}, {}, set()),
+                             ("ambiguous", None))
+        with self.assertRaises(ValueError):
+            align("高中同学介绍了周宁", "周宁爱喝茶", "周宁", dict(role="高中同学"))
+
     def test_report_cannot_generate_update(self):
         from aetheria_m0.batch_match import compare
         for phase in ("planned", "cancelled", "in_progress"):
@@ -90,6 +104,22 @@ class Order(unittest.TestCase):
             self.assertFalse(plan_history.admissible(db, (), "old", payload, at))
         self.assertFalse(plan_history.current_day(now.date()-timedelta(days=1), clock))
         self.assertTrue(plan_history.current_day(now.date(), clock))
+
+    def test_combined_time_quote_survives_day_anchoring(self):
+        from aetheria_m0 import batch_protocol, plan_calendar
+        from datetime import datetime
+        import json
+        spoken = int(datetime(2026, 12, 21, 11).timestamp()*1000)
+        text = "我定好下周二下午三点去青瓷馆取茶壶。"
+        row = dict(source=1, actor="owner", phase="planned", stance="event", basis="explicit",
+                   content=text, object="茶壶", action="取", time_quote="下周二下午三点")
+        raw = json.dumps(dict(schema=batch_protocol.SCHEMA, items=[row]))
+        claim = batch_protocol.parse(raw, [dict(content=text, received_at=spoken)])[0][2]
+        anchored = plan_calendar.anchor(claim, spoken)
+        self.assertEqual(anchored["slot"], "下午三点")
+        self.assertEqual(plan_calendar.schedule(anchored, spoken), "2026-12-29")
+        for change in (dict(content="下周二去取茶壶"), dict(quote=text*2), dict(time_quote="下周二")):
+            self.assertIsNone(plan_calendar.quoted_slot(dict(claim, **change), spoken))
 
     def test_expired_replay_cannot_resurrect_earlier_date(self):
         from aetheria_m0 import plan_history, typed_memory

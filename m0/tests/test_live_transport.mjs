@@ -468,3 +468,16 @@ test('one typed state with exclusive strategy, never an arbitrary tone list', ()
   for (const bad of [[], null, {tone:[]}, {choice:'a',approach:'b'}, {distance:'<tag>'}, {style:1}])
     assert.throws(() => check(bad))
 })
+
+test('next calendar week follows the local civil day, including across year boundaries', async () => {
+  const { naturalInstructions } = await import('../../aetheria_m0/live_transport.mjs')
+  for (const local_date of ['2026-12-21 周一 下午 14:00', '2026-12-27 周日 下午 14:00']) {
+    const archive = { turns: [], local_date }
+    assert.ok(!naturalInstructions(archive, true).includes('下周日历'))
+    for (const phase of ['planned', 'cancelled']) {
+      const text = naturalInstructions({ ...archive, memory: [{ content: '安排', event: { phase } }] }, true)
+      for (const label of ['周一 2026-12-28', '周六 2027-01-02', '周日 2027-01-03'])
+        assert.ok(text.includes(label))
+    }
+  }
+})

@@ -160,6 +160,21 @@ class NaturalRecall(unittest.IsolatedAsyncioTestCase):
             self.assertNotIn("clarify_identity", result.document)
             self.assertTrue(self.store.cognitive.check(self.scope, result.manifest, RECIPIENT).allows())
 
+    async def test_specificity_with_event_context(self):
+        self.event(1, "周宁是高中同学，最爱喝桂花乌龙。", "最爱喝", "周宁",
+                   object="桂花乌龙", anchors=dict(role="高中同学"))
+        self.event(2, "同事周宁最爱喝冰美式，我们组点咖啡时她一直选这个。", "最爱喝", "周宁",
+                   object="冰美式", anchors=dict(role="同事", event="组点咖啡"))
+        doc = (await self.ask("周宁平时爱喝什么来着？")).document
+        self.assertTrue(doc["clarify_identity"])
+        self.assertNotIn("memory", doc)
+        for question, drink in (("我那位同事周宁，最爱喝什么？", "冰美式"),
+                                ("高中同学周宁呢，最爱喝什么？", "桂花乌龙")):
+            doc = (await self.ask(question)).document
+            self.assertNotIn("clarify_identity", doc)
+            item, = doc["memory"]
+            self.assertIn(drink, item["content"])
+
     async def test_no_unsolicited_people_on_return_or_pause(self):
         self.event(1, "搭档林沐喜欢黑巧克力", "喜欢", "林沐", object="黑巧克力")
         self.event(2, "朋友唐梨喜欢桂花乌龙茶", "喜欢", "唐梨", object="桂花乌龙茶")

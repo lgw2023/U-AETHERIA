@@ -231,6 +231,34 @@ def rescheduled(data):
     )
 
 
+def source_destination(text, spoken):
+    """Resolve an explicit calendar token without inferring a user decision."""
+    single = resolve(text, spoken)
+    if single:
+        return single
+    words = _DAY.findall(text)
+    if len(words) == 2:
+        move = move_days(dict(phase="planned", quote=text, content=text, time_quote=words[1]), spoken)
+        if move:
+            return move[1]
+
+
+def quoted_slot(data, spoken):
+    """Retain the literal qualifier before day anchoring shortens time_quote.
+    This is provenance only, never a parsed clock or a reminder trigger.
+    """
+    literal = data.get("time_quote")
+    if not isinstance(literal, str) or not literal or any(
+            data[k].count(literal) != 1 for k in ("quote", "content")):
+        return None
+    resolved = resolve(literal, spoken)
+    if resolved and literal.startswith(resolved[0]):
+        suffix = literal[len(resolved[0]):].strip()
+        if 0 < len(suffix) <= 32:
+            return suffix
+    return None
+
+
 def joined_clock_day(data, received_at):
     """Recover an omitted day only for the same contiguous day + HH:MM
     in both the original and its verified claim. Do not borrow a nearby date.

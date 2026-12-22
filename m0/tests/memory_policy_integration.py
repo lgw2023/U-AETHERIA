@@ -38,9 +38,9 @@ async def scenario(s, realtime=False):
                 object="天文台", action="参观", time_quote="明天", phase="planned")
     text = "好累，我睡前习惯拼模型，明天打算参观天文台。"
 
-    async def run(message, *items, live=False, verdict="pass"):
+    async def run(message, *items, live=False, verdict="pass", answer="好呀。"):
         if live:
-            s.endpoint.responder = lambda *_: "好呀。"
+            s.endpoint.responder = lambda *_: answer
             op = await submit(s, message)
             await completed(s, op)
             assert (await call(s, "conversation_status"))["pending_receipt"] == op
@@ -328,6 +328,16 @@ async def scenario(s, realtime=False):
             school = person_id(item)
         else:
             assert school != person_id(item)
+    # The extractor may omit a literal role from a short summary or
+    # retain a shared event as context on a sibling preference.
+    learner = dict(likes, actor=dict(ref, mention="周宁"), content="周宁是高中同学，最爱喝桂花乌龙。",
+                   action="最爱喝", object="桂花乌龙", anchors=dict(role="高中同学", event="同学聚会"))
+    staff = dict(learner, content="周宁最爱喝冰美式，我们组点咖啡时她一直选这个。",
+                 object="冰美式", anchors=dict(role="同事", event="组点咖啡"))
+    first, = await run("我高中同学周宁最爱喝桂花乌龙，每次同学聚会都点这个。", learner)
+    second, = await run("我新同事周宁最爱喝冰美式，我们组点咖啡时她一直选这个。", staff)
+    assert first["status"] == second["status"] == "accepted", (dict(first), dict(second))
+    assert person_id(first) != person_id(second)
     bare = dict(line, content="陈明喜欢柠檬茶", object="柠檬茶")
     del bare["anchors"]
     uncertain, = await run(bare["content"], bare)
@@ -390,9 +400,9 @@ async def scenario(s, realtime=False):
     # Keep all original receipt tokens. Rebuild across two holes in a
     # single sealed chain, including the terminal cancelled state.
     history = []
-    async def step(line, day, obj, **extra):
+    async def step(line, day, obj, answer="好呀。", **extra):
         data = dict(trip, content=line, time_quote=day, object=obj, **extra)
-        item, = await run(line, data, live=True)
+        item, = await run(line, data, live=True, answer=answer)
         assert item["status"] == "accepted", dict(item)
         op, ref = next((op, r) for op, group in (await receipt()).items() for r in group
                        if r.get("candidate_id") == item["candidate_id"])
@@ -401,7 +411,10 @@ async def scenario(s, realtime=False):
 
     mid = await step("我下周五下午三点去松林馆取陶杯", "下周五", "陶杯", slot="下午三点")
     assert mid == await step("取陶杯从下周五改到下周六，还是松林馆", "下周六", "取陶杯", transition="move")
-    assert mid == await step("松林馆领陶杯从下周六挪到下周日", "下周日", "领陶杯", transition="move")
+    from aetheria_m0.plan_calendar import resolve
+    sunday = resolve("下周日", driver.clock())[1].date()
+    assert mid == await step("松林馆领陶杯从下周六挪到下周日", "下周日", "领陶杯",
+                             answer=f"下周日，也就是 {sunday}，去领陶杯。", transition="move")
     assert mid == await step("我取消下周日到松林馆领陶杯的计划", "下周日", "陶杯", phase="cancelled")
     assert version(4)["payload"]["phase"] == "cancelled"
     assert mid == await step("我明确恢复下周日去松林馆取陶杯的计划", "下周日", "陶杯", transition="restore")

@@ -4,6 +4,21 @@ from collections import defaultdict
 KINDS = {"role", "event", "origin"}
 
 
+def align(quote, content, name, anchors):
+    """Keep an exact, adjacent role label in the candidate sent for review.
+    An ancillary event may provide context for review without being asserted
+    as a fact in this sibling claim. Only grounded() spans can route recall.
+    """
+    from .evidence_verifier import require
+    role = anchors.get("role")
+    attached = bool(role and quote.count(name) == content.count(name) == 1 and role + name in quote)
+    if attached and role not in content:
+        content = content.replace(name, role + name)
+    for kind, span in anchors.items():
+        require(span in content or (attached and kind == "event"))
+    return content
+
+
 def grounded(data):
     spans = dict(data.get("anchors", {}))
     if data.get("kind") == "relation":
@@ -49,8 +64,21 @@ def identify(candidates, catalog, anchors):
 
 def resolve(name, data, people, catalog, names):
     from .reference_scope import ambiguous
-    if ambiguous(data.get("quote", ""), name, names):
-        return "ambiguous", None
+    quote = data.get("quote", "")
+    if ambiguous(quote, name, names):
+        # A separately extracted event can contain features of the
+        # collision classifier. Never mask a named clause or a contrast.
+        from .reference_scope import CLAUSES
+        spans = data.get("anchors", {})
+        role, event = spans.get("role"), spans.get("event")
+        if not (role and event and role != event
+                and quote.count(name) == quote.count(event) == 1
+                and role + name in quote and role in data.get("content", "")
+                and not any(other in quote for other in names if other != name)
+                and any(event in part and name not in part for part in CLAUSES.split(quote))
+                and not ambiguous(name + "，" + event, name, names)
+                and not ambiguous(quote.replace(event, ""), name, names)):
+            return "ambiguous", None
     status, pid = identify(people.get(name, set()), catalog, grounded(data))
     alias = data.get("alias")
     if alias and (not pid or people.get(alias, {pid}) != {pid}):
