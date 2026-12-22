@@ -59,7 +59,7 @@ async def scenario(s, realtime=False):
             if "claim" in data[0]:
                 if "plans" in data[0]:
                     if len(data[0]["plans"]) == 1:
-                        assert data[0]["operation"] in ("move", "cancel")
+                        assert data[0]["operation"] in ("move", "cancel", "restore")
                         return json.dumps(dict(schema="memory_fidelity_v2", reviews=[
                             dict(id=data[0]["id"], reason="同一项", verdict=verdict, target=1)]))
                     assert set(data[0]["plans"]) == {"我明天去南门送花", "我明天去北门送书"}
@@ -387,6 +387,53 @@ async def scenario(s, realtime=False):
         content="我取消下周二下午三点去青石馆取画框的计划", phase="cancelled"), verdict="ambiguous")
     assert failed["status"] == "pending" and active(mid)[0]["version"] == 5
     print("cross-week version and cancellation, stale offer, ambiguous verdict and repeated undo OK")
+    # Keep all original receipt tokens. Rebuild across two holes in a
+    # single sealed chain, including the terminal cancelled state.
+    history = []
+    async def step(line, day, obj, **extra):
+        data = dict(trip, content=line, time_quote=day, object=obj, **extra)
+        item, = await run(line, data, live=True)
+        assert item["status"] == "accepted", dict(item)
+        op, ref = next((op, r) for op, group in (await receipt()).items() for r in group
+                       if r.get("candidate_id") == item["candidate_id"])
+        history.append(dict(operation=op, candidate_id=item["candidate_id"], token=ref["token"], choice="withdraw"))
+        return item["saved"]
+
+    mid = await step("我下周五下午三点去松林馆取陶杯", "下周五", "陶杯", slot="下午三点")
+    assert mid == await step("取陶杯从下周五改到下周六，还是松林馆", "下周六", "取陶杯", transition="move")
+    assert mid == await step("松林馆领陶杯从下周六挪到下周日", "下周日", "领陶杯", transition="move")
+    assert mid == await step("我取消下周日到松林馆领陶杯的计划", "下周日", "陶杯", phase="cancelled")
+    assert version(4)["payload"]["phase"] == "cancelled"
+    assert mid == await step("我明确恢复下周日去松林馆取陶杯的计划", "下周日", "陶杯", transition="restore")
+    expected = version(5)["plan_day"]
+    chain = list(db.execute("""SELECT v.valid_from,v.valid_until,e.supersedes_version,
+        json_extract(e.qualifiers,'$.timeline.operation') FROM memory_events e JOIN memory_versions v
+        USING(memory_id,version) WHERE e.memory_id=? ORDER BY e.version""", (mid,)))
+    assert [r[3] for r in chain] == ["create", "move", "move", "cancel", "restore"]
+    assert [r[2] for r in chain] == [None, 1, 2, 3, 4]
+    assert all(a[1] == b[0] for a, b in zip(chain, chain[1:]))
+    assert not await run("小姚说下周日取陶杯取消了", dict(trip, content="取消下周日取陶杯",
+                          phase="cancelled", time_quote="下周日", object="陶杯", basis="reported"))
+    assert active(mid)[0]["version"] == 5
+    from aetheria_m0 import projection_gate
+    def drop(i):
+        cognition(s, "resolve", **history[i])
+        assert db.execute("SELECT source_event_id FROM experience_sources WHERE operation=? AND actor_id=?",
+                          (history[i]["operation"], driver.memory.owner_actor())).fetchone()[0] in projection_gate.denied(db, s.scope)
+    version_evidence = [r[0] for r in db.execute("SELECT source_evidence_id FROM memory_events WHERE memory_id=? ORDER BY version", (mid,))]
+    drop(2)
+    assert version(6)["plan_day"] == expected and version(6)["evidence"] == version_evidence[4]
+    drop(4)
+    assert version(7)["payload"]["phase"] == "cancelled"
+    drop(3)
+    assert version(8)["evidence"] == version_evidence[1]
+    drop(1)
+    assert version(9)["evidence"] == version_evidence[0]
+    drop(0)
+    assert not active(mid)
+    assert not db.execute("PRAGMA foreign_key_check").fetchall()
+    print("M10-A plan rebinding, report isolation, five withdrawals and complete retirement OK")
+
     original = s.core.gateway.messages
     now = datetime.now()
     midnight = int((now + timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0).timestamp()*1000)

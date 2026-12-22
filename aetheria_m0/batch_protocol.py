@@ -76,7 +76,12 @@ Use the basic relation noun for role, a specific shared activity for event, and 
 source for origin. Never use the preference itself. Keep identical anchors on sibling items.
 A clearly differentiated namesake is a separate third_party, not uncertain.
 Hearsay about anyone always takes basis reported, even about the owner's schedule.
-Omit assistant suggestions, speculation and retrospective descriptions of abandoned plans."""
+Omit assistant suggestions, speculation and retrospective descriptions of abandoned plans.
+For an explicit owner reinstatement of a cancelled plan emit phase planned, basis explicit,
+the new time_quote and add transition="restore". For explicit moves between dates add
+transition="move". For cancellations keep phase cancelled. Preserve the activity, venue,
+slot and transition in content. If a time of day is stated add slot (literal excerpt only).
+Never treat a recollection of a former plan as a current arrangement."""
 
 
 def controls(maximum, limit=60):
@@ -178,6 +183,15 @@ def parse(raw, messages, *, bases=None):
             if any(not isinstance(data.get(k), str) or not data[k].strip() for k in ("action", "object")):
                 incomplete += 1
                 continue
+            transition = data.pop("transition", None)
+            slot = data.pop("slot", None)
+            if transition is not None or slot is not None:
+                require(stance == "event" and data["actor"] == "owner"
+                        and data["phase"] in ("planned", "cancelled"))
+                if transition is not None:
+                    require(transition in ("move", "restore") and data["phase"] == "planned" and basis == "explicit")
+                if slot is not None:
+                    require(len(string(slot)) <= 32 and slot in text and slot in data["content"])
             replaces = data.pop("replaces", None)
             if replaces is not None:
                 require(len(string(replaces)) <= 180)
@@ -199,10 +213,15 @@ def parse(raw, messages, *, bases=None):
             if (stance == "event" and data["actor"] == "owner" and "time_quote" in data
                     and "received_at" in messages[n - 1]):
                 from .plan_calendar import move_literal
-                data["time_quote"] = move_literal(data, messages[n - 1]["received_at"])
+                raw = messages[n - 1]
+                data["time_quote"] = move_literal(data, raw["occurred_at"] if "occurred_at" in raw.keys() else raw["received_at"])
             v3.validate(data, text, message_level=True)
             if anchors:
                 data["anchors"] = anchors
+            if transition:
+                data["transition"] = transition
+            if slot:
+                data["slot"] = slot
             proposals.append((pos, n, data, stance, replaces))
             if bases is not None:
                 bases[pos] = basis

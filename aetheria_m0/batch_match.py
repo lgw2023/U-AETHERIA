@@ -52,6 +52,9 @@ def ledger(memory, scope, permission, now):
             else:
                 detail = typed_memory.closure(memory, scope, permission, *key, at=now)[key]
                 data = dict(detail["payload"], _people=detail["people"])
+            if data.get("phase") in ("planned", "changed", "cancelled"):
+                from .plan_history import watermark
+                data["_clock"] = watermark(memory.db, mid)
             entries.append((key, None, data, stance))
         except Rejected:
             continue
@@ -187,6 +190,14 @@ def compare(proposals, snapshot, encoder, received=None, bases=None):
             if not duplicate:
                 rows.append((None, pos, data, stance))
             continue
+        if (received and stance == "event" and data.get("actor") == "owner"
+                and data["phase"] in ("planned", "cancelled")
+                and any(old.get("_clock", -1) >= received[source - 1]
+                        and old.get("actor") == "owner" and old.get("object") == data["object"]
+                        for _, _, old, _ in rows)):
+            growth_metrics.event("older_plan")
+            results.append(("ambiguous", None, None))
+            continue
         matches = []
         moving = plan_calendar.rescheduled(data) or (stance == "event" and bool(replaces))
         move = plan_calendar.move_days(data, received[source - 1]) if moving and received else None
@@ -307,7 +318,8 @@ def merge_reschedules(messages, proposals, matches):
                 or data["actor"] != "owner" or "condition" in data):
             continue
         literal = data.get("time_quote")
-        received = messages[n - 1]["received_at"]
+        raw = messages[n - 1]
+        received = raw["occurred_at"] if "occurred_at" in raw.keys() else raw["received_at"]
         result = plan_calendar.resolve(literal, received) if literal else None
         # Never collapse distinct time slots or infer a date from a suffix.
         if not result or result[0] != literal or not plan_calendar.mentions_day(data["quote"], literal):

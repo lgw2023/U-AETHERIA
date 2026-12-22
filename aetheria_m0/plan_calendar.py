@@ -310,3 +310,17 @@ def schedule(data, received_at):
     if anchor(relative, received_at) != data:
         return None
     return datetime.fromtimestamp(data["valid_at"] / 1000).date().isoformat()
+
+
+def cancellation_day(data, spoken):
+    """The day before a venue can resemble a range. Require a single
+    independently quoted token and no competing date or uncertainty.
+    """
+    result = resolve(data["quote"], spoken)
+    if result:
+        return result
+    word = data.get("time_quote")
+    if word and (result := resolve(word, spoken)) and all(
+            _DAY.findall(text) == [result[0]] and word in text and not _UNCLEAR.search(text)
+            for text in (data["quote"], data["content"])):
+        return result

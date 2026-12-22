@@ -248,7 +248,7 @@ class Scheduler:
                 if bases[pos] == "reported":
                     growth_metrics.event("reported_only")
             proposals = [p for p in proposals if bases[p[0]] != "reported"]
-            received = [row["received_at"] for row in messages]
+            received = [row["occurred_at"] for row in messages]
             engine = d.core.hybrid_recall
             if engine and engine.warming is not None:
                 try:
