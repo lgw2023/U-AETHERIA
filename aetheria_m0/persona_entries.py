@@ -84,6 +84,16 @@ def control(persona, scope, permission, change, current, fields):
         raise Rejected("field_locked")
     changes, restored = {}, None
     if action == "rollback" and json.loads(persona.candidate(scope, row["candidate_id"])["reason"]).get("axis"):
+        # Keep a durable refusal even if forgetting one constituent later
+        # erases the revision metadata that backed the original gate.
+        from . import care, evolution_ledger, organic
+        meta = json.loads(persona.candidate(scope, row["candidate_id"])["reason"])
+        if meta["axis"] in organic.SELF:
+            auth = evolution_ledger.active(persona.db, scope)
+            if not auth:
+                raise Rejected("evidence_unavailable")
+            sources = sorted(meta["support"])
+            care.write(persona.db, (*scope, auth[0]), "withdraw/" + digest(sources), blocked_sources=sources)
         # Explicit retirement must not expose a prior automatic revision.
         restored = row["version"] - 1
         changes.update(state="withdrawn", locked=1)

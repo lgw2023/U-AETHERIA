@@ -102,3 +102,83 @@ class Clusters(unittest.IsolatedAsyncioTestCase):
             care.write(self.db, self.scope, "chapters", approval=old, after=65)
         self.assertIsNone(chapters.consent(self.db, self.scope, "test"))
         self.assertEqual(chapters.reviewed_cut(self.db, self.scope, "test"), 65)
+
+    reflect_limit = test_organic.Paired.reflect_limit
+
+    async def test_select_by_sense_and_keep_a_sibling_after_retirement(self):
+        from dataclasses import replace
+        from aetheria_m0 import evolution_projection as ep, living_state as ls
+        visual, audio = await self.grow()
+        tactile = self.choice(9, "手工本", "craft", "手指摸到凹凸的纤维", sense="touch")
+        cloth = self.choice(10, "衬衣面料", "wear", "手指能摸到细小的纹理", sense="touch")
+        self.assertTrue(self.decide(cloth, await self.match(cloth), tactile["topic"], "喜欢自然的触感"))
+        limit = "以后别拿我家人开玩笑"
+        self.reflect_limit(limit, dict(duration="persistent", anchor="以后", axis="wit", topic="家人"), -1)
+        domains = [(("need", k), v) for k, v in ls.DOMAINS.items()]
+        cache = {}
+
+        def project(text, wanted=None):
+            scores = ep.scene_vectors(self.encoder.worker.encoder, domains, cache, text)
+            doc, receipt = ep.project(self.store, replace(self.request, user_input=text),
+                                      self.now, True, scores=scores)
+            state = doc["state"]
+            self.assertEqual(state.get("boundary"), limit)
+            if wanted:
+                self.assertIn(wanted, state.get("choice", ""), (text, state))
+                self.assertNotIn("distance", state)
+            else:
+                self.assertNotIn("choice", state, text)
+            return doc, receipt
+
+        image = "这两张照片的构图你喜欢哪张？"
+        music = "这段吉他录音该保留一点呼吸声吗？"
+        touch = "皮革封面，你自己喜欢有细小颗粒的手感，还是平滑的触感？"
+        _, prior = project(image, "留白突出主体")
+        project(music, "保留环境声")
+        project(touch, "喜欢自然的触感")
+        for text in ("录音棚几点开门？", "请帮我把录音发给他。", "我昨天选哪件衣服你记得吗？",
+                     "这张照片是谁拍的？", "今天拍了好几张照片。", "我家音响坏了怎么修？"):
+            project(text)
+        self.control("rollback", entry_id=visual["entry"])
+        self.assertFalse(ep.live(self.store, self.scope, prior, self.now))
+        with self.db:
+            self.db.execute("""UPDATE conversation_turns SET withdrawn_at=1 WHERE operation IN
+                (SELECT operation FROM experience_sources WHERE source_event_id=?)""", (visual["support"][0],))
+            ledger.retire_invalid(self.db, self.now)
+        for _ in range(4):
+            self.store._experience = None
+            self.assertTrue(set(visual["support"]) <= projection_gate.denied(self.db, self.pair))
+            for doc, proof in (project(image), project(music, "保留环境声"), project(touch, "喜欢自然的触感")):
+                self.assertTrue(set(visual["support"]).isdisjoint(r["source"] for r in proof["sources"]))
+                for token in ("街景底片", "留白突出主体", "展厅布置"):
+                    self.assertNotIn(token, str(doc))
+            self.assertEqual(self.live()["保留环境声"], audio)
+
+    def test_near_tie_is_not_resolved_by_lexicographic_order(self):
+        from aetheria_m0.living_state import combine
+        cues = [("taste", "左", False, .55), ("taste", "右", False, .551)]
+        for options in (cues, reversed(cues)):
+            self.assertNotIn("choice", combine("choose", dict(days=5, humor=0, boundaries={}),
+                                               [], options, "选哪个"))
+
+    async def test_isolated_revocation_and_reverse_order(self):
+        self.encoder = self.make_engine()
+        hidden = self.choice(1, "旧底片", "image", "留白让视线集中")
+        with self.db:
+            projection_gate.withdraw(self.db, self.pair, self.lines[0], {hidden["refs"][0]["source"]})
+        image = self.choice(2, "石桥速写", "image", "保留空白聚焦石桥")
+        self.assertIsNone(await self.match(image))
+        sound = self.choice(3, "街头录音", "sound", "听得见环境的现场感")
+        dance = self.choice(4, "舞台配乐", "movement", "听见脚步更有现场感", sense="audio")
+        self.assertTrue(self.decide(dance, await self.match(dance), sound["topic"], "在意现场感"))
+        space = self.choice(5, "展台摆放", "space", "留出空白让视线集中")
+        job = await self.match(space)
+        self.assertNotIn("旧底片", str(job[0]))
+        self.assertTrue(self.decide(space, job, image["topic"], "保留视觉焦点"))
+        self.assertEqual(set(self.live()), {"在意现场感", "保留视觉焦点"})
+        later = self.choice(6, "装帧设计", "craft", "空白引导视线集中")
+        job = await self.match(later)
+        topic = next(s["topic"] for s in job[0]["candidates"] if s.get("principle") == "保留视觉焦点")
+        self.assertTrue(self.decide(later, job, topic, "不能用这句覆盖原则"))
+        self.assertEqual(len(self.live()["保留视觉焦点"]["samples"]), 3)
+        self.assertEqual(len(self.live()["在意现场感"]["samples"]), 2)
