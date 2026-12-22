@@ -8,8 +8,14 @@
 @@ -64 +68 @@
 -    for i in 1...17 where i != 5 {
 +    for i in 1...20 where i != 5 {
-@@ -78,0 +83,8 @@
-+    if half>0 && (15...18).contains(tag) {
+@@ -77,0 +82,4 @@
++    if tag==17 && body.work && edge==0 {
++      gesture = false; demoStep = -1
++      return
++    }
+@@ -78,0 +87,10 @@
++    if half==1 && tag==17 { return }
++    if half==2 && (15...18).contains(tag) {
 +      demoStep = -1
 +      if tag==15 { actor.reader.receive(.turn) }
 +      if tag==16 { actor.reader.receive(.undo) }
@@ -17,22 +23,23 @@
 +      if tag==18 { actor.reader.receive(.end(actor.reader.token)) }
 +      return
 +    }
-@@ -79,0 +92,2 @@
++    if tag==64 && (body.work || half>0) { return }
+@@ -79,0 +98,2 @@
 +      requestedHalf = 0
 +      wantsWork = false; gesture = false
-@@ -85,0 +100,6 @@
+@@ -85,0 +106,6 @@
 +    case 75...79:
 +      queuedTurn = false; target = .stand
 +      if actor.reader.turn>0 { actor.reader.receive(.undo) }
 +      wantsWork = tag==77 || tag==79
 +      gesture = tag==79
 +      if tag<=76 { requestedHalf = tag-74 }
-@@ -105 +125,3 @@
+@@ -105 +131,3 @@
 -    case 18: actor.reader.receive(.end(actor.reader.token))
 +    case 18:
 +      actor.reader.receive(.end(actor.reader.token))
 +      if state == .sit { target = .read }
-@@ -118,6 +140,10 @@
+@@ -118,6 +146,10 @@
 -    case 0 where state == .stand && age>=90: target = .sit
 -    case 1 where state == .sit && age>=84: target = .read
 -    case 2 where state == .read && age>=96: queuedTurn = true
@@ -49,7 +56,7 @@
 +    case 6 where age>=422: actor.reader.receive(.undo)
 +    case 7 where age>=814 && actor.reader.turn==0: queuedTurn = true
 +    case 8 where age>=1880 && actor.reader.turn==0:
-@@ -125,7 +151,10 @@
+@@ -125,7 +157,10 @@
 -    case 6 where state == .sit && age>=852: target = .rest
 -    case 7 where state == .rest && age>=144: target = .sit
 -    case 8 where state == .sit && age>=84: target = .stand
@@ -67,16 +74,17 @@
 +    case 16 where body.work && age>=864: gesture = true
 +    case 17 where !gesture && body.work && age>=144: wantsWork = false
 +    case 18 where !body.work && age>=120: done = true
-@@ -145 +174,2 @@
+@@ -145 +180,2 @@
 -    let speaking = demoStep == 6 && state == .sit && edge == 0 && age<792
 +    let posing = demoStep==16 && body.work
 +    let speaking = ((demoStep == 9 && state == .sit) || posing) && edge == 0 && age<792
-@@ -153,0 +184 @@
+@@ -153,0 +190 @@
 +    phasePhone = slot
-@@ -155 +186 @@
+@@ -155 +192 @@
 -    tracker.step(&actor,pointer:point,demo:false,reduced:reduced)
 +    tracker.step(&actor,pointer:posing ? SIMD2(1.25*sin(Double(age)/80),0) : point,demo:false,reduced:reduced)
-@@ -162,0 +194,7 @@
+@@ -162,0 +200,8 @@
++    if state == .stand && !body.work && target != .stand { showStool = true }
 +    if state == .stand && half==0 {
 +      if body.work != wantsWork {
 +        showStool = false
@@ -84,12 +92,13 @@
 +      }
 +      if body.work && gesture { return (20,.stand) }
 +    }
-@@ -182,0 +221,3 @@
+@@ -182,0 +228,3 @@
 +    if edge==18 || edge==19 { body.work = edge==18 }
 +    if edge==20 { gesture = false }
 +    if dest == .stand && target != .stand { showStool = true }
-@@ -226,0 +268,13 @@
+@@ -226,0 +275,14 @@
 +    if edge==0 && state == .stand && !body.work && half != requestedHalf {
++      if half==2 { actor.reader.receive(.end(actor.reader.token)) }
 +      pages = nil; buffer = nil; loaded = -1
 +      try require(body.release(),"half retirement")
 +      half = requestedHalf; age = 0
@@ -102,7 +111,7 @@
 +        actor.reader.receive(.read)
 +      } else { actor.reader.receive(.leave) }
 +    }
-@@ -227,0 +282,8 @@
+@@ -227,0 +290,8 @@
 +    if half != 0 {
 +      charged = body.base+(pages?.cost ?? 0)
 +      try require(charged+MiB/4<=Self.ceiling,"half budget")
@@ -111,9 +120,9 @@
 +      }
 +      return
 +    }
-@@ -276 +338 @@
+@@ -276 +346 @@
 -    let withStool = state == .stand && showStool
 +    let withStool = state == .stand && showStool && !body.work
-@@ -321 +383 @@
+@@ -321 +391 @@
 -    buffer = nil; stream = nil
 +    pages = nil; buffer = nil; stream = nil

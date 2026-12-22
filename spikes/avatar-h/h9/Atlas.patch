@@ -13,15 +13,20 @@
 @@ -173 +181 @@
 -    let source = next ? standing : seat.index
 +    let source = next ? (work ? outfit : standing) : seat.index
-@@ -176 +184 @@
+@@ -176,2 +184,5 @@
 -    let atlas = max(size(standing.count),storage+compressed)
+-    let capacity = max(atlas,arena?.size ?? 0)
 +    let atlas = storage+compressed
-@@ -205,0 +214,2 @@
++    if arena != nil && arena?.size != atlas {
++      guard release() else { return false }
++    }
++    let capacity = atlas
+@@ -205,0 +217,2 @@
 +          uploadPeak = gpu.currentAllocatedSize
 +          if work { try require(next && cost<=1753*MiB/100 && cost+reserve<=1778*MiB/100,"work budget") }
-@@ -243 +253 @@
+@@ -243 +256 @@
 -    draw.setRenderPipelineState(full ? pipeline : seated)
 +    draw.setRenderPipelineState(work ? workPipe : (full ? pipeline : seated))
-@@ -263 +273 @@
+@@ -263 +276 @@
 -    draw.drawPrimitives(type:.triangleStrip,vertexStart:0,vertexCount:full ? 4:66,instanceCount:full ? 15:16)
 +    draw.drawPrimitives(type:.triangleStrip,vertexStart:0,vertexCount:full ? 4:66,instanceCount:work ? 1 : (full ? 15:16))

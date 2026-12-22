@@ -2,7 +2,7 @@
 +++ Record.swift
 @@ -14 +14 @@
 -  var csv = "frame,state,edge,index,tick,turn,commit,undo,charged,device,output,drains,retired,plate,phone,expression,x\n"
-+  var csv = "frame,state,edge,index,tick,turn,commit,undo,charged,device,output,drains,retired,plate,phone,expression,x,mode,phasePhone,restores,errors\n"
++  var csv = "frame,state,edge,index,tick,turn,commit,undo,charged,device,output,drains,retired,plate,phone,expression,x,mode,phasePhone,restores,errors,upload\n"
 @@ -20 +20 @@
 -      if stress && h.edge==0 { h.command(h.state == .stand ? 12 : 10) }
 +      if stress && h.edge==0 { h.command(body.work ? 78 : 77) }
@@ -12,7 +12,7 @@
 @@ -40,2 +40,2 @@
 -      csv += "\(h.charged),\(gpu.currentAllocatedSize),\(target.allocatedSize),\(h.crossings),\(body.retired),\(h.actor.affect.plate),\(h.actor.affect.phoneme),\(h.expression),\(h.offset)\n"
 -      if !stress {
-+      csv += "\(h.charged),\(gpu.currentAllocatedSize),\(target.allocatedSize),\(h.crossings),\(body.retired),\(h.actor.affect.plate),\(h.actor.affect.phoneme),\(h.expression),\(h.offset),\(h.mode),\(h.phasePhone),\(r.restores),\(r.markErrors)\n"
++      csv += "\(h.charged),\(gpu.currentAllocatedSize),\(target.allocatedSize),\(h.crossings),\(body.retired),\(h.actor.affect.plate),\(h.actor.affect.phoneme),\(h.expression),\(h.offset),\(h.mode),\(h.phasePhone),\(r.restores),\(r.markErrors),\(body.uploadPeak)\n"
 +      do {
 @@ -45 +45,8 @@
 -        try FileHandle.standardOutput.write(contentsOf:raw)
