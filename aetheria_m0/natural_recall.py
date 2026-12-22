@@ -31,6 +31,7 @@ class Fields:
     day: str = ""
     terms: tuple = ()
     category: str = ""
+    anchors: tuple = ()
 
     @classmethod
     def typed(cls, data, category=""):
@@ -42,7 +43,8 @@ class Fields:
         day = data.get("plan_day", "")
         if data["kind"] == "open_loop" and data.get("due_from"):
             day = date.fromtimestamp(data["due_from"] / 1000).isoformat()
-        return cls(category=category, people=people, actor=actor["mention"] if isinstance(actor, dict) else actor,
+        from .person_anchors import grounded
+        return cls(category=category, anchors=grounded(data), people=people, actor=actor["mention"] if isinstance(actor, dict) else actor,
                    phase=data.get("phase", data.get("state", "")), day=day, terms=terms)
 
     @property
@@ -96,7 +98,7 @@ def window(text, now):
     return set()
 
 
-def rank(index, text, objects, encoder, now, deadline, validate):
+def rank(index, text, objects, encoder, now, deadline, validate, query=None):
     """A single whole-query embedding. Inventory rows bypass the general shortlist."""
     from .memory_embedding import DIM
     from .reference_scope import ambiguous
@@ -105,7 +107,9 @@ def rank(index, text, objects, encoder, now, deadline, validate):
     days, grams = window(text, now), pairs(text)
     names = index.names or {n for _, rows, _ in index.pages for e in rows for n in e.names}
     mentioned = {n for n in names if n in text}
-    blocked = index.conflicts | {n for n in mentioned if ambiguous(text, n, mentioned)}
+    from .person_anchors import select
+    resolved = select(index, text, mentioned)
+    blocked = (index.conflicts - resolved.keys()) | {n for n in mentioned if ambiguous(text, n, mentioned)}
     # A verified alias is a link within a single admitted identity. Never
     # expand across the two endpoints of a relation or a colliding label.
     if mentioned - blocked:
@@ -123,7 +127,7 @@ def rank(index, text, objects, encoder, now, deadline, validate):
     intent = None
     if dense:
         import numpy as np
-        vector = encoder.embed(text, query=True)
+        vector = encoder.embed(text, query=True) if query is None else query
         anchors = getattr(encoder, "inventory", {})
         if anchors:
             intent = max(anchors, key=lambda k: float((anchors[k] @ vector).max()))
@@ -148,6 +152,8 @@ def rank(index, text, objects, encoder, now, deadline, validate):
         for i, entry in enumerate(entries):
             f, content = entry.fields, entry.item.content
             indirect = bool(entry.names and not mentioned)
+            if any(name in resolved and resolved[name] != pid for name, pid in f.people):
+                continue
             if entry.names and (blocked.intersection(entry.names) or
                                 (mentioned and not mentioned.intersection(entry.names))):
                 continue

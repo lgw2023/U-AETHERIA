@@ -57,6 +57,7 @@ async def run(path):
             finally:
                 engine.close()
                 engine.pool.shutdown(wait=True)
+                engine.foreground.shutdown(wait=True)
                 await asyncio.sleep(0)
         sample("cold", cold)
 

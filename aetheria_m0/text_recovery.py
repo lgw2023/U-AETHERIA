@@ -16,7 +16,7 @@ from .text_authority import (HANDOFF_KEY, IDS, SOURCE, credential_account, crede
                              digest, private_bytes, valid_database)
 
 SUFFIX_LIMITS = {"request.json": 64 * 1024, "response.json": 4096, "sse": 1024 * 1024,
-                 "http-error": 64 * 1024}
+                 "http-error": 64 * 1024, "prefix.json": 1024}
 
 
 def private_directory(path):

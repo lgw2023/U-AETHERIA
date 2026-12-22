@@ -91,11 +91,20 @@ class CareWorker:
             if not permission:
                 return
             # Unavailable or ambiguous later input stops the old plan, never confirms it.
+            # Corrections reuse the historical source. Superseded nodes
+            # of that same sealed plan cannot block the fresh proof forever.
             rows = self.db.execute("""SELECT h.seq FROM conversation_history h
                 JOIN conversation_turns q USING(operation) JOIN turns t USING(operation)
                 WHERE (q.owner_id,q.character_id)=(?,?) AND h.kind='user' AND t.state='completed'
-                  AND t.session IS NOT 'local-control' AND h.seq>? ORDER BY h.seq LIMIT 9""",
-                (*scope[:2], base)).fetchall()
+                  AND t.session IS NOT 'local-control' AND h.seq>?
+                  AND NOT EXISTS (
+                    SELECT 1 FROM memory_events e JOIN memory_evidence l ON l.id=e.source_evidence_id
+                    JOIN experience_sources x USING(source_event_id)
+                    WHERE e.memory_id=? AND e.version<? AND x.history_seq=h.seq
+                      AND NOT EXISTS (SELECT 1 FROM memory_source_links other
+                        WHERE other.evidence_id=l.id AND other.memory_id<>e.memory_id))
+                ORDER BY h.seq LIMIT 9""",
+                (*scope[:2], base, plan["mid"], plan["version"])).fetchall()
             if prior and len(rows) < 8 and now < plan["midnight"] - 25 * 3600000:
                 continue
             lines = {}
