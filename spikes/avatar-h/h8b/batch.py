@@ -105,21 +105,18 @@ def contact(a,b):
     return float(np.median(support)),len(support),float(np.std(support))
 
 
+def scan_pair(root, i):
+    report = scan(root, f'{i:02}', [POSES[j] for j in PAIRS[i-8]])
+    if i == 17 and not report['endpointMAE'][0] <= 3.5:
+        raise ValueError(('V17 first frame MAE', report['endpointMAE'][0]))
+    return report
+
+
 def convert(args,i):
     out,root = args.out,args.cache
     k = f'{i:02}'
     pair = PAIRS[i-8]
-    try:
-        report = scan(root,k,[POSES[j] for j in pair])
-    except ValueError as exc:
-        # Keep an anomalous take reviewable, never silently accept a wrong endpoint.
-        if i!=17 or not isinstance(exc.args[0],tuple) or exc.args[0][1]!='check pairing':
-            raise
-        from plates import bounds, sample
-        samples = [sample(x) for _,x in decode(root/'V17.mp4')]
-        lo,hi = bounds([(cv.absdiff(a,b).max(2)>20).mean() for a,b in zip(samples,samples[1:])])
-        report = dict(source=k,first=lo,last=hi,frames=hi-lo+1,pts=[lo/24,hi/24],
-                      sourceFrames=len(samples),endpointMAE=exc.args[0][2],warning='cape mismatch')
+    report = scan_pair(root, i)
     print(report,flush=True)
     anchors = [endpoint(j,out,args.art) for j in pair]
     lo,hi = report['first'], report['last']
