@@ -1,0 +1,171 @@
+--- Atlas.swift
++++ Atlas.swift
+@@ -83,8 +83,16 @@
+ }
+
+ final class Wardrobe {
+-  static let steady = 1753*MiB/100, peak = 1778*MiB/100, window = MiB/4
+-  private let source: Data
++  static let steady = 19070976, peak = 19333120, window = MiB/4
++  private let standing: Data, seat: Seat
++  private let seated: MTLRenderPipelineState
++  // A single pool backs either form. Charge its full capacity, including slack.
++  private var arena: MTLHeap?
++  private weak var oldArena: MTLHeap?
++  private(set) var occupied = 0
++  private var bank: MTLTexture?
++  private weak var oldBank: MTLTexture?
++  var motion = Movement()
+   private let player: StageH6
+   private let pipeline: MTLRenderPipelineState
+   private let sampler: MTLSamplerState
+@@ -96,12 +104,12 @@
+   private(set) var high = 0, live = 0, generation = 0
+   private(set) var drains = 0
+   var ready: Bool { target != nil }
+-  var full: Bool { tiles != nil }
++  var full: Bool { bank == nil }
+   var drape = Drape()
+   var base: Int { player.combined + 16384 } // three frames of draw constants
+-  var retired: Bool { oldTarget == nil && oldTiles == nil && transfer == nil }
+-  init(_ renderer: StageH6, _ bytes: Data) throws {
+-    source = bytes
++  var retired: Bool { oldTarget == nil && oldTiles == nil && transfer == nil && oldBank == nil }
++  init(_ renderer: StageH6, _ bytes: Data, _ art: Seat) throws {
++    standing = bytes; seat = art
+     player = renderer
+     let gpu = renderer.queue.device
+     let folder = Bundle.main.resourceURL ?? Bundle.main.executableURL!.deletingLastPathComponent()
+@@ -118,6 +126,11 @@
+     c.destinationRGBBlendFactor = .oneMinusSourceAlpha
+     c.destinationAlphaBlendFactor = .oneMinusSourceAlpha
+     pipeline = try gpu.makeRenderPipelineState(descriptor:d)
++    let code = try String(contentsOf:folder.appendingPathComponent("Seat.metal"),encoding:.utf8)
++    let library = try gpu.makeLibrary(source:code,options:nil)
++    d.vertexFunction = library.makeFunction(name:"actor")
++    d.fragmentFunction = library.makeFunction(name:"paint")
++    seated = try gpu.makeRenderPipelineState(descriptor:d)
+     let s = MTLSamplerDescriptor()
+     s.maxAnisotropy = 4
+     s.minFilter = .linear; s.magFilter = .linear; s.mipFilter = .linear
+@@ -128,43 +141,65 @@
+     _ = try select(true,fenced:true)
+   }
+
+-  func release() -> Bool {
++  private func drain() -> Bool {
+     if target != nil {
+-      oldTarget = target; oldTiles = tiles
++      oldTarget = target; oldTiles = tiles; oldBank = bank; bank = nil
+       target = nil; tiles = nil
+       live = base
+     }
+-    return retired
++    occupied = arena?.usedSize ?? 0
++    return retired && occupied == 0
+   }
++
++  func release() -> Bool {
++    guard drain() else { return false }
++    oldArena = arena
++    arena = nil
++    return oldArena == nil
++  }
++
+   // Serial render queue only. A busy GPU keeps the current generation visible.
+   @discardableResult func select(_ next: Bool, fenced: Bool) throws -> Bool {
+     if target != nil && full == next { return true }
+     if !fenced { return false }
+     let gpu = player.queue.device
+     let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat:Renderer.format,
+-      width:next ? 480 : 768,height:next ? 576 : 1024,mipmapped:true)
++      width:480,height:576,mipmapped:true)
+     d.storageMode = .private; d.usage = [.shaderRead,.renderTarget]
+     let head = Budget.aligned(gpu.heapTextureSizeAndAlign(descriptor:d).size)
+     func size(_ n: Int) -> Int {
+       Budget.aligned(gpu.heapBufferSizeAndAlign(length:n,options:.storageModeShared).size)
+     }
+-    let atlas = next ? size(source.count) : 0
+-    let reserve = next ? size(Self.window) : 0
+-    let cost = base + head + atlas
++    let source = next ? standing : seat.index
++    let compressed = next ? 0 : Budget.aligned(gpu.heapTextureSizeAndAlign(descriptor:seat.descriptor).size)
++    let storage = size(source.count)
++    let atlas = max(size(standing.count),storage+compressed)
++    let capacity = max(atlas,arena?.size ?? 0)
++    let reserve = size(Self.window)
++    let cost = base + head + capacity
+     try require(cost <= Self.steady && cost+reserve <= Self.peak && high <= Self.peak,
+                 "budget base=\(base) head=\(head) atlas=\(atlas) peak=\(cost+reserve)")
+     let had = ready
+-    guard release() else { return false }
++    guard drain() else { return false }
+     if had { drains += 1 }
+     do {
+       try autoreleasepool {
++        if arena == nil {
++          let h = MTLHeapDescriptor()
++          h.size = capacity
++          h.storageMode = .shared
++          h.hazardTrackingMode = .tracked
++          arena = gpu.makeHeap(descriptor:h)
++        }
++        guard let heap = arena, heap.usedSize == 0, heap.size == capacity,
++              heap.currentAllocatedSize <= capacity else { throw Failure("exclusive heap") }
+         guard let t = gpu.makeTexture(descriptor:d), t.allocatedSize <= head else {
+           throw Failure("head allocation")
+         }
+         target = t
+-        if next {
+-          guard let dst = gpu.makeBuffer(length:source.count,options:.storageModeShared),
+-                dst.allocatedSize <= atlas,
++        do {
++          guard let dst = heap.makeBuffer(length:source.count,options:.storageModeShared),
++                dst.allocatedSize <= storage,
+                 let stage = gpu.makeBuffer(length:Self.window,options:.storageModeShared),
+                 stage.allocatedSize <= reserve else { throw Failure("body allocation") }
+           transfer = stage
+@@ -175,13 +210,16 @@
+               dst.contents().advanced(by:i).copyMemory(from:stage.contents(),byteCount:n)
+             }
+           }
++          if !next { bank = try seat.upload(heap,stage,compressed) }
+           tiles = dst
++          occupied = heap.usedSize
++          try require(occupied <= capacity && heap.currentAllocatedSize <= capacity,"arena")
+         }
+       }
+       try require(retired,"staging retained")
+     } catch {
+       _ = release()
+-      if next && retired { _ = try select(false,fenced:true) }
++      if !next && retired { _ = try select(true,fenced:true) }
+       throw error
+     }
+     live = cost; high = max(high,cost+reserve)
+@@ -201,10 +239,10 @@
+     pass.colorAttachments[0].clearColor = MTLClearColorMake(0,0,0,0)
+     pass.colorAttachments[0].storeAction = .store
+     guard let draw = cmd.makeRenderCommandEncoder(descriptor:pass) else { throw Failure("stage") }
+-    draw.setRenderPipelineState(pipeline)
+-    let scale = min(Float(out.width)/(full ? 800:576),Float(out.height)/(full ? 2080:768))
++    draw.setRenderPipelineState(full ? pipeline : seated)
++    let scale = min(Float(out.width)/800,Float(out.height)/2080)
+     let uniforms = [SIMD4(Float(out.width),Float(out.height),scale,full ? 1:0),
+-      SIMD4(Float(drape.drift),Float(drape.breath),Float(drape.offset.x),Float(drape.offset.y))]
++      SIMD4(Float(drape.drift),Float(drape.breath),Float(drape.offset.x),Float(drape.offset.y))] + motion.uniforms
+     uniforms.withUnsafeBytes {
+       draw.setVertexBytes($0.baseAddress!,length:$0.count,index:0)
+       draw.setFragmentBytes($0.baseAddress!,length:$0.count,index:0)
+@@ -217,9 +255,10 @@
+       draw.setVertexBytes(&dummy,length:16,index:1)
+       draw.setFragmentBytes(&dummy,length:16,index:1)
+     }
++    if let bank { draw.setFragmentTexture(bank,index:1) }
+     draw.setFragmentTexture(t,index:0)
+     draw.setFragmentSamplerState(sampler,index:0)
+-    draw.drawPrimitives(type:.triangleStrip,vertexStart:0,vertexCount:4,instanceCount:full ? 15:1)
++    draw.drawPrimitives(type:.triangleStrip,vertexStart:0,vertexCount:full ? 4:66,instanceCount:full ? 15:16)
+     draw.endEncoding()
+   }
+ }
