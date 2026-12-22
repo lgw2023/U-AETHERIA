@@ -1,0 +1,171 @@
+#include <metal_stdlib>
+using namespace metal;
+
+// Layout is in points on the registration gauge. Storage is 4/3 as large.
+struct U { float4 screen, sway, pose, contact; };
+struct V { float4 clip [[position]]; float2 p; int id [[flat]]; float2 paper; };
+constant int order[] = {0,3,11,1,2,4,15,12,8,7,9,13,5,14,6,10};
+
+vertex V actor(uint v [[vertex_id]],uint i [[instance_id]],constant U &u [[buffer(0)]],
+               device const int4 *meta [[buffer(1)]]) {
+    int j=order[i];
+    float sit=u.pose.x, read=u.pose.y, rest=u.pose.z, t=u.pose.w;
+    bool lift=sit<.78f;
+    bool on=true;
+    if(j==3||j==4)on=!lift;
+    if(j==11||j==12||j==15)on=lift;
+    if(j==8)on=!lift&&read<.26f&&rest<.39f;
+    if(j==7||j==5||j==6)on=read>=.26f;
+    if(j==9||j==10)on=rest>=.39f;
+    if(j==14)on=t>155 && t<980;
+    float2 uv=float2(float(v/2)/32.f,v&1);
+    float4 rect=float4(-100,0,850,1560);
+    if(j<13||j==15) {
+        float pad=j>=11 ? 270.f : j>=5 ? 155.f : 12.f;
+        rect=float4(meta[12*min(j,13)])*.75f+float4(-pad,-pad,2*pad,2*pad);
+    }
+    float2 p=rect.xy+uv*rect.zw;
+    if(j==14) {
+        // Hinge follows the tilted spine. Paper curls out of plane before
+        // release, crosses the spine and unrolls onto the far stack.
+        float k=smoothstep(155.f,980.f,t);
+        float theta=M_PI_F*k;
+        float curl=sin(theta);
+        float a=theta-.45f*curl*sin(uv.x*M_PI_F);
+        float depth=uv.x*sin(a);
+        float side=uv.x*cos(a);
+        float perspective=1.f/(1.f+.13f*depth);
+        p=float2(315,605)+perspective*float2(89*side-11*uv.y-31*depth+16*curl*sin(uv.x*M_PI_F),
+          111*uv.y-24*abs(side)-82*depth-8*curl*sin(uv.x*M_PI_F));
+        p.y+=4.f*sin(theta*2)*uv.x;
+    }
+    if(!on)p=0;
+    float2 pos=(p-float2(300,780))*(u.screen.z/.75f)*float2(2,-2)/u.screen.xy;
+    return {float4(pos,0,1),p,j,uv};
+}
+
+struct Sheet {
+    device const int4 *info;
+    device const ushort *map;
+    texture2d<float,access::read> bank;
+    float4 texel(int4 d,int2 p) const {
+        if(any(p<0)||any(p>=d.yz))return 0;
+        int k=map[d.x+(p.y>>4)*d.w+(p.x>>4)]-1;
+        if(k<0)return 0;
+        float4 c=bank.read(uint2(int2(k&63,k>>6)*16+(p&15)));
+        return float4(min(c.rgb*c.rgb,c.aaa),c.a);
+    }
+    float4 linear(int n,float2 uv) const {
+        int4 d=info[n];
+        float2 p=uv*float2(d.yz)-.5f;
+        int2 q=int2(floor(p));
+        float2 f=fract(p);
+        return mix(mix(texel(d,q),texel(d,q+int2(1,0)),f.x),
+                   mix(texel(d,q+int2(0,1)),texel(d,q+1),f.x),f.y);
+    }
+    float4 sample(float2 p,float scale) const {
+        float4 r=float4(info[-1]);
+        float2 uv=(p/.75f-r.xy)/r.zw;
+        if(any(uv<0)||any(uv>1))return 0;
+        float lod=clamp(-log2(scale),0.f,9.f);
+        int n=int(lod);
+        return mix(linear(n,uv),linear(n+1,uv),fract(lod));
+    }
+};
+
+fragment float4 paint(V v [[stage_in]],constant U &u [[buffer(0)]],
+    device const int4 *meta [[buffer(1)]],texture2d<float> rig [[texture(0)]],
+    texture2d<float,access::read> bank [[texture(1)]],sampler s [[sampler(0)]]) {
+    int j=v.id;
+    float2 p=v.p;
+    float sit=u.pose.x, read=u.pose.y, rest=u.pose.z, t=u.pose.w;
+    float scale=u.screen.z;
+    float breath=-1.65f*u.sway.y;
+    float2 sway=float2(u.sway.x*.75f*(1-u.contact.y),breath);
+    float descent=smoothstep(.36f,1.f,sit);
+    float2 root=mix(float2(-36,-34),float2(19,35),smoothstep(0.f,.45f,sit));
+    root+=float2(-94,125)*descent;
+    float2 seat=float2(0,-145*(1-descent));
+    float2 lean=float2(-99,-164)*(1-rest)+float2(-10,-18)*(1-u.contact.x);
+    if(j==13) {
+        float2 neck=mix(float2(351,346)+root,float2(275,502)+seat,smoothstep(.65f,.87f,sit));
+        neck+=float2(-4,4)*read+float2(99,164)*rest+float2(5,10)*u.contact.x-float2(10,18)*(1-u.contact.x)*rest;
+        float roll=mix(-6.4f,-2.f,read)+17.f*rest;
+        float a=roll*M_PI_F/180;
+        float2 d=(p-neck-sway)/(.75f*1.02f);
+        float2 q=float2(405,412.5f)+float2(dot(d,float2(cos(a),sin(a))),dot(d,float2(-sin(a),cos(a))));
+        float2 uv=(q-float2(208,32))/float2(384,460.8f);
+        float4 c=rig.sample(s,uv,level(log2(1.25f/(1.02f*scale))));
+        float side=smoothstep(30.f,76.f,abs(q.x-405));
+        float start=mix(399.f,416.f,side);
+        float clipHair=1-smoothstep(76.f,115.f,abs(q.x-405))*smoothstep(383.f,406.f,q.y);
+        return c*clipHair*(1-smoothstep(start,start+15,q.y));
+    }
+    if(j==14) {
+        float lip = 604-abs(p.x-315)*.247f;
+        if(p.y>lip+3) return 0;
+        float2 f=v.paper;
+        float shade=.78f+.19f*sin(f.x*3.14f)-.2f*(1-f.x);
+        float line=smoothstep(.11f,.12f,f.x)*(1-smoothstep(.86f,.88f,f.x))
+            *smoothstep(.12f,.16f,f.y)*smoothstep(.74f,.95f,fract(f.y*15));
+        return float4(float3(1,.86f,.66f)*(shade-.19f*line),1);
+    }
+    Sheet atlas={meta+min(13,j)*12+1,(device const ushort*)(meta+168),bank};
+    if(j==0||j==2)return atlas.sample(p,scale);
+    if(j==1){
+        float4 c=atlas.sample(p,scale);
+        float load=smoothstep(.77f,.99f,sit);
+        float2 r=(p-float2(250,1008))/float2(129,30);
+        c.rgb*=1-load*(.36f+.035f*u.sway.y)*(1-smoothstep(.32f,1.f,length(r)));
+        return c;
+    }
+    if(j==11||j==12||j==15) {
+        float leg=smoothstep(705.f+root.y,1240.f,p.y);
+        float2 hip=mix(root,float2(74,-18+162*descent),smoothstep(380.f,745.f,p.y-root.y));
+        float2 foot=mix(float2(10,0),float2(97,0),smoothstep(.02f,.42f,sit));
+        float2 shift=mix(hip,foot,leg);
+        // Stagger the two unloaded feet before the support transfer.
+        float far=j==15 ? 1.f : 0.f;
+        float step=smoothstep(.02f+.19f*far,.21f+.19f*far,sit);
+        shift+=smoothstep(964.f,1220.f,p.y)*float2(mix(10.f,97.f-3*far,step)-foot.x,-16*sin(M_PI_F*step));
+        float bend=smoothstep(.48f,.8f,sit);
+        float reach=smoothstep(380.f,610.f,p.x)*smoothstep(508.f,677.f,p.y)*(1-smoothstep(805.f,948.f,p.y));
+        shift+=float2(-119,78)*reach*bend;
+        if(j==11)shift.x+=u.sway.z*smoothstep(620.f,1080.f,p.y);
+        return atlas.sample(p-shift-sway*(1-leg),scale);
+    }
+    if(j==3||j==4) {
+        float2 q=p-seat*(1-smoothstep(850.f,1220.f,p.y));
+        if(j==3)q.x-=u.sway.z*smoothstep(896.f,1250.f,p.y);
+        return atlas.sample(q,scale);
+    }
+    float2 q=p-sway*(1-smoothstep(590.f,840.f,p.y));
+    if(j==8) {
+        q-=seat;
+        q-=float2(104,174)*rest*(1-smoothstep(545.f,897.f,p.y));
+        return atlas.sample(q,scale);
+    }
+    if(j==9||j==10) {
+        q=p-sway-lean*(1-smoothstep(670.f,922.f,p.y));
+        if(j==10) {
+            float angle=.75f*(1-u.contact.y);
+            float2 d=p-sway-float2(413,882);
+            q=float2(413,882)+float2(dot(d,float2(cos(angle),sin(angle))),dot(d,float2(-sin(angle),cos(angle))));
+        }
+        return atlas.sample(q,scale);
+    }
+    // The forearms carry the book, with the elbows as pivots.
+    float hold=(1-read)*smoothstep(508.f,640.f,q.y)*(1-smoothstep(690.f,849.f,q.y));
+    q.x=308.f+(q.x-308.f)*(1+.28f*hold);
+    q.y-=52*hold;
+    if(j==7)return atlas.sample(q,scale);
+    float pinch=smoothstep(80.f,420.f,t)*(1-smoothstep(617.738f,765.f,t));
+    float fall=sin(M_PI_F*smoothstep(620.f,980.f,t));
+
+    if(j==6) {
+        float reach=1-smoothstep(633.f,700.f,q.y);
+        q+=float2(6*pinch,14*pinch-3*fall)*reach;
+    }
+    if(j==5)q.y-=fall*2.3f*smoothstep(310.f,385.f,q.x);
+    return atlas.sample(q,scale);
+}

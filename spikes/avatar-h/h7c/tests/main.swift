@@ -1,0 +1,86 @@
+import Foundation
+
+func advance(_ reader: inout Reader, _ movement: inout Movement, _ count: Int) {
+  for _ in 0..<count {
+    movement.advance(&reader)
+    reader.step(loaded:true,blink:0)
+  }
+}
+
+func interruptions() {
+  var reader = Reader(), movement = Movement()
+  movement.command(13,&reader)
+  advance(&reader,&movement,595)
+  let start = reader.cursor
+  precondition(movement.squat == 180 && reader.entry == 156 && start.ordinal > 1)
+  movement.command(15,&reader)
+  movement.advance(&reader)
+  precondition(reader.action == .turn && reader.turn == 0)
+  print("tick,release,committed,reversals,page,line,point,ordinal,remaining,restores,errors")
+  for boundary in 0...996 {
+    var r = reader, m = movement
+    advance(&r,&m,boundary)
+    m.command(17,&r)
+    r.receive(.end(r.token-1))
+    precondition(r.interaction)
+    var closed = false
+    for _ in 0..<3600 {
+      advance(&r,&m,1)
+      closed = closed || r.mode == .hold
+      if r.restores == 1 { break }
+    }
+    let latch = boundary >= 618 ? 1 : 0
+    let expected = latch == 0 ? start : Bookmark(page:start.page+1,ordinal:start.ordinal+1,seed:start.seed)
+    precondition(r.committed == latch && r.reversals == 1-latch && r.markErrors == 0)
+    precondition(r.restores == 1 && r.saved == nil && r.cursor == expected && closed)
+    print("\(boundary),\(latch),\(r.committed),\(r.reversals),\(r.cursor.page),\(r.cursor.line),\(r.cursor.point),\(r.cursor.ordinal),\(r.cursor.remaining),\(r.restores),\(r.markErrors)")
+    // Explicit undo has the same commitment threshold without a call.
+    r = reader; m = movement
+    advance(&r,&m,boundary)
+    m.command(16,&r)
+    for _ in 0..<1100 where r.action != .read { advance(&r,&m,1) }
+    precondition(r.committed == latch && r.reversals == 1-latch && r.cursor == expected)
+  }
+}
+
+func posture() {
+  var r = Reader(), m = Movement(), a = Acting()
+  for tick in 0...180 {
+    m.command(12,&r)
+    advance(&r,&m,tick)
+    m.command(10,&r)
+    advance(&r,&m,230)
+    precondition(m.standing)
+  }
+  m.command(14,&r)
+  advance(&r,&m,400)
+  precondition(m.rest == 144)
+  for yaw in -12...12 {
+    m.resolve(&a,Head(Double(yaw),2.5))
+    precondition(m.head == Head(0,-2))
+  }
+  m.command(17,&r)
+  advance(&r,&m,55)
+  m.resolve(&a,Head(12,2.5))
+  precondition(m.head == Head(0,-2) && m.contact < 0.10)
+  advance(&r,&m,100)
+  m.resolve(&a,Head(12,2.5))
+  precondition(m.rest == 0 && m.head == Head(12,2.5) && m.goal == .sit)
+  for boundary in [12,617,618,980,996] {
+    m.command(13,&r)
+    advance(&r,&m,200)
+    m.command(15,&r)
+    advance(&r,&m,boundary)
+    m.command(14,&r)
+    for _ in 0..<1600 {
+      advance(&r,&m,1)
+      precondition(m.rest == 0 || !r.needPages)
+    }
+    precondition(m.rest == 144 && r.markErrors == 0)
+    m.command(12,&r)
+    advance(&r,&m,155)
+  }
+}
+
+posture()
+interruptions()
