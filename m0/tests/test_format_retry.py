@@ -69,6 +69,28 @@ class FormatRetry(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(Rejected):
             retry.failure("reflection", json.dumps(dict(data, mood="gentle", stops=[{"slot": 1}])))
 
+    def test_organic_veto_survives_shape_errors(self):
+        for verdict in ("refute", "unrelated"):
+            raw = json.dumps(dict(schema="organic_v1", verdict=verdict, scene="", direction=""))
+            self.assertIsNone(retry.failure("organic", raw))
+        for verdict in ("refute", "unrelated", "counter", "privacy", "boundary"):
+            with self.assertRaises(Rejected):
+                retry.failure("organic", '{"verdict":"' + verdict + '","verdict":"related"}')
+        for fields in (dict(id=99), dict(id=True), dict(id=None), dict(id=1, boundary=True),
+                       dict(id=1, reason="privacy"),
+                       dict(id=1, direction="我的银行卡密码是123456")):
+            with self.assertRaises(Rejected):
+                retry.failure("organic", json.dumps(dict(verdict="related", **fields), ensure_ascii=False),
+                              candidates={1: {}})
+        self.assertEqual(retry.failure("organic", '{"verdict":"related"}'), "schema")
+
+    async def test_organic_enum_cap(self):
+        bad = '{"schema":"organic_v1","verdict":"related","scene":"","direction":""}'
+        with self.assertRaises(Rejected):
+            await self.run_case("organic", bad, bad, bad)
+        self.assertEqual(len(self.calls), 3)
+        self.assertEqual(sum(r["retry_recovered"] for r in self.metrics), 0)
+
     async def test_cap(self):
         with self.assertRaises(Rejected):
             await self.run_case("chapters", "{", "{}", "{")

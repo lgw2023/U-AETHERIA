@@ -51,6 +51,7 @@ def load_native_packages(archive):
 
 
 class Encoder:
+    @recall_timing.measured("encoder_start")
     def __init__(self, root):
         root = Path(root)
         tokenizer = checked(root / "tokenizer.json", VOCAB_SHA256)

@@ -116,7 +116,7 @@ def base(memory, scope, permission, mid, version):
 
 def propose(memory, scope, permission, raw, eid, data, target):
     check(data["quote"] == raw["content"], "invalid_output")
-    data = plan_calendar.anchor(data, raw["received_at"])
+    data = plan_calendar.anchor(data, raw["occurred_at"])
     current = base(memory, scope, permission, *target) if target else None
     prefix = "m2." + data["kind"] + "."
     topic = current["topic"] if current else prefix + new_id()
@@ -194,7 +194,7 @@ def detail(memory, scope, permission, row, *, candidate):
                 "SELECT 1 FROM memory_batch_items WHERE evidence_id=?", (eid,)).fetchone()):
             epoch = memory.suppression_epoch(scope)
     return dict(**({"plan_day": plan_day} if plan_day else {}),
-                **({k: stored[k] for k in ("spoken_date", "event_date") if k in stored} if not candidate else {}),
+                **({k: stored[k] for k in ("spoken_date", "event_date", "timeline") if k in stored} if not candidate else {}),
                 stamp=digest([protocol.SCHEMA, key, proof, data, mid, version, people, parents, epoch]),
                 confirm_distinct=bool(epoch),
                 payload=data, people=people, parents=parents, previous=previous, evidence=eid)
@@ -269,14 +269,19 @@ def resolve(memory, scope, aliases, choices, allowed):
     return people
 
 
-def write_payload(memory, scope, mid, version, eid, data, people, edges, plan_day=None):
+def write_payload(memory, scope, mid, version, eid, data, people, edges, plan_day=None, *, correction=None):
     kind = data["kind"]
     span = dict(evidence_id=eid, start=0, end=len(data["quote"]),
                 sha256=sha256(data["quote"].encode()).hexdigest())
     qualifiers = dict(payload=data, people=people, span=span)
     if kind == "event":
-        received = memory.db.execute("""SELECT x.received_at FROM memory_evidence e
+        received = memory.db.execute("""SELECT x.occurred_at FROM memory_evidence e
             JOIN experience_sources x USING(source_event_id) WHERE e.id=?""", (eid,)).fetchone()[0]
+        if data["actor"] == "owner" and data["phase"] in ("planned", "changed", "cancelled"):
+            from .plan_history import timeline
+            qualifiers["timeline"] = timeline(memory.db, mid, version, received, data, plan_day)
+            if correction:
+                qualifiers["timeline"]["operation"] = correction
         qualifiers.update(spoken_date=date.fromtimestamp(received/1000).isoformat(), event_date=plan_day)
     if plan_day:
         qualifiers["plan_day"] = plan_day
@@ -349,7 +354,11 @@ def publish(memory, scope, permission, row, change, review, actor, timestamp):
         message_level = memory.batch and memory.db.execute(
             "SELECT 1 FROM memory_batch_items WHERE evidence_id=? LIMIT 1", (d["evidence"],)
         ).fetchone() is not None
-        aliases = protocol.validate(data, d["payload"]["quote"], message_level=message_level)
+        # An immutable batch discriminator is not a free-form editable claim.
+        metadata = {"anchors", "transition", "slot"}
+        check(all(data.get(k) == d["payload"].get(k) for k in metadata), "invalid_request")
+        semantic = {k: v for k, v in data.items() if k not in metadata}
+        aliases = protocol.validate(semantic, d["payload"]["quote"], message_level=message_level)
     except (KeyError, TypeError, ValueError, RecursionError):
         raise Rejected("invalid_request") from None
     check(data["kind"] == d["payload"]["kind"], "memory_conflict")
@@ -365,7 +374,15 @@ def publish(memory, scope, permission, row, change, review, actor, timestamp):
     if candidate and previous:
         prior = previous["payload"]
         if prior["kind"] == "event" and not correction:
-            check(prior["phase"] not in ("completed", "cancelled"), "memory_conflict")
+            if prior["phase"] == "cancelled":
+                check(message_level and data == d["payload"] and data.get("transition") == "restore"
+                      and data.get("actor") == prior["actor"] == "owner" and data.get("precision") == "day"
+                      and data["phase"] == "planned", "memory_conflict")
+            else:
+                check(prior["phase"] != "completed" and not data.get("transition") == "restore", "memory_conflict")
+            if message_level and prior["phase"] in ("planned", "changed", "cancelled"):
+                from .plan_history import newer
+                check(newer(memory.db, mid, row["occurred_at"]), "version_conflict")
         if prior["kind"] == "open_loop":
             check(prior["state"] not in ("completed", "withdrawn", "expired"), "memory_conflict")
     allowed = set(previous["people"].values()) if previous else set()
@@ -424,7 +441,7 @@ def publish(memory, scope, permission, row, change, review, actor, timestamp):
                     and data == dict(d["payload"], content=data["content"]))
     if (candidate and data == d["payload"] or summary_only) and data.get("precision") == "day":
         raw, _ = source(memory, scope, permission, d["evidence"])
-        day = plan_calendar.schedule(data, raw["received_at"])
+        day = plan_calendar.schedule(data, raw["occurred_at"])
         if candidate or day == d["plan_day"]:
             plan_day = day
     write_payload(memory, scope, mid, version, d["evidence"], data, people, edges, plan_day)

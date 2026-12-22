@@ -231,6 +231,48 @@ def rescheduled(data):
     )
 
 
+def iso_evidence(data):
+    """Require one unambiguous date in both the source and its own claim."""
+    from .iso_calendar import days
+    quote, summary = data["quote"], data["content"]
+    matches = list(days(quote))
+    if len(matches) != 1:
+        return None
+    match, day = matches[0]
+    word = match.group()
+    literal = data.get("time_quote", word)
+    if (not isinstance(literal, str) or not literal.startswith(word)
+            or literal not in quote or literal not in summary):
+        return None
+    if any(_DAY.search(s) or _UNCLEAR.search(s) for s in (quote, summary)):
+        return None
+    if [d for _, d in days(summary)] != [day]:
+        return None
+    try:
+        midnight = datetime.combine(day, time.min).astimezone()
+        midnight.timestamp()
+    except (ValueError, OSError, OverflowError):
+        return None
+    if midnight.date() == day:
+        return word, midnight
+
+
+def quoted_slot(data, spoken):
+    """Retain the literal qualifier before day anchoring shortens time_quote.
+    This is provenance only, never a parsed clock or a reminder trigger.
+    """
+    literal = data.get("time_quote")
+    if not isinstance(literal, str) or not literal or any(
+            data[k].count(literal) != 1 for k in ("quote", "content")):
+        return None
+    resolved = iso_evidence(data) if "-" in literal else resolve(literal, spoken)
+    if resolved and literal.startswith(resolved[0]):
+        suffix = literal[len(resolved[0]):].strip()
+        if 0 < len(suffix) <= 32:
+            return suffix
+    return None
+
+
 def joined_clock_day(data, received_at):
     """Recover an omitted day only for the same contiguous day + HH:MM
     in both the original and its verified claim. Do not borrow a nearby date.
@@ -260,6 +302,10 @@ def event_day(data, received_at):
     """Use the extracted item's day, never another clause's date."""
     quote = data["quote"]
     literal = data.get("time_quote")
+    if "-" in quote:
+        from .iso_calendar import days
+        if any(days(quote)):
+            return iso_evidence(data)
     if not literal:
         result = resolve(quote, received_at)
         return result if result and mentions_day(data["content"], result[0]) else None
@@ -310,3 +356,17 @@ def schedule(data, received_at):
     if anchor(relative, received_at) != data:
         return None
     return datetime.fromtimestamp(data["valid_at"] / 1000).date().isoformat()
+
+
+def cancellation_day(data, spoken):
+    """The day before a venue can resemble a range. Require a single
+    independently quoted token and no competing date or uncertainty.
+    """
+    result = resolve(data["quote"], spoken)
+    if result:
+        return result
+    word = data.get("time_quote")
+    if word and (result := resolve(word, spoken)) and all(
+            _DAY.findall(text) == [result[0]] and word in text and not _UNCLEAR.search(text)
+            for text in (data["quote"], data["content"])):
+        return result

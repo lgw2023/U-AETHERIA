@@ -15,7 +15,7 @@ def receipts(db, scope, operations):
     rows = db.execute("""
         SELECT x.operation,i.decision,i.memory_id,i.version,c.id,c.status,c.content,c.version,
                v.memory_id,v.version,v.content,ar.enabled,e.qualifiers,p.automatic,
-               json_extract(d.payload,'$.actor') AS actor, d.payload,x.received_at
+               json_extract(d.payload,'$.actor') AS actor, d.payload,x.occurred_at
         FROM json_each(?) wanted JOIN experience_sources x ON x.operation=wanted.value
         JOIN memory_inbox n USING(source_event_id)
         JOIN memory_batch_items i USING(batch_id,source_no)
@@ -46,6 +46,8 @@ def receipts(db, scope, operations):
                          chat_revoked=enabled == 0, local_only=enabled is None)
             if decision == "conflict" and mid == base and ver == revision+1:
                 entry.update(status="plan_updated", candidate_id=cid, token=digest([op, cid, mid, ver, raw]))
+            elif meta and json.loads(meta).get("timeline"):
+                entry.update(candidate_id=cid, token=digest([op, cid, mid, ver, raw]))
             day = json.loads(meta).get("plan_day") if meta else None
             if day:
                 entry["plan_day"] = day
@@ -64,8 +66,11 @@ def receipts(db, scope, operations):
 
 def resolve(driver, scope, req, valid_id):
     op, cid = req["operation"], req["candidate_id"]
-    if not valid_id(op) or not valid_id(cid) or req["choice"] not in ("update", "ignore", "restore"):
+    if not valid_id(op) or not valid_id(cid) or req["choice"] not in ("update", "ignore", "restore", "withdraw"):
         raise Rejected("invalid_request")
+    if req["choice"] == "withdraw":
+        from .plan_history import withdraw
+        return withdraw(driver, scope, op, cid, req["token"])
     rows = receipts(driver.db, scope, [op]).get(op, [])
     entry = next((r for r in rows if r.get("candidate_id") == cid and r.get("token") == req["token"]), None)
     if not entry or (entry["status"] == "plan_updated") != (req["choice"] == "restore"):

@@ -29,7 +29,7 @@ def classify(text):
 def discover(store, operation, clock=now_ms):
     db = store.db
     row = db.execute("""
-        SELECT s.id,s.character_id,x.source_event_id,x.history_seq,x.received_at,h.content,s.opened_at
+        SELECT s.id,s.character_id,x.source_event_id,x.history_seq,x.received_at,x.occurred_at,h.content,s.opened_at
         FROM conversation_turns q JOIN cognition_scopes s ON s.conversation_id=q.conversation_id
         JOIN conversation_history h ON h.operation=q.operation AND h.entry_key='user'
         JOIN experience_sources x ON x.history_seq=h.seq AND x.actor_id=s.actor_id

@@ -8,7 +8,7 @@ import json
 from pathlib import Path
 import sqlite3
 
-from . import projection_gate
+from . import projection_gate, recall_timing, growth_metrics
 from .memory import digest
 from .natural_recall import pairs
 from .turn_privacy import current_only, sensitive_turn
@@ -59,7 +59,9 @@ def dependencies(store, scope, operation, now, legacy):
         if not legacy and not metadata.get("experience_refs") and turn_snapshot_live(store, origin, metadata):
             return ()
         return None
-    if (not projection_gate.live(projection_gate.denied(store.db, scope), manifest)
+    blocked = projection_gate.denied(store.db, scope)
+    soft = projection_gate.ordinary_background(store, scope, manifest, blocked, now) if blocked else set()
+    if (not projection_gate.live(blocked - soft, manifest)
             or not store.cognitive.check(origin, manifest).allows()
             or not store.db.execute("SELECT 1 FROM conversations WHERE id=? AND context_generation=?",
                                     (origin[2], manifest.get("context_generation"))).fetchone()):
@@ -71,9 +73,21 @@ def dependencies(store, scope, operation, now, legacy):
             return None
     for ref in manifest.get("growth_sources", ()):
         moved = dict(ref, authority=[scope[2], *ref["authority"][1:]])
-        if not growth_live(store, scope, moved, now):
+        if soft and any(r["source"] in soft for r in ref["sources"]):
+            # Historical excerpts do not execute old style choices. Still
+            # reauthorize every original, including every retired source.
+            from . import evolution_ledger as ledger, chapters
+            auth = ledger.active(store.db, scope[:2])
+            if (not auth or list(auth) != moved["authority"] or store.persona.paused(scope[:2])
+                    or not ledger.eligible(store.db, scope[:2], auth, ref["sources"], now)
+                    or ref.get("chapterApproval") and (not chapters.consent(store.db, scope, auth[2])
+                        or ref["chapterApproval"] != chapters.approval(auth[2]))):
+                return None
+        elif not growth_live(store, scope, moved, now):
             return None
-    return manifest.get("episode_sources", ())
+    # A background excerpt is also recorded on the episode lane. Do
+    # not re-enqueue the same reauthorized source as a direct quotation.
+    return tuple(r for r in manifest.get("episode_sources", ()) if r["source"] not in soft)
 
 
 def valid(store, scope, version, refs, now):
@@ -156,7 +170,7 @@ class Line:
         return [{"role": "user", "text": clip(self.text)}, {"role": "assistant", "text": clip(self.reply)}]
 
 
-def sources(store, request, permission, *, include_current=False, after=None, selected=()):
+def sources(store, request, permission, *, include_current=False, after=None, selected=(), paired=False):
     now = store.cognitive.clock()
     sql = SQL + (" AND original.binding_hash=g.binding_hash" if include_current else " AND c.id<>dst.id")
     args = (*request.scope, *permission, now, now)
@@ -174,7 +188,7 @@ def sources(store, request, permission, *, include_current=False, after=None, se
             yield Line(row["source_event_id"], row["conversation_id"], row["history_seq"],
                        date.fromtimestamp(row["received_at"]/1000).isoformat(),
                        row["content"], row["source_hash"] or checksum(row["content"]), row["binding_hash"],
-                       row["reply"] if row["dialogue"] and not include_current else "")
+                       row["reply"] if row["dialogue"] and (not include_current or paired) else "")
 
 
 def notes(lines, vectors, prompts):
@@ -318,7 +332,7 @@ class Episodes:
         self.schedule(engine, store, request, permission, lines)
         return lines
 
-    async def scenes(self, engine, store, request):
+    async def scenes(self, engine, store, request, query=None):
         from .persona_entries import items
         from .evolution_projection import scene_vectors
         encoder = engine.worker.encoder
@@ -328,33 +342,44 @@ class Episodes:
             return {}
         entries = [(("scene", item["id"], item["version"]), item["domain"])
                    for item in items(store.persona, scope, permission[0]) if item["state"] == "active"]
-        if not entries:
-            self.domains = {}
-            return {}
+        from .living_state import DOMAINS
         self.domains = {key: self.domains[key] for key, _ in entries if key in self.domains}
+        entries.extend((("need", name), domain) for name, domain in DOMAINS.items())
+        self.domains.update(getattr(encoder, "domains", {}))
         try:
             task = asyncio.get_running_loop().run_in_executor(
-                engine.pool, scene_vectors, encoder, entries, self.domains, request.user_input)
-            return await asyncio.wait_for(task, .035)
-        except (TimeoutError, ValueError, RuntimeError, OSError):
+                engine.foreground, recall_timing.queued(scene_vectors), encoder, entries,
+                self.domains, request.user_input, query)
+            result = await asyncio.wait_for(task, .035)
+            recall_timing.resumed()
+            return result
+        except TimeoutError:
+            growth_metrics.event("scene_timeout")
+            return {}
+        except (ValueError, RuntimeError, OSError):
             return {}
 
     async def lookup(self, engine, store, request):
         lines = self.refresh(engine, store, request)
         if not lines:
-            return (), {}
+            return (), {}, None
         query = None
         if self.vectors and engine.worker.encoder is not None:
             future = asyncio.get_running_loop().run_in_executor(
-                engine.pool, engine.worker.encoder.embed, request.user_input, True)
+                engine.foreground, recall_timing.queued(engine.worker.encoder.embed), request.user_input, True)
             try:
                 query = await asyncio.wait_for(future, .025)
-            except (TimeoutError, ValueError, RuntimeError, OSError):
+                recall_timing.resumed()
+            except TimeoutError:
+                growth_metrics.event("query_timeout")
+            except (ValueError, RuntimeError, OSError):
                 pass
         if not self.cache or self.cache[1] is not lines:
-            return (), {}
+            return (), {}, None
         if query is not None and self.matrix is not None:
-            scores = dict(zip(self.vectors, (self.matrix @ query).tolist(), strict=True))
+            # Avoid dispatching a second BLAS thread team on the event loop.
+            import numpy as np
+            scores = dict(zip(self.vectors, np.einsum("ij,j->i", self.matrix, query).tolist(), strict=True))
         else:
             scores = {k: float(v @ query) for k, v in self.vectors.items()} if query is not None else {}
-        return tuple(select(lines, self.summaries, request.user_input, self.vectors, query, scores, self.postings)), scores
+        return tuple(select(lines, self.summaries, request.user_input, self.vectors, query, scores, self.postings)), scores, query
