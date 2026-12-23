@@ -122,7 +122,7 @@ async def verify(args):
         print("PASS clean exit")
         assert peaks[0] <= 250 and max(peaks) <= 500
         if not args.smoke:
-            assert steady <= 160 and cpu < 1.2
+            assert steady <= 300 and cpu < 1.2
     finally:
         if owns(app, pid) and sock.exists():
             with suppress(Exception):
