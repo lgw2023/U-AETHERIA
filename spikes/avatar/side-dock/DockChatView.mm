@@ -1579,6 +1579,24 @@ static void copyText(NSString *text, NSPasteboard *board, DockHaptics *haptics) 
     if (_stream && _feedback) _feedback(DockThinking);
 }
 
+- (void)revokeAccess {
+    [self stop];
+    _browsing = _choosing = NO;
+    _search.stringValue = @"";
+    _savedTopic = nil;
+    _sky.preview = nil;
+    _sky.jump = nil;
+    _sky.selectTopic = nil;
+    _sky = nil;
+    _preview = nil;
+    _empty = nil;
+    _timeline.subviews = @[];
+    _threads.subviews = @[];
+    _openCards = nil;
+    _stack.subviews = @[];
+    [self arrange:NO];
+}
+
 - (void)stop {
     if (_listening) [self finishVoice:NO];
     _commands.hidden = YES;

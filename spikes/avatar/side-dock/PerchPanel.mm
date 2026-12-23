@@ -36,7 +36,9 @@ static NSRect safeArea(NSScreen *screen) {
     id<DockChatService> _service;
     id<DockProactiveService> _proactive;
     DockWhisperPanel *_pill, *_fading;
-    DockWhisperItem *_item;
+    DockWhisperItem *_item, *_fadingItem;
+    DockWhisperReceipt _fadeReceipt;
+    NSUInteger _proactiveGeneration;
     NSTimer *_expiry;
     CFTimeInterval _deadline, _remaining;
     BOOL _openingMemory;
@@ -223,12 +225,40 @@ static NSRect safeArea(NSScreen *screen) {
     _proactive.suppressed = _perch.chat.ephemeral || _focusDeadline || _perch.feeding || _sleeping || _expanded || _transition || _item || _fading || !_service;
 }
 
-- (void)connectProactive:(id<DockProactiveService>)service {
+- (void)retireProactive:(BOOL)invalidate {
+    id<DockProactiveService> origin = _proactive;
+    ++_proactiveGeneration;
+    _proactive = nil;
+    origin.deliver = nil;
+    origin.revoked = nil;
     [self dismiss:DockWhisperSuppressed];
-    [_proactive invalidate];
+    _fadeReceipt = DockWhisperSuppressed;
+    [self finishFade];
+    [_perch.chat revokeAccess];
+    if (invalidate) [origin invalidate];
+}
+
+- (void)connectProactive:(id<DockProactiveService>)service {
+    if (_proactive) [self retireProactive:YES];
     _proactive = service;
+    NSUInteger generation = ++_proactiveGeneration;
     __weak PerchPanel *weak = self;
-    service.deliver = ^(DockWhisperItem *item) { [weak showWhisper:item]; };
+    __weak id<DockProactiveService> source = service;
+    service.revoked = ^{
+        PerchPanel *panel = weak;
+        if (panel && panel->_proactiveGeneration == generation && panel->_proactive == source)
+            [panel retireProactive:NO];
+    };
+    service.deliver = ^(DockWhisperItem *item) {
+        id<DockProactiveService> origin = source;
+        if (![item claimFrom:origin generation:generation]) return;
+        PerchPanel *panel = weak;
+        if (!panel || panel->_proactiveGeneration != generation || panel->_proactive != origin) {
+            [item settle:DockWhisperSuppressed];
+            return;
+        }
+        [panel showWhisper:item];
+    };
     id until = [_preferences objectForKey:@"mutedUntil"];
     service.mutedUntil = [until isKindOfClass:NSDate.class] ? until : nil;
     [self syncSuppression];
@@ -253,6 +283,9 @@ static NSRect safeArea(NSScreen *screen) {
     if (!_fading) return;
     [_fading close];
     _fading = nil;
+    DockWhisperItem *pending = _fadingItem;
+    _fadingItem = nil;
+    [pending settle:_fadeReceipt];
     [self syncSuppression];
 }
 
@@ -272,6 +305,8 @@ static NSRect safeArea(NSScreen *screen) {
         [pill close];
     } else {
         _fading = pill;
+        _fadingItem = item;
+        _fadeReceipt = receipt;
         __weak PerchPanel *weak = self;
         [NSAnimationContext runAnimationGroup:^(NSAnimationContext *context) {
             context.duration = .24;
@@ -282,7 +317,7 @@ static NSRect safeArea(NSScreen *screen) {
         }];
     }
     if (item == _completion) _completion = nil;
-    else [_proactive acknowledge:item receipt:receipt];
+    else if (!_fading || receipt == DockWhisperSuppressed) [item settle:receipt];
     if (receipt != DockWhisperAccepted) {
         [self syncSuppression];
         [self updatePointer:NSEvent.mouseLocation];
@@ -296,7 +331,7 @@ static NSRect safeArea(NSScreen *screen) {
         (!completion && (_expanded || _transition || _pressed || _focusDeadline || _proactive.mutedUntil.timeIntervalSinceNow > 0))
         || !item.opening.text.length || NSIsEmptyRect(frame)) {
         if (completion) { _completion = nil; return; }
-        [_proactive acknowledge:item receipt:DockWhisperSuppressed];
+        [item settle:DockWhisperSuppressed];
         return;
     }
     _item = item;
@@ -311,6 +346,8 @@ static NSRect safeArea(NSScreen *screen) {
     _pill.mode = _perch.materialMode;
     __weak PerchPanel *weak = self;
     _pill.choose = ^(BOOL close) {
+        PerchPanel *panel = weak;
+        if (!panel || panel->_item != item) return;
         if (completion && weak.expanded && !close) {
             [weak dismiss:DockWhisperClosed];
             if (weak.blade) [weak toggleBlade];
@@ -859,10 +896,7 @@ static NSRect safeArea(NSScreen *screen) {
     [_perch unregisterDraggedTypes];
     _perch.feedTarget = nil;
     [NSDistributedNotificationCenter.defaultCenter removeObserver:self];
-    [self dismiss:DockWhisperSuppressed];
-    [_proactive invalidate];
-    _proactive = nil;
-    [self finishFade];
+    [self retireProactive:YES];
     [_hotKey invalidate];
     _hotKey = nil;
     _expanded = _blade = _focusOnOpen = NO;

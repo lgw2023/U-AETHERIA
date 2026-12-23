@@ -5,7 +5,7 @@
     NSUInteger _index;
     NSTimer *_demo;
 }
-@synthesize deliver = _deliver, suppressed = _suppressed, mutedUntil = _mutedUntil, demoEnabled = _demoEnabled;
+@synthesize revoked = _revoked, deliver = _deliver, suppressed = _suppressed, mutedUntil = _mutedUntil, demoEnabled = _demoEnabled;
 
 - (instancetype)initWithChat:(id<DockChatService>)chat {
     if ((self = [super init])) _story = [chat memoriesMatching:@"晚舟"].firstObject.card;
@@ -52,6 +52,9 @@
 - (void)invalidate {
     self.demoEnabled = NO;
     self.deliver = nil;
+    void (^notify)(void) = _revoked;
+    _revoked = nil;
+    if (notify) notify();
 }
 - (void)dealloc { [_demo invalidate]; }
 @end

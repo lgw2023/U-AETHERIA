@@ -36,4 +36,5 @@ typedef NS_ENUM(NSInteger, DockFeedback) {
 - (void)discardExpandedViews;
 - (void)restoreExpandedViews;
 - (void)stop;
+- (void)revokeAccess;
 @end
