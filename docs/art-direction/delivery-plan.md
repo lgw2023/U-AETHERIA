@@ -237,7 +237,7 @@ WP04 在 WP01 展开书与 WP03 腰前闭书之间补上窄 V 页口和左指开
 
 当前真实原画与绑定会话的完成证据以 [AVA-A2](../quality/avatar-a2-native-acceptance.md)为准；离屏图库和独立合成循环按[本轮外观报告](../quality/avatar-appearance-review-2026-11-25.md)保留自己的提交与运行环境。短时合成结果不代替完整常驻，工具通过也不计为栖光正式女性资源制作完成。
 
-本地 Codex 直接维护各阶段 Issue，已有对应工单时更新原单，记录目标、基线、输入、必读文档、范围、产物、验证命令、完成条件和实际结果。需要新图时按[绘图与回传](README.md#绘图与回传)准备提示词和参考素材。
+本地 Codex 直接维护各阶段 Issue，已有对应工单时更新原单，记录目标、基线、输入、必读文档、范围、产物、验证命令、完成条件和实际结果。需要新图时按[绘图与验收](README.md#绘图与验收)流程直接绘制。
 
 独立放书入口为 #144 [放书时序 brief](qiguang-work-book-putdown-timing-brief.md)及[本机任务](prompts/qiguang-work-book-putdown-timing-local-codex-2026-11-29.md)。#61 / #69 / #73 / #77 / #81 / #83 / #86 / #89 / #92 / #94 / #97 / #101 / #105 / #109 / #111 / #114 / #118 / #123 / #126 / #128 / #131 / #134 / #137 / #140 / #142 均作为完成基线保留；R02 事实归[报告](../quality/qiguang-book-cycle-c03-r02-2026-11-26.md)，选型事实归[C03 制作基线](qiguang-c03-selection-review.md)。
 
