@@ -18,7 +18,7 @@ final class LocalPortraitPhotosUITests: XCTestCase {
     }
 
     func testPhotosPickerShowsActualPixelsAndIsolatesMock() throws {
-        app.launch()
+        launchEmptyFixture()
         XCTAssertEqual(app.staticTexts["connection.status"].label, "未开始")
         XCTAssertTrue(app.staticTexts["尚未选取图片"].waitForExistence(timeout: 10))
         selectPhoto(.png)
@@ -106,7 +106,7 @@ final class LocalPortraitPhotosUITests: XCTestCase {
         if environment["IOS15_ACCESSIBLE_LAYOUT"] == "1" {
             XCTAssertTrue(UIAccessibility.isReduceMotionEnabled)
         }
-        app.launch()
+        launchEmptyFixture()
         XCTAssertTrue(app.navigationBars["陪伴"].exists)
         XCTAssertFalse(app.navigationBars["Core 对话"].exists)
         if environment["IOS15_RELEASE_PROBE"] != nil {
@@ -152,7 +152,7 @@ final class LocalPortraitPhotosUITests: XCTestCase {
     }
 
     func testPersistentPortraitColdStartReplacementAndEveryClear() throws {
-        app.launch()
+        launchEmptyFixture()
         assertPortraitStatus("尚未选取图片")
         selectPhoto(.png)
         try verifyPortrait(.png, screenshot: "ios16-temporary-png")
@@ -201,7 +201,7 @@ final class LocalPortraitPhotosUITests: XCTestCase {
         if environment["IOS16_ACCESSIBLE_LAYOUT"] == "1" {
             XCTAssertTrue(UIAccessibility.isReduceMotionEnabled)
         }
-        app.launch()
+        launchEmptyFixture()
         selectPhoto(.png)
         savePortrait()
         try relaunchRestored(.png, checkpoint: "residency-cold-restore")
@@ -245,7 +245,7 @@ final class LocalPortraitPhotosUITests: XCTestCase {
     }
 
     func testLocalPortraitFeedbackIsExplicitAndProcessLocal() throws {
-        app.launch()
+        launchEmptyFixture()
         assertPortraitStatus("尚未选取图片")
         XCTAssertFalse(app.buttons["localPortrait.greet"].exists)
         selectPhoto(.png)
@@ -292,6 +292,18 @@ final class LocalPortraitPhotosUITests: XCTestCase {
         let predicate = NSPredicate(format: "exists == true AND label == %@", text)
         let result = XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: predicate, object: status)], timeout: 10)
         XCTAssertEqual(result, .completed, "Expected feedback: \(text)", file: file, line: line)
+    }
+
+    // Only reset at test boundaries. In-test cold launches must observe real persistence.
+    private func launchEmptyFixture() {
+        app.launch()
+        let status = app.staticTexts["localPortrait.status"]
+        XCTAssertTrue(status.waitForExistence(timeout: 10))
+        if status.label == "已从本机恢复外观。" {
+            tapPortraitControl("localPortrait.clear")
+        }
+        assertPortraitStatus("尚未选取图片")
+        XCTAssertFalse(app.images["localPortrait.image"].exists)
     }
 
     private func savePortrait() {
@@ -353,7 +365,15 @@ final class LocalPortraitPhotosUITests: XCTestCase {
         XCTAssertTrue(image.waitForExistence(timeout: 20), app.debugDescription)
         let window = app.windows.firstMatch
         let origin = app.coordinate(withNormalizedOffset: .zero)
-        if !window.frame.contains(image.frame) {
+        func visibleCenter() -> CGPoint? {
+            let bounds = window.frame
+            let frame = image.frame
+            let center = CGPoint(x: frame.midX, y: frame.midY)
+            guard !frame.isEmpty, bounds.contains(center),
+                  bounds.intersection(frame).height >= frame.height * 0.6 else { return nil }
+            return center
+        }
+        if visibleCenter() == nil {
             // At the largest text size the system privacy message can fill
             // the sheet and move even the first row below the screen.
             let closePrivacyMessage = app.buttons.matching(NSPredicate(
@@ -364,13 +384,14 @@ final class LocalPortraitPhotosUITests: XCTestCase {
                 origin.withOffset(CGVector(dx: close.midX, dy: close.midY)).tap()
             }
             let visible = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
-                window.frame.contains(image.frame)
+                visibleCenter() != nil
             }, object: nil)
             XCTAssertEqual(XCTWaiter.wait(for: [visible], timeout: 10), .completed, app.debugDescription)
         }
         // The Photos grid is hosted by a system process. On iOS 26.5 its
         // accessibility images expose frames but do not have a hit point.
-        origin.withOffset(CGVector(dx: image.frame.midX, dy: image.frame.midY)).tap()
+        guard let center = visibleCenter() else { return XCTFail("Photo moved out of reach") }
+        origin.withOffset(CGVector(dx: center.x, dy: center.y)).tap()
         XCTAssertTrue(pickerCancel.waitForNonExistence(timeout: 15), app.debugDescription)
     }
 
@@ -449,7 +470,7 @@ final class LocalPortraitPhotosUITests: XCTestCase {
             guard visible.height > 0, !frame.isEmpty, frame.height <= visible.height else { return }
             let displacement = frame.minY < visible.minY ? visible.minY - frame.minY : visible.maxY - frame.maxY
             guard displacement != 0 else { return }
-            let delta = min(max(abs(displacement) + 14, 40), visible.height / 3)
+            let delta = min(max(abs(displacement) + 48, 120), max(120, visible.height * 0.45))
             let x = visible.minX + visible.width * 0.9
             let y = visible.midY
             let drag = displacement > 0 ? delta : -delta
