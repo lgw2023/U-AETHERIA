@@ -3,7 +3,9 @@ import Metal
 
 enum Work {
   static func load(_ file:URL) throws -> Data {
-    let data = try snapshot(file,3*MiB)
+    try decode(snapshot(file,3*MiB))
+  }
+  static func decode(_ data:Data) throws -> Data {
     var w = 608, h = 1664, entries = 0
     var header = [SIMD4<Int32>(96,384,608,1664)]
     for _ in 0..<11 {
@@ -31,6 +33,7 @@ enum Work {
   }
 }
 
+#if !NATIVE_SCENES
 func workProof(_ player:StageH6,_ body:Wardrobe,_ dir:URL) throws {
   let gpu = player.queue.device
   let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat:Renderer.format,width:600,height:1040,mipmapped:false)
@@ -89,3 +92,4 @@ func workProof(_ player:StageH6,_ body:Wardrobe,_ dir:URL) throws {
   try csv.write(to:dir.appendingPathComponent("rig.csv"),atomically:true,encoding:.utf8)
   try require(body.release(),"work release")
 }
+#endif

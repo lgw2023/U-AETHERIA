@@ -9,6 +9,10 @@ NSFileHandle *checkedStageInput(void);
 
 @interface Desktop : NSObject
 #ifdef AETHERIA_SIDE_DOCK
+#ifdef AETHERIA_COMPANION
+@property(copy) void (^retireCompanion)(void);
+@property(copy) NSDictionary *(^companionStage)(void);
+#endif
 @property(copy) void (^dockStage)(DockStageAction);
 - (void)projectDock:(NSDictionary *)packet binding:(NSDictionary *)binding;
 #ifdef PET_INSTRUMENTATION

@@ -27,6 +27,17 @@ int main() {
         BOOL expectScene = [NSProcessInfo.processInfo.environment[@"EXPECT_SCENE"] boolValue];
         check(slot.stage.fullScene == expectScene,"scene selection");
 #endif
+#ifdef AETHERIA_H_SCENES
+        NSDictionary *env = NSProcessInfo.processInfo.environment;
+        if (env[@"EXPECT_WORK"])
+            check(slot.stage.hasWork == [env[@"EXPECT_WORK"] boolValue],"optional H9 selection");
+        NSMenu *actions = [menu itemWithTitle:@"栖光场景"].submenu;
+        [actions update];
+        for (int tag : {77,78,79}) {
+            NSMenuItem *item = [actions itemWithTag:tag];
+            check(item && item.enabled == slot.stage.hasWork,"work action availability");
+        }
+#endif
         Renderer r{};
         prepareSkin(slot.stage,r);
         Motion motion;
@@ -46,9 +57,10 @@ int main() {
         double start = mono(), t = start;
         optional<double> energy;
         unsigned viseme = 0;
+        double interval = 1./60;
         auto frame = [&](NSString *expected, Event e = {}) {
             Pose pose;
-            t += 1./60;
+            t += interval;
             motion.changed = true;
             check(motion.next(t-start,e,pose,energy,energy.has_value(),viseme),"motion");
             Command cmd = encodeSkin(slot.stage,r,motion,e,t,energy,viseme);
@@ -190,6 +202,30 @@ int main() {
             check(slot.stage.sceneEdge==8,"stretch");
             run(640);
             check(!slot.stage.sceneEdge,"stretch exit");
+            if (slot.stage.hasWork) {
+                interval = 1./24; // issue a fenced GPU command for every bridge frame
+                auto bridge = [&](int tag, int edge, BOOL work) {
+                    [actions performActionForItemAtIndex:[actions indexOfItemWithTag:tag]];
+                    int shown = 0;
+                    for (int i=0; i<260; ++i) {
+                        run(1);
+                        if (!slot.stage.sceneEdge && shown) break;
+                        if (slot.stage.sceneEdge) {
+                            check(slot.stage.sceneEdge == edge,"unexpected wardrobe route");
+                            ++shown;
+                        }
+                    }
+                    check(shown >= 60 && !slot.stage.sceneEdge && !slot.stage.scenePose &&
+                          slot.stage.wearingWork == work,"wardrobe landing");
+                };
+                int trips = [env[@"WORK_STRESS"] boolValue] ? 60 : 1;
+                for (int i=0; i<trips; ++i) {
+                    bridge(77,18,YES);
+                    bridge(79,20,YES);
+                    bridge(78,19,NO);
+                }
+                printf("PASS H9 V18/V20/V19 round trips=%d\n",trips);
+            }
             rusage_info_v4 usage{};
             check(proc_pid_rusage(getpid(),RUSAGE_INFO_V4,(rusage_info_t *)&usage)==0 &&
                   usage.ri_lifetime_max_phys_footprint <= (500ull<<20),"scene process footprint");

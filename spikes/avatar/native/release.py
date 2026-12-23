@@ -37,15 +37,41 @@ def sign(path, *options):
 ICON = "Contents/Resources/App.icns"
 ART_SUFFIXES = (".avatar", ".png", ".jpg", ".jpeg", ".gif", ".webp", ".heic", ".avif",
                 ".bmp", ".tiff", ".tif", ".svg", ".icns", ".ico", ".car", ".psd", ".zip",
-                ".moc3", ".model3.json", ".motion3.json", ".exp3.json", ".mp4", ".mov")
+                ".moc3", ".model3.json", ".motion3.json", ".exp3.json", ".mp4", ".mov", ".bin")
 ART_HEADERS = (b"icns", b"\x89PNG\r\n\x1a\n", b"GIF87a", b"GIF89a", b"\xff\xd8\xff",
                b"PK\x03\x04", b"PK\x05\x06", b"HSTAGE1", b"MOC3", b"C03METAL", b"AVSTAGE2", b"AVATAR-STUDIO/")
 
 
+def shaders(appearance=None):
+    """Reconstruct the complete permitted Metal inputs from this checkout."""
+    result = {"Audit.metal": (ROOT/"spikes/avatar-studio/adapters/metal/Audit.metal").read_bytes()}
+    if appearance not in ("qiguang-h01", "qiguang-companion"):
+        return result
+    source = ROOT/"spikes/avatar-h"
+    stage = result["Stage.metal"] = (source/"Stage.metal").read_bytes()
+    if appearance == "qiguang-companion":
+        skin = (source/"h7/Skin.metal").read_bytes()
+        welded = skin.replace(b"vertex Quad welded7", b"inline Quad weldedPosition")
+        for attribute in (b"vertex_id", b"buffer(0)", b"buffer(1)", b"buffer(2)"):
+            welded = welded.replace(b" [["+attribute+b"]]", b"")
+        result.update({
+            "H6.metal": stage + (source/"h6/Face.metal").read_bytes() + skin,
+            "Turn.metal": stage + welded + (source/"h6d/Turn.metal").read_bytes(),
+            "Body.metal": (source/"h8a/Body.metal").read_bytes() + (source/"h9/Work.metal").read_bytes(),
+            "Seat.metal": (source/"h7c/Seat.metal").read_bytes(),
+            "Bridge.metal": (source/"h7c/hybrid/Bridge.metal").read_bytes(),
+        })
+    return result
+
+
 def audit(app, icon_sha256=None):
     # H01 copies the signed default app and preserves its build manifest.
+    resources = app/"Contents/Resources"
+    record = resources/"build.json"
+    manifest = json.loads(record.read_bytes()) if record.is_file() and not record.is_symlink() else {}
     if icon_sha256 is None:
-        icon_sha256 = json.loads((app/"Contents/Resources/build.json").read_bytes())["icon_sha256"]
+        icon_sha256 = manifest["icon_sha256"]
+    expected = shaders(manifest.get("appearance"))
     icon = app/ICON
     if icon.is_symlink() or not icon.is_file() or sha256(icon.read_bytes()).hexdigest() != icon_sha256:
         raise ValueError("missing or changed application icon")
@@ -60,9 +86,12 @@ def audit(app, icon_sha256=None):
         if name != ICON and (name.lower().endswith(ART_SUFFIXES) or data.startswith(ART_HEADERS)
                              or (data.startswith(b"RIFF") and data[8:12] == b"WEBP")):
             raise ValueError("unexpected artwork or archive: "+name)
-        if (path.suffix.lower() in (".pem", ".p12", ".key", ".env", ".sqlite", ".pyc")
+        if path.suffix.lower() == ".metal":
+            if path.parent != resources or expected.pop(path.name, None) != data:
+                raise ValueError("unexpected shader: "+name)
+        if (path.suffix.lower() in (".pem", ".p12", ".p8", ".key", ".env", ".sqlite", ".pyc")
                 or any(item in data for item in (b"/Volumes/SSD1", os.fsencode(Path.home())+b"/", b"adapters/langcore/"))
-                or re.search(rb'-----BEGIN (?:EC |RSA )?PRIVATE KEY-----|(?<![a-zA-Z0-9])sk-[a-zA-Z0-9_-]{16,}', data)):
+                or re.search(rb'-----BEGIN (?:EC |RSA |ENCRYPTED |OPENSSH )?PRIVATE KEY-----|(?<![a-zA-Z0-9])sk-[a-zA-Z0-9_-]{16,}', data)):
             raise ValueError("private content: "+name)
         if data[:4] in (b"\xcf\xfa\xed\xfe", b"\xca\xfe\xba\xbe", b"\xca\xfe\xba\xbf"):
             libraries = output("otool", "-L", path).splitlines()[1:]
@@ -72,6 +101,8 @@ def audit(app, icon_sha256=None):
                         not dep.startswith(("/System/Library/", "/usr/lib/", "@rpath/", "@loader_path/", "@executable_path/"))):
                     raise ValueError((name, dep))
             native[name] = libraries
+    if manifest.get("appearance") == "qiguang-companion" and expected:
+        raise ValueError("missing companion shaders")
     if "Contents/MacOS/Aetheria" not in native:
         raise ValueError("missing host")
     return native

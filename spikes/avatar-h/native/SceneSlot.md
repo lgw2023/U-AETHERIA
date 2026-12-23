@@ -11,10 +11,28 @@ EXPECT_SCENE=1 bash spikes/avatar-h/native/probe.sh "$OUT" "$SIGNED_BASE"
 AETHERIA_H_SCENE_ROOT="$OUT/missing" EXPECT_SCENE=0 bash spikes/avatar-h/native/probe.sh "$OUT" "$SIGNED_BASE"
 ```
 
-`SIGNED_BASE` 指向带同名追加 `.sig` 的 H01 文件。场景目录沿用本机验收包的只读布局，读取 `bundle/1` 至 `bundle/5`、对应签名和 `pin/1` 至 `pin/5`，以及 V01 至 V17 的 mov 和 json（V05 改用 bin）和 stool.bin。使用期间保持该目录不变。启动时校验 H01 版本、签发者、依赖链及媒体清单。附加包缺失或版本不合时保留已验证的 H01。移除场景目录环境变量再启动即可回退。H9 独立运行。
+`SIGNED_BASE` 指向带同名追加 `.sig` 的 H01 文件。场景目录沿用本机验收包的只读布局，读取 `bundle/1` 至 `bundle/5`、对应签名和 `pin/1` 至 `pin/5`，以及 V01 至 V17 的 mov 和 json（V05 改用 bin）和 stool.bin。使用期间保持该目录不变。启动时校验 H01 版本、签发者、依赖链及媒体清单。附加包缺失或版本不合时保留已验证的 H01。开发宿主移除场景目录环境变量后重启即可回退。
 
-构建脚本在输出目录组合仓内 H6/C2、H6D、H7、H8A、H7C 和 H8B 的源文件与版本补丁。Metal 着色器只读构建产物。运行时无需 patch、仓外代码或剧场进程。
+构建脚本在输出目录组合仓内 H6/C2、H6D、H7、H8A、H7C、H8B 和 H9 的源文件与版本补丁。Metal 着色器只读构建产物。运行时无需 patch、仓外代码或剧场进程。
 
 通过“栖光场景”菜单选择站立、坐下、阅读、翻页、撤回、休息、伸展或两个方向的步态。步态在当前舞台内播放。任务打断行走时，在下一处可停步的接触帧收步。说话沿用 AudioPose，静音与断流立即闭嘴。邀请只按本次实际绘制的表情强度回执。切换绑定清除面部、视线和记忆脉冲。
 
 驻留表情、衣身、翻页叠层与硬解过渡共用 19.5 MiB 准入额度。完成上一条 Metal 命令后才释放衣身或解码器并换载。两张 448 × 776 桌宠表面和一次邀请回读另计，合计不得超过 24 MiB。运行时报告保守预留总量，探针另报实际计费峰值与进程物理内存峰值。
+
+## Finder 日常伴侣候选版
+
+在仓外新建权限为 0700 的私人交付目录。将签名的 `qiguang-h01.avatar`、`C03/stage.avatar` 和各自的 `.sig` 放入对应位置。使用上面的媒体布局准备可选的 `scene/`。构建工作目录须尚未创建，与交付目录分开。公钥目录提供独立核准的 `h01.pub` 与 `c03.pub`。Python 和缓存沿用原生发行链固定版本。
+
+```sh
+python3 -B spikes/avatar-h/native/package_h_candidate.py --companion \
+  --delivery "$DELIVERY" --work "$WORK" --trust "$TRUST" --python "$PYTHON" --cache "$CACHE"
+python3 -B spikes/avatar-h/native/verify_companion.py "$DELIVERY/U-AETHERIA Companion.app" "$EVIDENCE"
+```
+
+打包器先构建标准应用与 DMG，再单独组装并复验 ad-hoc 伴侣包。只复制编译产物、仓内组装的着色器、许可证和公钥。H9 着色器与 Body 共用同一个 Metal 库。原画、角色包和视频都留在应用外。建议把整个交付目录放在用户主目录内。验证前退出已运行的候选版，使用默认侧栏偏好和完整素材。验证脚本经 LaunchServices 无参数启动，静置 22 秒后连续采样 180 秒，并通过本机 Host 请求退出。`--smoke` 只做短测。
+
+双击应用，首次在独立的 `~/Library/Application Support/U-AETHERIA/Companion/Core` 新库创建名为栖光的本机角色与空会话。已有资料保留原绑定。启动不会开通线上服务。需要联网聊天时，从菜单栏小鱼选「重新启动并设置聊天密钥…」，核对后再使用「文字服务设置…」。语音操作见[侧栏说明](../../avatar/native/SideDock.md)。`companion.plist` 仅记录进程号、舞台与侧栏加载状态、峰值。
+
+- `perch/` 放置 `qiguang-perch-peek.png` 和 `qiguang-dock-rest.png`。其 `expressions/` 包含 perch 的 curious、happy、blink 与 rest 的 listening、thinking、happy、blink，文件名形如 `rest-thinking.png`。两张基础图与七张表情全部载入后，已绑定的会话自动挂载侧栏。缺图或校验失败时用快捷聊天。菜单可选「使用栖光侧栏」或「切回快捷聊天」，选择跨启动保留。切换前先保存草稿。
+- 原有 V01–V17 沿用同一摘要。可选 `H9.bin`、V18、V19、V20 的 mov 与 json 共七份，按 WorkMedia 中独立 SHA-256 全部通过才启用换工作装、回日常装和整理领口。任一缺件或摘要错误仅停用这三个动作。整理领口会先切到工作装，坐读和步态会先回日常装。开发探针增加 `EXPECT_WORK=1 WORK_STRESS=1` 可运行 60 轮换装、整理、返回。旧媒体目录可用 `EXPECT_WORK=0 EXPECT_SCENE=1` 验证。
+- 开发覆盖按命令行、环境变量、同级目录的顺序选择。`-hAvatar` 对应 `AETHERIA_H_AVATAR`，`-c03Avatar` 对应 `AETHERIA_PACKAGE`，`-sceneRoot` 对应 `AETHERIA_H_SCENE_ROOT`，`-perchRoot` 对应 `AETHERIA_PERCH_ROOT`。侧栏单项路径沿用 `-avatarImage`、`-expandedAvatarImage` 和 `-expressionDir`。可用 `AETHERIA_ENABLE_SIDE_DOCK=0` 或 `AETHERIA_ENABLE_H_STAGE=0` 临时关闭对应能力。

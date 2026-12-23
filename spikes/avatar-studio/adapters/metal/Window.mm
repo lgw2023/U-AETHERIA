@@ -1178,6 +1178,21 @@ struct PulseFrame {
                !self->_stopped && !self->_paused;
     };
 #ifdef AETHERIA_SIDE_DOCK
+#ifdef AETHERIA_COMPANION
+    desktop.retireCompanion = ^{
+        // waitUntilExit pumps the run loop. Invalidate the render timer before
+        // detaching the H slot, including on a credential setup relaunch.
+        self->_stopped = YES;
+        [self->_timer invalidate];
+        [self->_skins detach];
+        [HNativeStage retireSnapshots];
+    };
+    desktop.companionStage = ^NSDictionary *{
+        HNativeStage *stage = self->_skins.stage;
+        return @{@"H01":@(stage != nil),@"scene":@(stage.fullScene),
+                 @"H9":@(stage.hasWork),@"peak":@(stage.scenePeak)};
+    };
+#endif
     desktop.dockStage = ^(DockStageAction action) {
         BOOL reduced = NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion;
 #ifdef AETHERIA_OPTIONAL_SKIN

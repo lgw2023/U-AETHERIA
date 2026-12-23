@@ -120,14 +120,21 @@ static DockMessage *message(NSString *text, BOOL user = NO) {
 @synthesize revoked = _revoked, deliver = _deliver, mutedUntil = _mutedUntil;
 @synthesize demoEnabled = _demoEnabled, suppressed = _suppressed;
 
-- (instancetype)initWithCompanion:(ProactiveCompanion *)companion audio:(AudioEngine *)audio {
+- (instancetype)initWithCompanion:(ProactiveCompanion *)companion audio:(AudioEngine *)audio images:(NSDictionary *)images {
     if (!(self = [super init])) return nil;
     _io = dispatch_queue_create("org.uaetheria.desktop.dock",DISPATCH_QUEUE_SERIAL);
     _companion = companion;
     _audio = audio;
     _drafts = [NSMutableDictionary dictionary];
     _messages = [NSMutableArray array];
-    _view = [[PerchView alloc] initWithImages:[NSUserDefaults.standardUserDefaults volatileDomainForName:NSArgumentDomain]];
+    _view = [[PerchView alloc] initWithImages:images];
+#ifdef AETHERIA_COMPANION
+    if (!_view.dualPose) return nil;
+    for (auto mood : {DockExpressionHappy, DockExpressionBlink, DockExpressionCurious})
+        if (![_view hasSlot:mood resting:NO]) return nil;
+    for (auto mood : {DockExpressionHappy, DockExpressionBlink, DockExpressionListening, DockExpressionThinking})
+        if (![_view hasSlot:mood resting:YES]) return nil;
+#endif
     return self;
 }
 
