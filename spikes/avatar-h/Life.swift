@@ -84,6 +84,8 @@ struct Life {
     var blinkCounts: (Int,Int) { (blink.count,blink.doubles) }
 
     // Wake before onset and stay at full cadence through the second opening.
+    // Wake before a scheduled blink even if neutral frames are coalesced.
+    var untilBlink: Double { max(0, blink.next-time-0.04) }
     var blinkWindow: Bool {
         blink.next-time <= 0.075 || time-blink.start < (blink.pair ? 0.60 : 0.27) || blink.pendingTouch
     }

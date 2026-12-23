@@ -29,6 +29,11 @@ static inline NSPoint companionOrigin(NSRect work, NSRect anchor, NSSize size) {
 - (void)interrupt;
 #ifdef NATIVE_DESKTOP
 @property(copy) void (^statusChanged)(NSDictionary *state);
+#ifdef AETHERIA_SIDE_DOCK
+@property(copy) BOOL (^dockPresent)(NSString *text, void (^complete)(NSString *action));
+@property(copy) BOOL (^dockVisible)(NSString *text, NSScreen *screen);
+@property(copy) void (^dockWithdraw)(void);
+#endif
 - (void)shortcutPause:(BOOL)pause status:(NSDictionary *)status;
 #endif
 - (void)openSettings;
