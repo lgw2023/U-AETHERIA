@@ -658,23 +658,35 @@ struct PulseFrame {
     // the elapsed time and its own fixed 120 Hz integration step.
     // A skipped tick neither publishes nor consumes input. Query the active
     // Space only on ticks that can actually advance the renderer.
-    const auto &stage = _motion.stage;
+    auto &stage = _motion.stage;
     bool poseOnly = !r->pool.file;
 #ifdef AETHERIA_OPTIONAL_SKIN
     poseOnly = poseOnly && !_skins.stage;
 #endif
-    bool neutral = poseOnly || (stage.index && t < stage.nextWalk && t < stage.blinkAt);
-    if (!first && neutral && !desktop.audio.reading && !_tap && ![_pointer hasPendingInput] &&
-        !_invitation && !_motion.changed && !_motion.waveRequested && _motion.invite == -1 &&
-        _event.type == Input::none && _motion.attention.phase == Attention::idle &&
-        !_motion.shown.touch && !_motion.shown.blink && !_motion.shown.face &&
+    bool standing = stage.index && stage.stride < 0 && stage.arm < 0 && stage.page < 0 &&
+        stage.workReply < 0 && stage.feedbackAt < 0 && stage.blendAt < 0 &&
+        stage.salute.tick < 0 && t < stage.nextWalk;
+    if (!first && !_hiddenAt && (poseOnly || standing) && !desktop.audio.reading &&
+        !_tap && ![_pointer hasPendingInput] && !_invitation && !_motion.changed &&
+        !_motion.waveRequested && _motion.invite == -1 && _event.type == Input::none &&
+        _motion.attention.phase == Attention::idle && !_motion.shown.touch && !_motion.shown.face &&
         !_motion.shown.open && _motion.shown.walk < 0 && _motion.shown.book < 0 &&
-        _motion.shown.wave < 0 && stage.workReply < 0 &&
-        (!_motion.active || ([_motion.packet[@"phase"] isEqual:@"idle"] && _motion.expiry() > wall())) &&
-        t - _motion.last < (poseOnly ? .32 : .075)) {
-        if (poseOnly && !_motion.active && t - _motion.last < .25)
-            _timer.fireDate = [NSDate dateWithTimeIntervalSinceNow:.05];
-        return;
+        _motion.shown.wave < 0 && (!_motion.active || ([_motion.packet[@"phase"] isEqual:@"idle"] &&
+                                                     _motion.expiry() > wall()))) {
+        double due = _motion.last + (poseOnly ? .32 : .4);
+        if (standing) {
+            // Wake for the start and end of the blink even across a long hold.
+            double blink = stage.blinkAt;
+            if (_motion.last >= blink) blink = min(blink + .22, _motion.last + 1./30);
+            due = min({due, blink, stage.nextWalk});
+        }
+        if (t < due) {
+            double wait = min(.05, due-t);
+            if (standing) stage.swing.heldUntil = t + .1;
+            if (!_motion.active && wait > 1./60)
+                _timer.fireDate = [NSDate dateWithTimeIntervalSinceNow:wait];
+            return;
+        }
     }
 #endif
     if (![self visible]) {

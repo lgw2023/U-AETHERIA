@@ -486,6 +486,14 @@ int main(int argc, char **argv) {
         for(int i=13;i<250;i++) driven=swing.sample(i/120.,.9);
         check(simd_all(simd_abs(driven)<.0001f),"sway settles");
         check(simd_all(swing.sample(500,-1)==0),"reset after suspension");
+        StageSwing held, regular;
+        held.sample(0,0);
+        regular.sample(0,0);
+        regular.sample(.2,.3);
+        held.heldUntil=.45;
+        check(simd_length(held.sample(.4,.6)-regular.sample(.4,.6)) < 1e-6,
+              "planned idle hold preserves fixed-step swing");
+        check(simd_all(held.sample(.8,-1)==0),"unplanned stall still resets swing");
         for (int i=0;i<4;i++) {
             Pose a,b;
             a.sway[i]=1;

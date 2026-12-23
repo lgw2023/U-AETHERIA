@@ -4,10 +4,15 @@
 struct StageSwing {
     simd_double4 position={}, velocity={};
     double previous=-1, remainder=0, pivot=0;
+    // The native idle scheduler renews this only while the app is ticking.
+    // Retain the suspension reset for an actual stall or a hidden window.
+    double heldUntil=-1;
 
     simd_float4 sample(double t, double head) {
         constexpr simd_double4 frequency={20,15,12,17}, damping={.48,.48,.54,.35}, gain={1.22,1.22,1,1.65};
-        if (previous<0 || t<previous || t-previous>.25) {
+        bool planned = t <= heldUntil && t-previous <= .5;
+        heldUntil = -1;
+        if (previous<0 || t<previous || (!planned && t-previous>.25)) {
             previous=t;
             position=simd_make_double4(head,head,head,head);
             velocity={};
