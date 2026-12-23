@@ -49,6 +49,12 @@ Release 的默认陪伴页提供「载入本机外观」。用系统照片选择
 
 Files 的系统文件交付在 iOS 26.5 Simulator 复现 `NSCocoaErrorDomain` 256，首期入口改为系统照片单选。原 Files 用例和夹具保留在 `UITests/Historical/LocalPortraitUITests.swift` 与 `scripts/local_portrait_fixtures.py`，原始验收结果见负责人补验决定。[PR #263 补验决定](https://github.com/lgw2023/U-AETHERIA/pull/263#issuecomment-7480253207)
 
+## 本机前台轻触反馈（IOS-17）
+
+陪伴页已经显示有效的本机图片时，轻触图片或点原生「打招呼」可触发约两秒的固定文字「本机固定互动：你好。」。同一反馈内重复触控不排队。暂停立即退休反馈，在本次进程的切页、前后台及换图期间仍保持暂停；恢复只解除暂停，需要新的主动触控。离页、失活、重新选择、保存和清除均退休当前反馈，不自动恢复过期内容。无图时不提供互动。固定文字与原生控件无需动画，减少动态时行为相同。
+
+该反馈不改变原画像素，不发送 Mock 对话、不改变角色权威、记忆、人格或权限，不写盘，也不加载额外素材。不把固定 UI 反馈算作角色真实表情或 Live2D 动作。原画存储规则与 IOS-16 一致，Pause 偏好只保留在本次进程。Release 专项新增 `LocalPortraitPhotosUITests/testLocalPortraitFeedbackIsExplicitAndProcessLocal`；实际原生结果以最终 PR 回执为准。
+
 ## 默认四页 Mock 的行为
 
 | 操作 | 结果 |

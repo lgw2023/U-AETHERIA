@@ -27,6 +27,10 @@ final class PreviewStore: ObservableObject {
 
     @Published private(set) var portraitOrigin: PortraitOrigin = .temporary
     private var portraitInForeground = true
+    @Published private(set) var portraitFeedback = LocalPortraitFeedback()
+    @Published private var portraitFeedbackVisible = false
+    private var portraitFeedbackTask: Task<Void, Never>?
+    private let feedbackLog = Logger(subsystem: "AetheriaPreview", category: "LocalPortraitFeedback")
     private let portraitStorage = LocalPortraitStorage()
     private var portraitRestore: Task<Void, Never>?
     private var portraitMutation: Task<Void, Never>?
@@ -73,8 +77,60 @@ final class PreviewStore: ObservableObject {
         return localPortrait.portrait != nil || localPortrait.isSelecting || savedPortrait != .empty
     }
 
+    private var portraitFeedbackAvailable: Bool {
+        portraitFeedbackVisible && sceneIsActive && portraitInForeground &&
+            localPortrait.portrait != nil && !localPortrait.isSelecting && canChoosePortrait
+    }
+
+    var canGreetLocalPortrait: Bool {
+        portraitFeedbackAvailable && portraitFeedback.isEnabled && portraitFeedback.activeToken == nil
+    }
+
+    var canTogglePortraitFeedback: Bool { portraitFeedbackAvailable }
+
+    func setPortraitFeedbackVisible(_ visible: Bool) {
+        portraitFeedbackVisible = visible
+        if !visible { retirePortraitFeedback() }
+    }
+
+    func greetLocalPortrait() {
+        guard canGreetLocalPortrait,
+              let token = portraitFeedback.begin(isAvailable: portraitFeedbackAvailable) else { return }
+        feedbackLog.notice("Local feedback accepted")
+        UIAccessibility.post(notification: .announcement, argument: "本机固定互动：你好。")
+        portraitFeedbackTask = Task { [weak self] in
+            do { try await Task.sleep(for: .seconds(2)) }
+            catch { return }
+            guard !Task.isCancelled, let self else { return }
+            if portraitFeedback.finish(token) {
+                portraitFeedbackTask = nil
+                feedbackLog.notice("Local feedback ended")
+            }
+        }
+    }
+
+    func toggleLocalPortraitFeedback() {
+        guard canTogglePortraitFeedback else { return }
+        if portraitFeedback.isEnabled {
+            retirePortraitFeedback()
+            portraitFeedback.setEnabled(false)
+        } else {
+            portraitFeedback.setEnabled(true)
+        }
+    }
+
+    private func retirePortraitFeedback() {
+        portraitFeedbackTask?.cancel()
+        portraitFeedbackTask = nil
+        if portraitFeedback.activeToken != nil {
+            portraitFeedback.retire()
+            feedbackLog.notice("Local feedback retired")
+        }
+    }
+
     func beginLocalPortraitSelection() -> UUID? {
         guard canChoosePortrait else { return nil }
+        retirePortraitFeedback()
         cancelLocalPortraitRead()
         cancelPortraitRestore()
         portraitOperation = .idle
@@ -139,6 +195,7 @@ final class PreviewStore: ObservableObject {
 
     func saveLocalPortrait() {
         guard canSavePortrait, let image = localPortrait.portrait else { return }
+        retirePortraitFeedback()
         cancelPortraitRestore()
         portraitOperation = .saving
         let available = UIApplication.shared.isProtectedDataAvailable
@@ -165,6 +222,7 @@ final class PreviewStore: ObservableObject {
 
     private func clearLocalPortrait(reporting message: String?) {
         guard portraitOperation != .clearing else { return }
+        retirePortraitFeedback()
         cancelLocalPortraitRead()
         cancelPortraitRestore()
         portraitMutation?.cancel()
@@ -202,6 +260,7 @@ final class PreviewStore: ObservableObject {
         if foreground {
             retryProtectedPortraitRestore()
         } else {
+            retirePortraitFeedback()
             cancelLocalPortraitRead()
             cancelPortraitRestore()
         }
@@ -355,6 +414,7 @@ final class PreviewStore: ObservableObject {
     func setSceneActive(_ active: Bool) {
         guard sceneIsActive != active else { return }
         sceneIsActive = active
+        if !active { retirePortraitFeedback() }
         portraitLog.notice("Scene active: \(active, privacy: .public)")
         if active { resumeDialogueIfPossible() }
         else { suspendDialogue(.background) }
