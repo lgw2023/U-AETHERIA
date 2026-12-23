@@ -130,6 +130,11 @@ void evidence(NSDictionary *body) {
 #ifdef AETHERIA_SIDE_DOCK
     DesktopDockBridge *_dock;
     BOOL _quickOnly;
+#ifdef AETHERIA_COMPANION
+    BOOL _freshProfile;
+    NSDictionary *_dockArt, *_lastCapabilities;
+    NSMenuItem *_quickMenu, *_dockMenu;
+#endif
 #endif
     ProactiveCompanion *_companion;
     NSString *_root, *_epoch, *_nonce, *_python, *_node, *_dsh, *_runtime, *_key;
@@ -163,7 +168,10 @@ void evidence(NSDictionary *body) {
     NSDictionary *env = NSProcessInfo.processInfo.environment;
     _root = env[@"AETHERIA_STATE"] ?: [NSHomeDirectory() stringByAppendingPathComponent:
                                        @"Library/Application Support/U-AETHERIA/Native/Core"];
-#ifdef AETHERIA_H_CANDIDATE
+#ifdef AETHERIA_COMPANION
+    if (!env[@"AETHERIA_STATE"])
+        _root = [NSHomeDirectory() stringByAppendingPathComponent:@"Library/Application Support/U-AETHERIA/Companion/Core"];
+#elif defined(AETHERIA_H_CANDIDATE)
     if (!env[@"AETHERIA_STATE"])
         _root = [NSHomeDirectory() stringByAppendingPathComponent:@"Library/Application Support/U-AETHERIA/H01/Core"];
 #endif
@@ -188,18 +196,42 @@ void evidence(NSDictionary *body) {
         lstat(_root.fileSystemRepresentation,&st) || !S_ISDIR(st.st_mode) || st.st_uid != getuid() ||
         (st.st_mode & 077) || ![fs isWritableFileAtPath:_root])
         startupError(@"请使用当前账户的可写私有目录，资料路径过长时请缩短路径。");
+#ifdef AETHERIA_COMPANION
+    _freshProfile = ![fs fileExistsAtPath:[_root stringByAppendingPathComponent:@"core.sqlite"]];
+#endif
     installCrashLog(_root);
     BOOL metal = MTLCreateSystemDefaultDevice() != nil;
     NSDictionary *trust = [NSBundle.mainBundle objectForInfoDictionaryKey:@"AetheriaAvatarTrust"];
     _stageRoot = stageRoot(resources,trust);
     NSString *message = @"当前设备不支持 Metal，仍可聊天。";
     NSString *active = nil;
-    if (metal) _package = verifiedStage(_root,_stageRoot,&message,&active,
+#ifdef AETHERIA_COMPANION
+    NSString *custom = [NSUserDefaults.standardUserDefaults volatileDomainForName:NSArgumentDomain][@"c03Avatar"]
+        ?: env[@"AETHERIA_PACKAGE"];
+    if (custom && metal && _stageRoot) @autoreleasepool {
+        NSData *pair = stagePair(stageBytes(custom,stageLimit),
+                                 stageBytes([custom stringByAppendingPathExtension:@"sig"],128));
+        NSData *payload = stagePayload(_stageRoot,pair);
+        if (payload && [self preflight:pair]) {
+            _package = stageHandle(payload);
+            active = stageID(payload);
+            message = @"指定的角色包已验签。";
+        } else message = @"指定的角色包未通过验证。";
+    }
+    if (!custom && metal)
+#else
+    if (metal)
+#endif
+        _package = verifiedStage(_root,_stageRoot,&message,&active,
         ^BOOL(NSData *pair){ return [self preflight:pair]; });
 #ifdef AETHERIA_H_CANDIDATE
+#ifdef AETHERIA_COMPANION
+    if (!custom && !_package && metal && _stageRoot) @autoreleasepool {
+#else
     if (!_package && metal && _stageRoot) {
-        NSString *folder = [NSBundle.mainBundle.bundlePath.stringByDeletingLastPathComponent
-                            stringByAppendingPathComponent:@"C03"];
+#endif
+        NSString *folder = [NSBundle.mainBundle.bundleURL.URLByDeletingLastPathComponent
+                            URLByAppendingPathComponent:@"C03"].path;
         _package = verifiedStage(folder,_stageRoot,&message,&active);
     }
     message = [@"启动时自动验证同目录的栖光 H01。可从菜单栏小鱼切换外观或纯聊天。\nQ 版备用包 · "
@@ -222,6 +254,15 @@ void evidence(NSDictionary *body) {
     }
     if ([trust[@"channel"] isEqual:@"acceptance"])
         _stageStatus = [@"本机验收版 · " stringByAppendingString:_stageStatus];
+#ifdef AETHERIA_COMPANION
+    // Finder starts locally without a modal key prompt. Explicit setup and
+    // the text service menu retain the existing consent flow.
+    if (!env[@"AETHERIA_OFFLINE"] &&
+        ![[NSUserDefaults.standardUserDefaults volatileDomainForName:NSArgumentDomain][@"configureDialogue"] boolValue]) {
+        OSStatus status;
+        _key = loadDialogueKey(_root,&status);
+    } else
+#endif
     _key = welcome(_root,_stageStatus,_offline,importPackage);
     return _package ? [NSString stringWithFormat:@"/dev/fd/%d",_package.fileDescriptor] : nil;
 }
@@ -255,6 +296,9 @@ void evidence(NSDictionary *body) {
     [_chat open];
 }
 #ifdef AETHERIA_SIDE_DOCK
+#ifdef AETHERIA_COMPANION
+#include "Companion.inc"
+#endif
 - (void)projectDock:(NSDictionary *)packet binding:(NSDictionary *)binding {
     if (packet) [_dock project:packet binding:binding];
     else [_dock resetProjection];
@@ -268,9 +312,19 @@ void evidence(NSDictionary *body) {
 }
 - (void)textService:(id)sender { [_chat openService:nil]; }
 - (void)installDock:(NSDictionary *)scope {
+#ifdef AETHERIA_COMPANION
+    if (_quickOnly || !_dockArt || !scope.count) return;
+#else
     if (_quickOnly || ![NSProcessInfo.processInfo.environment[@"AETHERIA_ENABLE_SIDE_DOCK"] isEqual:@"1"]) return;
+#endif
     if (_dock) return;
-    _dock = [[DesktopDockBridge alloc] initWithCompanion:_companion audio:_audio];
+#ifdef AETHERIA_COMPANION
+    _dock = [[DesktopDockBridge alloc] initWithCompanion:_companion audio:_audio images:_dockArt];
+    if (!_dock) { _quickOnly = YES; return; }
+#else
+    _dock = [[DesktopDockBridge alloc] initWithCompanion:_companion audio:_audio
+        images:[NSUserDefaults.standardUserDefaults volatileDomainForName:NSArgumentDomain]];
+#endif
     __weak Desktop *weak = self;
     _dock.stage = ^(DockStageAction action) { if (weak.dockStage) weak.dockStage(action); };
     _dock.openTextService = ^{ [weak textService:nil]; };
@@ -304,7 +358,11 @@ void evidence(NSDictionary *body) {
     // and replace the UI process so no old worker or NSTask retains it.
     [self finish];
     const char *exe = NSBundle.mainBundle.executablePath.fileSystemRepresentation;
+#ifdef AETHERIA_COMPANION
+    execl(exe,exe,"-configureDialogue","YES",(char *)nullptr);
+#else
     execl(exe,exe,(char *)nullptr);
+#endif
     startupError(@"密钥已清除。请重新打开应用。");
 }
 - (void)quit:(id)sender { [NSApp terminate:nil]; }
@@ -411,10 +469,26 @@ void evidence(NSDictionary *body) {
         }
     };
 #ifdef AETHERIA_SIDE_DOCK
+#ifdef AETHERIA_COMPANION
+    _dockArt = companionArt();
+    if (![NSProcessInfo.processInfo.environment[@"AETHERIA_OFFLINE"] boolValue] && !_key)
+        [_menu addItemWithTitle:@"重新启动并设置聊天密钥…"
+        action:@selector(configureDialogue:) keyEquivalent:@""].target = self;
+    _quickOnly = !_dockArt || (![NSProcessInfo.processInfo.environment[@"AETHERIA_ENABLE_SIDE_DOCK"] isEqual:@"1"] &&
+                              [NSUserDefaults.standardUserDefaults boolForKey:@"companionQuickChat"]);
+    [_menu addItemWithTitle:@"文字服务设置…" action:@selector(textService:) keyEquivalent:@""].target = self;
+    if (_dockArt) {
+        _dockMenu = [_menu addItemWithTitle:@"使用栖光侧栏" action:@selector(chooseDock:) keyEquivalent:@""];
+        _quickMenu = [_menu addItemWithTitle:@"切回快捷聊天" action:@selector(chooseQuick:) keyEquivalent:@""];
+        _dockMenu.target = _quickMenu.target = self;
+        [_menu itemAtIndex:0].title = @"打开聊天…";
+    }
+#else
     if ([NSProcessInfo.processInfo.environment[@"AETHERIA_ENABLE_SIDE_DOCK"] isEqual:@"1"]) {
         [_menu addItemWithTitle:@"文字服务设置…" action:@selector(textService:) keyEquivalent:@""].target = self;
         [_menu addItemWithTitle:@"本次切回快捷聊天" action:@selector(quickChat:) keyEquivalent:@""].target = self;
     }
+#endif
 #endif
     [self launch];
 #ifdef PET_INSTRUMENTATION
@@ -495,6 +569,9 @@ void evidence(NSDictionary *body) {
             self->_companion.binding = nil;
         }
         [self->_dock poll];
+#ifdef AETHERIA_COMPANION
+        [self updateCompanionStatus];
+#endif
 #endif
         [self->_companion poll];
         [self syncStatus];
@@ -543,7 +620,16 @@ void evidence(NSDictionary *body) {
                         // The first frame can precede the Host hello response.
                         for (int attempt = 0; attempt < 4 && !scope; ++attempt) {
                             if (attempt) usleep(200000);
+#ifdef AETHERIA_COMPANION
+                            NSDictionary *choices = post(@"chat_choices", @{});
+                            scope = choices[@"binding"];
+                            if (initial && self->_freshProfile && !scope.count && choices[@"owner_id"]) {
+                                scope = firstConversation(choices);
+                                break;
+                            }
+#else
                             scope = post(@"chat_choices", @{})[@"binding"];
+#endif
                         }
                         dispatch_async(dispatch_get_main_queue(), ^{
                             if (!self->_companion.binding && [self->_epoch isEqual:epoch])
@@ -552,7 +638,11 @@ void evidence(NSDictionary *body) {
                             if (!self->_finished && [self->_epoch isEqual:epoch] && scope.count)
                                 [self installDock:scope];
 #endif
+#ifdef AETHERIA_COMPANION
+                            if (initial && !self->_finished && [self->_epoch isEqual:epoch] && !scope.count)
+#else
                             if (initial && self->_bundled && !self->_offline && (!scope.count || !self->_package))
+#endif
                                 [self chat:nil];
                         });
                     });
@@ -579,6 +669,9 @@ void evidence(NSDictionary *body) {
 - (void)finish {
     if (_finished) return;
     _finished = YES;
+#ifdef AETHERIA_COMPANION
+    if (self.retireCompanion) self.retireCompanion();
+#endif
     [_audio stop];
     [_tick invalidate];
     if (_badges.parentWindow) [_panel removeChildWindow:_badges];

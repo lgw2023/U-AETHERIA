@@ -50,14 +50,15 @@ static NSArray *skinStamp(NSURL *url) {
     [menu addItemWithTitle:@"栖光场景" action:nil keyEquivalent:@""].submenu = scenes;
     for (NSArray *row in @[@[@"站立",@10], @[@"坐下",@12], @[@"阅读",@13], @[@"翻页",@15],
                            @[@"撤回翻页",@16], @[@"休息",@14], @[@"伸展",@70],
-                           @[@"向左走",@71], @[@"向右走",@72], @[@"停步",@74]]) {
+                           @[@"向左走",@71], @[@"向右走",@72], @[@"停步",@74],
+                           @[@"换工作装",@77], @[@"回日常装",@78], @[@"整理领口",@79]]) {
         NSMenuItem *item = [scenes addItemWithTitle:row[0] action:@selector(chooseScene:) keyEquivalent:@""];
         item.target = self;
         item.tag = [row[1] integerValue];
     }
 }
 - (BOOL)validateMenuItem:(NSMenuItem *)item {
-    return item.action != @selector(chooseScene:) || _stage.fullScene;
+    return item.action != @selector(chooseScene:) || (_stage.fullScene && (item.tag < 77 || _stage.hasWork));
 }
 #endif
 - (void)detach {
@@ -185,9 +186,11 @@ static NSArray *skinStamp(NSURL *url) {
     [looks addItem:NSMenuItem.separatorItem];
     [looks addItemWithTitle:@"导入 H01 签名包…" action:@selector(choose:) keyEquivalent:@""].target = self;
     _status = [looks addItemWithTitle:@"" action:nil keyEquivalent:@""];
-    _url = [NSBundle.mainBundle.bundleURL.URLByDeletingLastPathComponent
-            URLByAppendingPathComponent:@"qiguang-h01.avatar"];
-    [self toggle:nil];
+    NSString *override = [NSUserDefaults.standardUserDefaults volatileDomainForName:NSArgumentDomain][@"hAvatar"]
+        ?: NSProcessInfo.processInfo.environment[@"AETHERIA_H_AVATAR"];
+    _url = override ? [NSURL fileURLWithPath:override] :
+        [NSBundle.mainBundle.bundleURL.URLByDeletingLastPathComponent URLByAppendingPathComponent:@"qiguang-h01.avatar"];
+    if (![NSProcessInfo.processInfo.environment[@"AETHERIA_ENABLE_H_STAGE"] isEqual:@"0"]) [self toggle:nil];
 #ifdef PET_INSTRUMENTATION
     exerciseLooks(looks);
 #endif

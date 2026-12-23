@@ -8,7 +8,7 @@ void verifyDockRoutes(void);
 @class PerchPanel, ProactiveCompanion, AudioEngine;
 
 @interface DesktopDockBridge : NSObject <DockChatService, DockProactiveService>
-- (instancetype)initWithCompanion:(ProactiveCompanion *)companion audio:(AudioEngine *)audio;
+- (instancetype)initWithCompanion:(ProactiveCompanion *)companion audio:(AudioEngine *)audio images:(NSDictionary *)images;
 - (void)start:(NSDictionary *)scope;
 - (void)open;
 - (void)poll;

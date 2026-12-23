@@ -63,7 +63,7 @@ class NativeArtAudit(unittest.TestCase):
                     self.release.audit(self.app, self.digest)
 
     def test_extra_resources_and_renamed_payloads(self):
-        for name, data in [("copy.icns", b"icns-fixture"), ("idle.GIF", b""), ("extra.avatar", b""),
+        for name, data in [("copy.icns", b"icns-fixture"), ("idle.GIF", b""), ("work.BIN", b""), ("movie.MOV", b""), ("extra.avatar", b""),
                            ("pet.model3.json", b"{}"), ("pack.zip", b""), ("copy.dat", b"GIF89a"),
                            ("art.json", b"\x89PNG\r\n\x1a\n"), ("a", b"RIFF1234WEBP"),
                            ("b", b"C03METAL"), ("c", b"AVSTAGE2"), ("d", b"PK\x03\x04"),
@@ -74,3 +74,22 @@ class NativeArtAudit(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "unexpected artwork"):
                     self.release.audit(self.app, self.digest)
                 path.unlink()
+
+    def test_companion_shader_inventory(self):
+        res = self.icon.parent
+        (res/"build.json").write_text(json.dumps({"icon_sha256": self.digest, "appearance": "qiguang-companion"}))
+        for name, data in self.release.shaders("qiguang-companion").items():
+            (res/name).write_bytes(data)
+        self.release.audit(self.app)
+        for name in ("Body.metal", "extra.metal"):
+            path = res/name
+            original = path.read_bytes() if path.exists() else None
+            path.write_bytes(b"// unrelated")
+            with self.assertRaisesRegex(ValueError, "unexpected shader"):
+                self.release.audit(self.app)
+            path.unlink()
+            if original:
+                path.write_bytes(original)
+        (res/"Turn.metal").unlink()
+        with self.assertRaisesRegex(ValueError, "missing companion"):
+            self.release.audit(self.app)

@@ -8,6 +8,8 @@ import Metal
     #if NATIVE_SCENES
     private var scene: SceneSlot?
     @objc var fullScene: Bool { scene != nil }
+    @objc var hasWork: Bool { scene?.hybrid.hasWork ?? false }
+    @objc var wearingWork: Bool { scene?.hybrid.body.work ?? false }
     @objc var sceneEdge: Int { scene?.hybrid.edge ?? 0 }
     @objc var scenePose: Int { scene?.hybrid.state.rawValue ?? -1 }
     @objc var sceneVoice: Int {
@@ -53,7 +55,13 @@ import Metal
             let sig = try snapshot(file.appendingPathExtension("sig"),128)
             let pkg = try Package(bytes,signature:sig,trusted:buildPin)
             #if NATIVE_SCENES
-            if let path = ProcessInfo.processInfo.environment["AETHERIA_H_SCENE_ROOT"],
+            var location = ProcessInfo.processInfo.environment["AETHERIA_H_SCENE_ROOT"]
+            #if COMPANION
+            let args = UserDefaults.standard.volatileDomain(forName:UserDefaults.argumentDomain)
+            location = args["sceneRoot"] as? String ?? location ??
+                Bundle.main.bundleURL.deletingLastPathComponent().appendingPathComponent("scene").path
+            #endif
+            if let path = location,
                (path as NSString).isAbsolutePath,
                digest(bytes) == "c06bbfbdd041b3f1870350c4d00720ce5af85fd9604d5b6ad9492d56f01f552c",
                digest(buildPin) == "c0076fa5a542d3797371096ed1f730dc36acae1696e4eece77e02beffb0aabef" {

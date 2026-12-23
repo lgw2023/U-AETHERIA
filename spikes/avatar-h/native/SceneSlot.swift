@@ -88,7 +88,8 @@ final class SceneSlot {
     }
 
     func select(_ tag: Int) {
-        guard [10,12,13,14,15,16,70,71,72,74].contains(tag) else { return }
+        guard [10,12,13,14,15,16,70,71,72,74].contains(tag) ||
+              (hybrid.hasWork && (77...79).contains(tag)) else { return }
         command = tag
         next = 0
     }
@@ -154,7 +155,7 @@ final class SceneSlot {
             if tag != 16 {
                 goal = tag == 15 ? .read : Destination(rawValue:tag-10) ?? .stand
             }
-            hybrid.command(moving || tag < 70 ? tag : 74)
+            hybrid.command(moving || tag < 70 || tag >= 77 ? tag : 74)
         }
         if hybrid.edge == 9 { moving = false }
         let dt = entering || clock == 0 || t-clock > 1 ? 1.0/60 : max(0,t-clock)
@@ -173,7 +174,7 @@ final class SceneSlot {
         // No presentation claim while a movie, neutral transition or prior face is visible.
         let shown = hybrid.actor.affect
         invitation = signal.state == .invite && hybrid.edge == 0 && shown.plate == 2 ? shown.amount : 0
-        let still = quiet && !moving && hybrid.state == goal && hybrid.edge == 0 &&
+        let still = quiet && !moving && !hybrid.changing && hybrid.state == goal && hybrid.edge == 0 &&
             !hybrid.actor.reader.active && hybrid.state == .stand && expression == 1
         next = t + (still ? 0.8 : 0)
     }

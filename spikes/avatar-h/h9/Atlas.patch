@@ -1,9 +1,11 @@
 --- Atlas.swift
 +++ Atlas.swift
-@@ -86,0 +87,5 @@
+@@ -86,0 +87,7 @@
 +  var work = false
 +  var outfit = Data()
++  #if !NATIVE_SCENES
 +  var book:ReadingPass?
++  #endif
 +  private let workPipe:MTLRenderPipelineState
 +  private(set) var uploadPeak = 0
 @@ -128,0 +134,3 @@
