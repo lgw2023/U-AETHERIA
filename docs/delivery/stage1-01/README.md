@@ -1,5 +1,7 @@
 # 总装任务单 01 · Stage 1 基线与桥接前审查
 
+**主干双门禁与 H4 五类契约通过。#307 存在撤权缺口，#273 的 Release 预检未通过。** 两个 PR 保持独立，待总架构师评审。
+
 2026-12-23，macOS 26.5.1 (25F80)，Apple M4，16 GiB，arm64，Xcode 26.6 (17F113)，Node v26.3.0，Python 3.12.13，jsonschema 4.26.0，PyYAML 6.0.3。测试只用合成角色、消息、图片和本地模拟服务。三个工作树独立建立，两个 PR 均为 detached HEAD。报告分支只提交脱敏结果。
 
 | 对象 | 实测 SHA |
@@ -80,3 +82,31 @@ H 夹具由 verify-signed.sh 生成，18 个平面，纹理连同目标帧共 4,
 | 9 / 3 | 36.6 | 3.53 | 20.8 | 24.33 | 14.5 | 9.75 |
 
 九槽常驻物理占用中位数高 2.56 MiB，三次默认分配区 DIRTY + SWAPPED 中位数高约 0.51 MiB。中段 CG raster data 从 0.33 增至 1.30 MiB，CoreAnimation 从 0.39 增至 1.20 MiB。各类统计的取样时刻、计量方式不同，不能直接相加归因。两组退出均确认无残留窗口、快捷键、监视器及定时器，进程已结束。原始记录只留本机，脱敏数据见 [时序](perch-samples.csv) 和 [分类](perch-vmmap.csv)。
+
+## #273 · 独立 iOS 验收
+
+iOS 26.5 Simulator，合成 JPEG、PNG 及超限 PNG。首轮两种构建各有独立 iPhone 17 Pro，后续改用独立 iPhone 17 Pro Max 串行运行。未接入 #307。未做真机、VoiceOver 实听、跨设备或真实模型验收。
+
+| 入口 | 17 Pro | 17 Pro Max |
+| --- | --- | --- |
+| `clients/ios/scripts/validate.py` | 1，9829gqj_，Debug UI 29/31 | 0，wx3w_su6，Debug UI 31/31，原生回执与清理核对通过 |
+| `LocalPortraitFeedbackTests` | 0，5/5，未跳过 | 未另跑 |
+| Release `LocalPortraitPhotosUITests` | 65，4/5，轻触专项通过 | 65，2/5，轻触专项单跑仍为 65 |
+
+两轮 validate.py 的工作树均干净。退出码均为 0 的阶段包括 dialogue-contracts、core-bridge、renderer-python、renderer-node、renderer-browser、swift-package、core-network、history-network、search-network、conversation-network、management-network、reset-network、role-network、memory-network、persona-network、simulator-build。最后的 simulator-ui-tests 依次为 65 和 0。首轮 testCoreContextReset 键盘未隐藏，testCoreManagementNormal 新标题前保留旧文字。复跑只将外层阶段超时设为 4500 秒，31 项均按原断言通过，UI 用时约 2955 秒。
+
+Swift 包同名单测在 Mac 也通过 5/5。模拟器直接指定库 scheme 未配置 test action，退出 66。改用 AetheriaPreview-Package 后，独立探针 main.swift 与 @main 组合编译失败，退出 65。命令行追加 `OTHER_SWIFT_FLAGS=$(inherited) -parse-as-library` 后通过 5/5。未改被测源码。
+
+### Release 失败与补测
+
+- 17 Pro 首轮轻触后出现“你好”，随后恢复静息，前后像素一致。暂停期间禁用打招呼，切页和退后台后仍暂停。恢复后离页再返回时短反馈消失。替换和清空后复位，未增加 Mock 发送数。另一个冷启动布局用例在系统照片选择器等待关闭超时。
+- Pro Max 的冷启动布局用例通过。轻触后暂停控件未通过完整可见断言。冷启动替换用例在照片网格边界检查失败，之后的选择用例未见预期空状态。这些失败需要区分，后者可能受前一个用例已保存状态影响。
+- Pro Max 单跑轻触用例再次止于 LocalPortraitPhotosUITests.swift 第 259 行。原始测试连续 12 次拖动 40 点，录屏中滚动位置几乎未变。仓外仅对 UI 测试做诊断，保持 App 和 Packages 原样。按钮可命中，底边约 877.33 点，可见区底边 873 点。将最小拖动距离调至 120 点后控件完整可见。补测 testGateForeground 通过，反馈过程中退后台再返回恢复静息，暂停后结束进程再启动可再次互动。原流程随后在系统照片网格的矩形包含断言失败，补测组整体退出 65。
+- 在 17 Pro 上串行再跑时，轻触、冷启动布局、替换与清理三项通过。第四项重启后等待空状态超时，XCTest 在收集错误信息时超过 180 秒不再推进，结束本轮，退出 143。第五项未执行。各轮分别计数。
+- 在所有模拟器已关闭的情况下重启当前用户的模拟器启动助手和 CoreSimulator 服务。Pro Max 恢复启动后，额外照片网格诊断因模拟器拒绝创建安装暂存目录而受阻，直接安装也失败。未能验证边界容差假设。后续 17 Pro 启动停滞，未进入新一轮测试。两个挂起进程均已停止，未更改系统权限。三个专用模拟器已清理。
+
+**#273 暂不通过。** Debug 全套与反馈单测通过，17 Pro 两次通过轻触专项。原版 Release 套件尚无单轮 5/5，Pro Max 的暂停按钮可达性检查可复现失败。应先修正并复核滚动定位及照片选择测试，再对干净候选完整重跑。当前证据不能判定用户一定无法点击该按钮。证据索引为 Feedback3、Photos、Photos2、MaxFeedback、Extra、photos3，原始 xcresult 仅留本机。
+
+## 总装决策
+
+Stage 1.0 和 1.1 在指定主干通过。#307 的实时撤权、旧回调和回执归属仍需明确，#273 的 Release 交互验收未通过。提交总架构师评审，暂不进入 Stage 1.2 换载槽接入或 Stage 1.3 正式桥接。未合并、安装发行版或更改冻结边界。
