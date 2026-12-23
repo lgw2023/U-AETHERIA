@@ -28,6 +28,7 @@ typedef NS_ENUM(NSInteger, DockFeedback) {
 @property(nonatomic, copy) void (^endFocus)(void);
 @property(nonatomic, copy) NSString *soundName;
 @property(nonatomic) NSInteger focusSeconds;
+@property(nonatomic, copy) NSString *routeNotice;
 - (void)showStatus:(DockExpressionState)state;
 - (void)receiveOpening:(DockMessage *)message;
 @property(nonatomic, readonly) NSArray<DockAttachment *> *draftAttachments;

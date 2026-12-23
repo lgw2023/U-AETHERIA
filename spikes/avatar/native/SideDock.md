@@ -19,3 +19,20 @@ python3 -B spikes/avatar/native/verify_dock.py "$OUT/Aetheria" "$SIGNED_BASE" "$
 ```
 
 验证脚本使用合成九槽、隔离数据库及受管 Host 的模拟适配器。对话和搭话结束后，静置 22 秒，再连续观测 180 秒，每 5 秒采样。Desktop、Host、Core 分栏报告 phys_footprint 和进程生命周期峰值，逐进程上限 500 MiB。三进程合计静息 CPU 小于单核的 1.5%。纹理池上限仍为 24 MiB。最后核对退出、套接字与三个进程清理。
+
+## 专注、表情与在线回归
+
+开启专注后，完整栖光场景进入坐读。收起输入面板且连续静息约 50 秒后翻页。展开输入、对话、减少动态和休眠会暂停计时。提前结束回站，自然完成时伸展后回站。C03 和 FLOAT 只在空闲时接收本机动作。半身与基础姿态包保留原有表现。
+
+侧栏只读舞台已接纳的表情与记忆脉冲。星象图给每条已审核角色记忆保留一个星点。卡片中的模型说明当前文字服务，不能用作历史记忆的生成来源。菜单里的「文字服务设置」沿用快捷聊天的核准流程。未核准、配置变更、缺凭据和额度耗尽时停止发送。
+
+在仓库根运行以下专项。需要本机 Node、已有的锁定文字运行时依赖、独立签名的 H 基座与场景资源。每次指定新的仓外目录。桌面保持可见，系统减少动态关闭。脚本只向 IPv4 回环夹具发送合成内容，不继承登录会话的凭据。
+
+```sh
+AETHERIA_BUILD_SIDE_DOCK=1 AETHERIA_BUILD_H_SCENES=1 bash spikes/avatar-h/native/build.sh "$OUT" "$PIN" -DPET_INSTRUMENTATION
+python3 -B spikes/avatar/native/verify_dock_live.py "$OUT/Aetheria" "$SIGNED_BASE" "$LIVE_EVIDENCE" --scene "$RESOURCES"
+xcrun clang++ -std=c++20 -fobjc-arc -Wall -Werror -DAETHERIA_SIDE_DOCK -framework Foundation spikes/avatar-studio/adapters/metal/HostTests.mm -o "$OUT/HostTests"
+"$OUT/HostTests"
+```
+
+夹具先验证缺凭据拒绝，再对同一回环接收方审核并启用合成凭据。实际发出三次请求，分别用于分片标签、快捷键取消和流中停用。启动前仅预置合成历史、初始记忆和待审候选。打开星象图后由运行中的 Core 审核候选。专注计时使用真实时钟，62 秒用例覆盖一次自动翻页和自然完成。

@@ -2,8 +2,42 @@
 #import <Foundation/Foundation.h>
 #include "Motion.hpp"
 
+#ifdef AETHERIA_SIDE_DOCK
+static void focusTracks(bool floating) {
+    Motion m{};
+    if (floating) {
+        m.floating.rig = @{@"tracks":@{@"secondary":@[@[@"frame",@500,@NO,@0]]},
+                           @"period":@4, @"states":@{@"idle":@[@0,@0,@0,@1]}};
+        m.floating.hasInsets = true;
+    } else {
+        m.stage.index = @{@"work":@[@[@"frame",@500]], @"wave":@[@[@0]]};
+    }
+    Pose first, retry, middle, end, wave;
+    m.dockAction = Event::closeBook;
+    check(m.next(0,{},first) && m.next(.01,{},retry),"retry rejected frame");
+    check(floating ? [retry.frameKey isEqual:@"frame"] : retry.book==0 && retry.work,"read");
+    m.publish(retry,.01);
+    check(m.dockBook && m.dockAction==Event::normal && m.attention.phase==Attention::idle,"no pointer capture");
+    m.dockClosing = true;
+    m.next(.1,{},middle);
+    check(floating ? middle.frameKey!=nil : middle.book==0,"hold until boundary");
+    check(m.next(.52,{},end) && !end.frameKey && end.book<0,"release at boundary");
+    m.publish(end,.52);
+    check(!m.dockClosing && !m.dockBook,"no stale book");
+    m.dockAction = Event::wave;
+    check(m.next(1,{},wave) && (floating ? wave.salute==0 : wave.wave==0),"celebrate");
+    m.publish(wave,1);
+    check(!m.waveRequested && m.invite==-1 && m.contribution==0,"no invitation claim");
+}
+#endif
+
 int main() {
     @autoreleasepool {
+#ifdef AETHERIA_SIDE_DOCK
+        focusTracks(false);
+        focusTracks(true);
+        puts("PASS C03 and FLOAT focus publication, boundary and wave");
+#endif
         Motion m{};
         double now=floor(wall());
         NSDictionary *binding=@{@"core_epoch":@"0123456789abcdef0123456789abcdef",

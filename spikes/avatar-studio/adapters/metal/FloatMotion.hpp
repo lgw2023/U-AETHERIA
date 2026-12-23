@@ -50,6 +50,10 @@ struct FloatMotion {
             tap=-2;
         }
         if (!busy && !invited && pressed) {
+#ifdef AETHERIA_SIDE_DOCK
+            // Earlier float rigs have a greeting pose but no inset arm.
+            if (event.action==Event::wave && !hasInsets) { reaction=@"greet"; tap=t; }
+#endif
             if (event.action==Event::read) clip=@"primary";
             if (event.action==Event::closeBook) clip=@"secondary";
             if (event.action==Event::stroll) clip=@"stroll";

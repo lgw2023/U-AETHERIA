@@ -168,10 +168,14 @@ static NSRect safeArea(NSScreen *screen) {
     [self finishFade];
     [self syncSuppression];
     [_haptics play:NSHapticFeedbackPatternLevelChange];
+    if (_focusChanged) _focusChanged(YES, NO);
     [self refreshFocus];
 }
 
-- (void)endFocus {
+- (void)endFocus { [self finishFocus:NO]; }
+
+- (void)finishFocus:(BOOL)completed {
+    if (_focusDeadline && _focusChanged) _focusChanged(NO, completed);
     if (_automatic) { _automatic = NO; [self sound:0 chime:NO]; }
     [_focusTimer invalidate];
     _focusTimer = nil;
@@ -190,7 +194,7 @@ static NSRect safeArea(NSScreen *screen) {
     if (left <= 0) {
         NSString *span = _focusDuration < 60 ? [NSString stringWithFormat:@"%ld 秒",_focusDuration]
             : [NSString stringWithFormat:@"%ld 分钟",_focusDuration/60];
-        [self endFocus];
+        [self finishFocus:YES];
         if (_chime) [self sound:_scene chime:YES];
         _completion = [[DockWhisperItem alloc] initWithText:[span stringByAppendingString:@"专注完成，要不要起身喝口水？"] memory:nil];
         [self showWhisper:_completion];
@@ -1051,12 +1055,16 @@ static NSRect safeArea(NSScreen *screen) {
     [_preferences setBool:_perch.auraEnabled forKey:@"moodAura"];
 }
 
+- (void)textService:(id)sender { if (_openTextService) _openTextService(); }
+
 - (NSMenu *)perchMenu {
     NSMenu *menu = [[NSMenu alloc] initWithTitle:@""];
     BOOL shift = [_preferences boolForKey:@"hotKeyShift"];
     NSString *action = [NSString stringWithFormat:@"%@（%@）", _expanded ? @"收起对话" : @"展开对话",
                         shift ? @"⌃⌥⇧Space" : @"⌃⌥Space"];
     [menu addItemWithTitle:action action:@selector(toggleChat:) keyEquivalent:@""].target = self;
+    if (_openTextService)
+        [menu addItemWithTitle:@"文字服务设置…" action:@selector(textService:) keyEquivalent:@""].target = self;
     NSString *status = _hotKey ? @"已启用" : self.hotKeyEnabled ? @"被占用或不可用" : @"已关闭";
     NSMenuItem *item = [menu addItemWithTitle:[@"全局快捷键 · " stringByAppendingString:status]
         action:@selector(toggleHotKey:) keyEquivalent:@""];

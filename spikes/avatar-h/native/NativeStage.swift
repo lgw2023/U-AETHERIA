@@ -12,6 +12,10 @@ import Metal
     @objc var scenePose: Int { scene?.hybrid.state.rawValue ?? -1 }
     @objc var sceneFace: Int { scene?.expression ?? 0 }
     @objc var scenePeak: Int { scene?.peak ?? 0 }
+    @objc var focusReading: Bool {
+        get { scene?.hybrid.actor.reader.automaticPages == false }
+        set { scene?.hybrid.actor.reader.automaticPages = !newValue }
+    }
     @objc var scenePage: Double { scene?.hybrid.actor.reader.turn ?? 0 }
     @objc func selectScene(_ tag: Int) {
         scene?.select(tag)

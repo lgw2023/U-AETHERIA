@@ -1,12 +1,14 @@
 #import "Desktop.h"
 #ifdef AETHERIA_SIDE_DOCK
-#import "DesktopDockBridge.h"
 #ifdef PET_INSTRUMENTATION
 #import "../side-dock/PerchPanel.h"
 #import "../side-dock/PerchView.h"
 #import "../side-dock/DockChatView.h"
 #import "../side-dock/DockWhisperPanel.h"
+#import "../side-dock/DockConstellation.h"
+#import <QuartzCore/QuartzCore.h>
 @interface DockChatView (Exercise)
+- (void)submit;
 - (void)selectTab:(NSButton *)sender;
 @end
 #endif
@@ -253,6 +255,10 @@ void evidence(NSDictionary *body) {
     [_chat open];
 }
 #ifdef AETHERIA_SIDE_DOCK
+- (void)projectDock:(NSDictionary *)packet binding:(NSDictionary *)binding {
+    if (packet) [_dock project:packet binding:binding];
+    else [_dock resetProjection];
+}
 - (void)quickChat:(id)sender {
     [_companion interrupt];
     _quickOnly = YES;
@@ -260,11 +266,14 @@ void evidence(NSDictionary *body) {
     _dock = nil;
     [_chat open];
 }
+- (void)textService:(id)sender { [_chat openService:nil]; }
 - (void)installDock:(NSDictionary *)scope {
     if (_quickOnly || ![NSProcessInfo.processInfo.environment[@"AETHERIA_ENABLE_SIDE_DOCK"] isEqual:@"1"]) return;
     if (_dock) return;
     _dock = [[DesktopDockBridge alloc] initWithCompanion:_companion];
     __weak Desktop *weak = self;
+    _dock.stage = ^(DockStageAction action) { if (weak.dockStage) weak.dockStage(action); };
+    _dock.openTextService = ^{ [weak textService:nil]; };
     _dock.fallback = ^{ [weak quickChat:nil]; };
     [_dock start:scope];
 }
@@ -403,6 +412,7 @@ void evidence(NSDictionary *body) {
     };
 #ifdef AETHERIA_SIDE_DOCK
     if ([NSProcessInfo.processInfo.environment[@"AETHERIA_ENABLE_SIDE_DOCK"] isEqual:@"1"]) {
+        [_menu addItemWithTitle:@"文字服务设置…" action:@selector(textService:) keyEquivalent:@""].target = self;
         [_menu addItemWithTitle:@"本次切回快捷聊天" action:@selector(quickChat:) keyEquivalent:@""].target = self;
     }
 #endif
@@ -414,6 +424,7 @@ void evidence(NSDictionary *body) {
 #ifdef PET_INSTRUMENTATION
 #ifdef AETHERIA_SIDE_DOCK
 #include "DockExercise.inc"
+#include "DockLiveExercise.inc"
 #endif
 #include "Exercise.inc"
 #endif
@@ -448,6 +459,10 @@ void evidence(NSDictionary *body) {
         child[@"AETHERIA_SESSION_BYOK"] = @"1";
         _key = nil;
     }
+#if defined(PET_INSTRUMENTATION) && defined(AETHERIA_SIDE_DOCK)
+    if (!_bundled && [env[@"NATIVE_EXERCISE"] isEqual:@"dock-live"])
+        child[@"AETHERIA_DOCK_FIXTURE_KEY"] = @"synthetic-m0";
+#endif
     child[@"AETHERIA_DESKTOP_PID"] = @(getpid()).stringValue;
     child[@"AETHERIA_HOST_PARENT_PIPE"] = @"1";
     child[@"AETHERIA_DEV_METAL_DESKTOP"] = _token;

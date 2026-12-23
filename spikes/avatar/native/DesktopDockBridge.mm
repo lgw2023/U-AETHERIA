@@ -25,6 +25,66 @@
 static NSString *string(id value) { return [value isKindOfClass:NSString.class] ? value : @""; }
 static NSDictionary *map(id value) { return [value isKindOfClass:NSDictionary.class] ? value : @{}; }
 static NSArray *rows(id value) { return [value isKindOfClass:NSArray.class] ? value : @[]; }
+// Keep only local display strings. Neither the grant nor the endpoint is UI metadata.
+static NSString *routeNotice(NSDictionary *route) {
+    if ([route[@"mode"] isEqual:@"synthetic"]) return nil;
+    static NSDictionary *issues = @{
+        @"unconfigured":@"未配置文字服务", @"approval_required":@"请核准接收范围",
+        @"credential_missing":@"缺少本机凭据", @"credential_source_mismatch":@"凭据来源不匹配",
+        @"configuration_changed":@"配置已变更", @"invalid_configuration":@"配置无效",
+        @"disabled":@"文字服务已停用", @"route_disabled_or_changed":@"服务已停用或变更",
+        @"natural_chat_required":@"请重新核准文字服务", @"authentication":@"凭据验证失败"
+    };
+    NSString *issue = issues[string(route[@"status"])] ?: issues[string(route[@"runtime"])];
+    if (issue) return issue;
+    if (![route[@"model"] isEqual:@"deepseek-flash"] || ![route[@"provider"] isEqual:@"deepseek-official"] ||
+        ![route[@"reply_schema"] isEqual:@"natural_chat_v1"] ||
+        ![@[@"local_fixture",@"live"] containsObject:string(route[@"mode"])]) return @"未核准文字服务";
+    NSNumber *remaining = route[@"remaining_calls"];
+    if (![remaining isKindOfClass:NSNumber.class] ||
+        CFGetTypeID((__bridge CFTypeRef)remaining) == CFBooleanGetTypeID()) return @"额度待核实";
+    if (remaining.integerValue <= 0) return @"本次额度已用完";
+    return [route[@"runtime"] isEqual:@"ready"] && [route[@"route_ready"] isEqual:@YES]
+        ? nil : @"文字服务未就绪";
+}
+
+static NSString *routeModel(NSDictionary *route) {
+    if ([route[@"mode"] isEqual:@"synthetic"] || [route[@"mode"] isEqual:@"local_fixture"])
+        return @"本机模拟";
+    return routeNotice(route) ? @"未启用" : @"deepseek-flash";
+}
+
+#ifdef PET_INSTRUMENTATION
+void verifyDockRoutes(void) {
+    NSDictionary *cases = @{@"unconfigured":@"未配置", @"approval_required":@"核准",
+        @"credential_missing":@"凭据", @"configuration_changed":@"变更", @"disabled":@"停用"};
+    for (NSString *status in cases) {
+        NSDictionary *blocked = @{@"status":status, @"remaining_calls":@0};
+        NSCAssert([routeNotice(blocked) containsString:cases[status]] &&
+                  [routeModel(blocked) isEqual:@"未启用"], @"refusal precedes quota");
+    }
+    NSMutableDictionary *live = [@{@"mode":@"live", @"provider":@"deepseek-official",
+        @"model":@"deepseek-flash", @"reply_schema":@"natural_chat_v1", @"status":@"route_ready",
+        @"runtime":@"ready", @"route_ready":@YES, @"remaining_calls":@1} mutableCopy];
+    NSCAssert(!routeNotice(live) && [routeModel(live) isEqual:@"deepseek-flash"], @"authorized route");
+    live[@"remaining_calls"] = @0;
+    NSCAssert([routeNotice(live) containsString:@"额度"], @"quota");
+    live[@"remaining_calls"] = @1;
+    [live removeObjectForKey:@"model"];
+    NSCAssert(routeNotice(live) && [routeModel(live) isEqual:@"未启用"], @"no fallback");
+}
+#endif
+
+static NSString *routeMessage(NSString *notice) {
+    return [notice stringByAppendingString:@"。请从菜单打开「文字服务设置」，核对并启用 deepseek-flash。"];
+}
+
+static NSDictionary *observed(NSDictionary *scope) {
+    NSMutableDictionary *request = [scope mutableCopy];
+    request[@"observe_service"] = @YES;
+    return post(@"chat_snapshot",request);
+}
+
 static DockMessage *message(NSString *text, BOOL user = NO) {
     return [[DockMessage alloc] initWithText:text fromUser:user memory:nil];
 }
@@ -43,7 +103,12 @@ static DockMessage *message(NSString *text, BOOL user = NO) {
     NSString *_lastQuery;
     NSNumber *_bindingGeneration;
     NSUInteger _generation, _archiveGeneration;
-    BOOL _reading, _ended;
+    BOOL _reading, _ended, _refreshPending, _focusing, _activePhase;
+    double _pageAt;
+    NSTimer *_lease;
+    NSDictionary *_presentation;
+    long long _sequence;
+    NSString *_model;
     DesktopDockTurn *_turn;
     DockWhisperItem *_invitation;
     void (^_completion)(NSString *);
@@ -88,8 +153,12 @@ static DockMessage *message(NSString *text, BOOL user = NO) {
     DockRuntimeServices *services = [[DockRuntimeServices alloc] initWithChat:self proactive:self
         voice:[DockMockVoiceInputService new]];
     _panel = [[PerchPanel alloc] initWithPerch:_view preferences:prefs services:services];
-    [_panel present];
     __weak DesktopDockBridge *weak = self;
+    _panel.focusChanged = ^(BOOL active, BOOL completed) {
+        [weak focus:active completed:completed];
+    };
+    _panel.openTextService = _openTextService;
+    [_panel present];
     _companion.dockPresent = ^BOOL(NSString *text, void (^complete)(NSString *)) {
         DesktopDockBridge *dock = weak;
         if (!dock.available || !dock.deliver) return NO;
@@ -122,7 +191,75 @@ static DockMessage *message(NSString *text, BOOL user = NO) {
                            receipt == DockWhisperSuppressed ? @"suppressed" : @"closed");
 }
 
+- (void)focus:(BOOL)active completed:(BOOL)completed {
+    _focusing = active;
+    _pageAt = NSProcessInfo.processInfo.systemUptime + 50;
+    if (_stage) _stage(active ? DockStageRead : completed ? DockStageComplete : DockStageEnd);
+}
+
+- (void)releaseMood {
+    [_lease invalidate];
+    _lease = nil;
+    _activePhase = NO;
+    _view.projectedMood = nil;
+}
+
+- (void)resetProjection {
+    [self releaseMood];
+    _presentation = nil;
+    _sequence = 0;
+}
+
+// Main thread, after Motion.acceptBound. Never publish or acknowledge a frame here.
+- (void)project:(NSDictionary *)packet binding:(NSDictionary *)binding {
+    if (!_ready || _ended || ![binding[@"core_epoch"] isEqual:_version[2]]) return;
+    if (![_presentation isEqual:binding]) {
+        [self resetProjection];
+        _presentation = [binding copy];
+    }
+    long long sequence = [packet[@"sequence"] longLongValue];
+    if (sequence <= _sequence) return;
+    _sequence = sequence;
+    NSString *phase = packet[@"phase"];
+    BOOL active = ![phase isEqual:@"idle"];
+    if (active && !_activePhase && _stage) {
+        _pageAt = NSProcessInfo.processInfo.systemUptime + 50;
+        _stage(DockStageConversation);
+    }
+    _activePhase = active;
+    static NSDictionary *moods = @{
+        @"happy":@(DockExpressionHappy), @"warm_laugh":@(DockExpressionHappy),
+        @"shy":@(DockExpressionHappy), @"surprised":@(DockExpressionCurious),
+        @"serious":@(DockExpressionThinking), @"pout":@(DockExpressionThinking),
+        @"annoyed":@(DockExpressionThinking), @"sad":@(DockExpressionListening),
+        @"comfort":@(DockExpressionListening), @"neutral":@(DockExpressionNeutral)
+    };
+    NSNumber *mood = moods[string(packet[@"turnExpression"])];
+    if (!mood && active) mood = @([phase isEqual:@"thinking"] ? DockExpressionThinking : DockExpressionListening);
+    [_lease invalidate];
+    _lease = nil;
+    _view.projectedMood = mood;
+    if (mood) {
+        NSDate *expiry = [NSDate dateWithTimeIntervalSince1970:[packet[@"expires_at"] doubleValue]/1000];
+        __weak DesktopDockBridge *weak = self;
+        _lease = [[NSTimer alloc] initWithFireDate:expiry interval:0 repeats:NO block:^(NSTimer *) {
+            [weak releaseMood];
+        }];
+        [NSRunLoop.mainRunLoop addTimer:_lease forMode:NSRunLoopCommonModes];
+    }
+    if ([packet[@"memoryCommittedPulse"] boolValue]) {
+        [_view remembered];
+        [self closeArchive];
+        if (_view.chat.browsing) {
+            if (_reading) _refreshPending = YES;
+            else [self refresh];
+        }
+    }
+}
+
 - (void)clearBinding {
+    [_panel endFocus];
+    [self resetProjection];
     _ready = NO;
     ++_generation;
     [_turn cancel];
@@ -173,6 +310,7 @@ static DockMessage *message(NSString *text, BOOL user = NO) {
 - (NSArray *)initialMessages { return [_messages copy]; }
 - (void)closeArchive {
     ++_archiveGeneration;
+    _refreshPending = NO;
     _links = nil;
     _lastCards = nil;
     _lastQuery = nil;
@@ -198,6 +336,8 @@ static DockMessage *message(NSString *text, BOOL user = NO) {
 - (BOOL)bind:(NSString *)identifier {
     if (!_ready || !_owner || _ended) return NO;
     [_turn cancel];
+    [_panel endFocus];
+    [self resetProjection];
     [_companion interrupt];
     [_panel withdrawWhisper];
     _ready = NO;
@@ -241,6 +381,14 @@ static DockMessage *message(NSString *text, BOOL user = NO) {
 
 - (void)poll {
     if (_ready && _panel.expanded) [self refresh];
+    if (!_ready || !_focusing) return;
+    double now = NSProcessInfo.processInfo.systemUptime;
+    if (_turn || _activePhase || _panel.expanded || _view.chat.streaming || _view.motionPaused || _invitation)
+        _pageAt = now + 50;
+    else if (now >= _pageAt) {
+        _pageAt = now + 50;
+        if (_stage) _stage(DockStagePage);
+    }
 }
 
 - (void)refresh {
@@ -254,7 +402,7 @@ static DockMessage *message(NSString *text, BOOL user = NO) {
     NSString *query = _view.chat.memoryQuery ?: @"";
     dispatch_async(_io, ^{
         NSDictionary *choices = initial ? post(@"chat_choices",@{}) : nil;
-        NSDictionary *snapshot = post(@"chat_snapshot",scope);
+        NSDictionary *snapshot = observed(scope);
         NSMutableArray *cards = [NSMutableArray array];
         if (memory && snapshot[@"binding_generation"] && !snapshot[@"error"]) {
             NSMutableDictionary *body = [scope mutableCopy];
@@ -280,6 +428,16 @@ static DockMessage *message(NSString *text, BOOL user = NO) {
                 return;
             }
             if (initial) [self connected:choices snapshot:snapshot];
+            NSDictionary *route = map(snapshot[@"route"]);
+            NSString *notice = routeNotice(route);
+            self->_view.chat.routeNotice = notice;
+            NSString *model = routeModel(route);
+            if (![model isEqual:self->_model]) self->_lastCards = nil;
+            self->_model = model;
+            if (self->_refreshPending) {
+                self->_refreshPending = NO;
+                if (self->_view.chat.browsing) [self refresh];
+            }
             if (memory && archive == self->_archiveGeneration && self->_view.chat.browsing && [self->_view.chat.memoryQuery isEqual:query])
                 [self showCards:cards];
         });
@@ -328,7 +486,7 @@ static DockMessage *message(NSString *text, BOOL user = NO) {
         NSString *content = string(row[@"content"]);
         if (!content.length || ![row[@"status"] isEqual:@"active"]) continue;
         NSString *type = string(row[@"memory_type"]);
-        DockTechDetail *detail = [[DockTechDetail alloc] initWithModel:@"本机记忆" route:@"Core" persona:type];
+        DockTechDetail *detail = [[DockTechDetail alloc] initWithModel:_model route:@"当前文字服务" persona:type];
         DockMemoryCard *card = [[DockMemoryCard alloc] initWithTitle:content body:content
             source:[NSString stringWithFormat:@"角色记忆 · %@ · v%@",type,row[@"version"]] detail:detail];
         // memory_search intentionally omits source rows. Never invent a message index.
@@ -357,6 +515,7 @@ static DockMessage *message(NSString *text, BOOL user = NO) {
     [_companion interrupt];
     [self saveDraft:@""];
     _turn = turn;
+    _pageAt = NSProcessInfo.processInfo.systemUptime + 50;
     [_messages addObject:[[DockMessage alloc] initWithText:prompt fromUser:YES memory:nil attachments:attachments]];
     NSMutableString *text = [prompt mutableCopy];
     for (DockAttachment *attachment in attachments) {
@@ -379,17 +538,36 @@ static DockMessage *message(NSString *text, BOOL user = NO) {
         dispatch_async(dock->_io, ^{ post(@"chat_cancel",cancel); });
     };
     dispatch_async(_io, ^{
+        NSDictionary *snapshot = observed(scope);
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (turn != self->_turn) return;
+            if (![self authorized:snapshot]) { [self invalidate]; return; }
+            NSString *notice = routeNotice(map(snapshot[@"route"]));
+            self->_view.chat.routeNotice = notice;
+            if (notice) [self finish:turn text:routeMessage(notice)];
+            else {
+                if (self.stage) self.stage(DockStageConversation);
+                [self submit:turn body:body scope:scope];
+            }
+        });
+    });
+    return turn;
+}
+
+- (void)submit:(DesktopDockTurn *)turn body:(NSDictionary *)body scope:(NSDictionary *)scope {
+    dispatch_async(_io, ^{
         NSDictionary *r = post(@"chat_submit",body);
+        NSDictionary *latest = [r[@"submitted"] isEqual:turn.operation] ? nil : observed(scope);
+        NSString *notice = latest[@"route"] ? routeNotice(map(latest[@"route"])) : nil;
         dispatch_async(dispatch_get_main_queue(), ^{
             if (turn != self->_turn) return;
             if (![r[@"submitted"] isEqual:turn.operation]) {
-                [self finish:turn text:@"未确认发送，请在快捷聊天中核对。"];
+                [self finish:turn text:notice ? routeMessage(notice) : @"未确认发送，请在快捷聊天中核对。"];
                 return;
             }
             [self follow:turn];
         });
     });
-    return turn;
 }
 
 - (void)finish:(DesktopDockTurn *)turn text:(NSString *)text {
@@ -411,6 +589,7 @@ static DockMessage *message(NSString *text, BOOL user = NO) {
         dispatch_async(dispatch_get_main_queue(), ^{
             if (turn != self->_turn) return;
             if (![self authorized:snapshot]) { [self invalidate]; return; }
+            NSString *notice = routeNotice(map(snapshot[@"route"]));
             NSDictionary *current = map(snapshot[@"current"]), *stream = map(snapshot[@"stream"]);
             for (NSDictionary *row in rows(map(snapshot[@"page"])[@"items"])) {
                 if (![row[@"operation"] isEqual:turn.operation]) continue;
@@ -419,7 +598,8 @@ static DockMessage *message(NSString *text, BOOL user = NO) {
                     return;
                 }
                 if ([row[@"kind"] isEqual:@"terminal"]) {
-                    [self finish:turn text:[row[@"state"] isEqual:@"cancelled"] ? @"已取消回复" : @"本轮已结束，请核对会话。"];
+                    NSString *reason = [row[@"state"] isEqual:@"cancelled"] ? @"已取消回复" : @"本轮已结束，请核对会话。";
+                    [self finish:turn text:notice ? routeMessage(notice) : reason];
                     return;
                 }
             }
@@ -439,7 +619,7 @@ static DockMessage *message(NSString *text, BOOL user = NO) {
             }
             NSString *state = string(map(snapshot[@"receipt"])[@"state"]);
             if ([@[@"failed",@"cancelled",@"unknown",@"not_found",@"completed"] containsObject:state]) {
-                [self finish:turn text:@"本轮已结束，请在快捷聊天中核对。"];
+                [self finish:turn text:notice ? routeMessage(notice) : @"本轮已结束，请在快捷聊天中核对。"];
                 return;
             }
             dispatch_after(dispatch_time(DISPATCH_TIME_NOW,150*NSEC_PER_MSEC),dispatch_get_main_queue(), ^{
