@@ -1,5 +1,21 @@
 import Foundation
 import Metal
+import CryptoKit
+
+// Cold wardrobe and page data must survive a source replacement, but do
+// not need dirty, anonymous pages between uploads. Map our own unlinked
+// snapshot, never the mutable sibling file. Fall back to the verified bytes
+// if temporary storage is unavailable.
+func coldStorage(_ data: Data) -> Data {
+    guard data.count >= 256*1024, let file = tmpfile() else { return data }
+    defer { fclose(file) }
+    let size = data.count
+    let written = data.withUnsafeBytes { fwrite($0.baseAddress, 1, size, file) }
+    guard written == size, fflush(file) == 0,
+          let address = mmap(nil, size, PROT_READ, MAP_PRIVATE, fileno(file), 0),
+          address != MAP_FAILED else { return data }
+    return Data(bytesNoCopy: address, count: size, deallocator: .unmap)
+}
 
 // One renderer owns the signed face, seated/standing wardrobe and video decoder.
 // The window supplies one command at a time. Never keep a second H01 renderer.
@@ -23,17 +39,38 @@ final class SceneSlot {
 
     // Approved V01–V17, V05 page atlas and stool. No executable or shader is
     // read from this directory. The independent package issuers are pinned too.
+    private static func mediaDigest(_ file: URL, _ cap: Int) throws -> String {
+        let fd = open(file.path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
+        guard fd >= 0 else { throw Failure("missing scene media") }
+        defer { close(fd) }
+        var info = stat()
+        try require(fstat(fd, &info) == 0 && info.st_mode & S_IFMT == S_IFREG &&
+                    info.st_size > 0 && info.st_size <= cap, "invalid scene media")
+        var hash = SHA256(), total = 0
+        var bytes = [UInt8](repeating: 0, count: min(cap, 256*1024))
+        while true {
+            let count = bytes.withUnsafeMutableBytes { read(fd, $0.baseAddress, $0.count) }
+            if count == 0 { break }
+            if count < 0 && errno == EINTR { continue }
+            total += count
+            try require(count > 0 && total <= info.st_size, "scene media changed")
+            bytes.withUnsafeBytes { hash.update(bufferPointer: UnsafeRawBufferPointer(rebasing: $0[..<count])) }
+        }
+        try require(total == info.st_size, "short scene media")
+        return hash.finalize().map { String(format: "%02x", $0) }.joined()
+    }
+
     private static func validateMedia(_ root: URL) throws {
         var inventory = Data()
         for n in 1...17 where n != 5 {
             for ext in ["json","mov"] {
                 let name = String(format:"V%02d.",n) + ext
-                let bytes = try snapshot(root.appendingPathComponent(name),ext == "mov" ? 12*MiB : 4096)
-                inventory.append(contentsOf:digest(bytes).utf8)
+                let hash = try mediaDigest(root.appendingPathComponent(name),ext == "mov" ? 12*MiB : 4096)
+                inventory.append(contentsOf:hash.utf8)
             }
         }
         for name in ["V05.bin","stool.bin"] {
-            inventory.append(contentsOf:digest(try snapshot(root.appendingPathComponent(name),7*MiB)).utf8)
+            inventory.append(contentsOf:try mediaDigest(root.appendingPathComponent(name),7*MiB).utf8)
         }
         try require(digest(inventory) == "aa67d58443db35280751d233fbe76005b1ea6000fd65bdce2e9ab97d59b4ddac","scene media revision")
     }
@@ -52,7 +89,8 @@ final class SceneSlot {
             player.turn = try TurnPass(player,turn)
             return player
         }
-        let data = try Atlas.read(art(4),pin(4),art(3))
+        malloc_zone_pressure_relief(nil, 0)
+        let data = coldStorage(try Atlas.read(art(4),pin(4),art(3)))
         let body = try Wardrobe(player,data,Seat(art(5),pin(5)))
         hybrid = try Hybrid(player,body,root)
         let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat:.bgra8Unorm,

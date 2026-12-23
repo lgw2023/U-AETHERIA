@@ -127,7 +127,9 @@ static DockMessage *message(NSString *text, BOOL user = NO) {
     _audio = audio;
     _drafts = [NSMutableDictionary dictionary];
     _messages = [NSMutableArray array];
-    _view = [[PerchView alloc] initWithImages:images];
+    CGFloat scale = 2;
+    for (NSScreen *screen in NSScreen.screens) scale = MAX(scale,screen.backingScaleFactor);
+    _view = [[PerchView alloc] initWithImages:images displayScale:scale];
 #ifdef AETHERIA_COMPANION
     if (!_view.dualPose) return nil;
     for (auto mood : {DockExpressionHappy, DockExpressionBlink, DockExpressionCurious})

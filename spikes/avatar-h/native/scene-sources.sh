@@ -22,6 +22,7 @@ apply_variant Hybrid h7c/hybrid/Hybrid.swift h8b/Hybrid.patch
 apply_variant Hybrid "$scene/Hybrid.swift" native/WorkBridge.patch
 # Never compile Metal source from the private media directory.
 sed -i '' 's/dir.appendingPathComponent("Bridge.metal")/Bundle.main.resourceURL!.appendingPathComponent("Bridge.metal")/' "$scene/Hybrid.swift"
+patch -s -F 0 -d "$scene" -p0 < native/Libraries.patch
 cat Stage.metal h6/Face.metal h7/Skin.metal > "$out/H6.metal"
 {
     cat Stage.metal

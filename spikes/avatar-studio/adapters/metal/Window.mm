@@ -641,27 +641,41 @@ struct PulseFrame {
 #ifdef AETHERIA_OPTIONAL_SKIN
     if (_skins.stage) {
         first = _motion.last < 0;
-        if (!desktop.audio.reading && !_skins.stage.mouth && !_motion.changed &&
+        if (!first && !_tap && !desktop.audio.reading && !_skins.stage.mouth && !_motion.changed &&
             _event.type == Input::none && ![_pointer hasPendingInput] &&
             _skins.stage.reduced == NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion &&
-            now < _skins.stage.nextFrame) return;
+            now < _skins.stage.nextFrame) {
+            // Keep pointer hit testing responsive while the stage holds a frame.
+            double wait = min(1./15, _skins.stage.nextFrame - now);
+            if (wait > 1./60) _timer.fireDate = [NSDate dateWithTimeIntervalSinceNow:wait];
+            return;
+        }
     }
 #endif
     double t = first ? 0 : now - _origin;
 #ifdef NATIVE_DESKTOP
-    // Coalesce only neutral micro-motion submissions. Keep sampling input,
-    // blinks, all tracks and leases at the original rate. Swing still uses
+    // Coalesce only neutral micro-motion submissions. Swing still uses
     // the elapsed time and its own fixed 120 Hz integration step.
     // A skipped tick neither publishes nor consumes input. Query the active
     // Space only on ticks that can actually advance the renderer.
     const auto &stage = _motion.stage;
-    if (!desktop.audio.reading && !_tap && ![_pointer hasPendingInput] && stage.index && !_invitation && !_motion.changed && !_motion.waveRequested &&
+    bool poseOnly = !r->pool.file;
+#ifdef AETHERIA_OPTIONAL_SKIN
+    poseOnly = poseOnly && !_skins.stage;
+#endif
+    bool neutral = poseOnly || (stage.index && t < stage.nextWalk && t < stage.blinkAt);
+    if (!first && neutral && !desktop.audio.reading && !_tap && ![_pointer hasPendingInput] &&
+        !_invitation && !_motion.changed && !_motion.waveRequested && _motion.invite == -1 &&
         _event.type == Input::none && _motion.attention.phase == Attention::idle &&
         !_motion.shown.touch && !_motion.shown.blink && !_motion.shown.face &&
         !_motion.shown.open && _motion.shown.walk < 0 && _motion.shown.book < 0 &&
-        _motion.shown.wave < 0 && stage.workReply < 0 && t < stage.nextWalk &&
-        t < stage.blinkAt && (!_motion.active || [_motion.packet[@"phase"] isEqual:@"idle"]) &&
-        t - _motion.last < .075) return;
+        _motion.shown.wave < 0 && stage.workReply < 0 &&
+        (!_motion.active || ([_motion.packet[@"phase"] isEqual:@"idle"] && _motion.expiry() > wall())) &&
+        t - _motion.last < (poseOnly ? .32 : .075)) {
+        if (poseOnly && !_motion.active && t - _motion.last < .25)
+            _timer.fireDate = [NSDate dateWithTimeIntervalSinceNow:.05];
+        return;
+    }
 #endif
     if (![self visible]) {
         if (r->pool.file) {
@@ -1331,6 +1345,9 @@ struct PulseFrame {
     _skins.basePath = _file;
 #endif
     [_skins install:desktop.menu];
+#ifdef AETHERIA_H_CANDIDATE
+    if (_skins.deferredBase) return;
+#endif
 #endif
     if (!_file) return;
 #endif

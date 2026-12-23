@@ -3,6 +3,7 @@
 #import <Security/Security.h>
 #import <CommonCrypto/CommonDigest.h>
 #import <sys/stat.h>
+#import <sys/mman.h>
 #import <fcntl.h>
 #import <unistd.h>
 
@@ -16,10 +17,24 @@ static NSData *stageBytes(NSString *path, NSUInteger limit) {
     int fd = open(path.fileSystemRepresentation,O_RDONLY|O_CLOEXEC|O_NOFOLLOW|O_NONBLOCK);
     if (fd < 0) return nil;
     struct stat st;
-    NSMutableData *data = nil;
+    NSData *data = nil;
     if (!fstat(fd,&st) && S_ISREG(st.st_mode) && st.st_size > 0 && (uint64_t)st.st_size <= limit) {
-        data = [NSMutableData dataWithLength:st.st_size];
-        if (read(fd,data.mutableBytes,data.length) != st.st_size) data = nil;
+        // Snapshot into anonymous pages. A mutable file mapping would allow
+        // replacement after verification. Unmap large inputs on release instead
+        // of parking a whole archive in the allocator's large-block cache.
+        size_t size = st.st_size;
+        if (size < (1u << 20)) {
+            NSMutableData *small = [NSMutableData dataWithLength:size];
+            if (read(fd,small.mutableBytes,size) == st.st_size) data = small;
+        } else {
+            void *bytes = mmap(nullptr,size,PROT_READ|PROT_WRITE,MAP_PRIVATE|MAP_ANON,-1,0);
+            if (bytes != MAP_FAILED) {
+                if (read(fd,bytes,size) == st.st_size)
+                    data = [[NSData alloc] initWithBytesNoCopy:bytes length:size
+                        deallocator:^(void *p, NSUInteger n) { munmap(p,n); }];
+                else munmap(bytes,size);
+            }
+        }
     }
     close(fd);
     return data;
@@ -108,11 +123,23 @@ static NSFileHandle *verifiedStage(NSString *root, NSData *pub, NSString **statu
         *status = @"当前应用缺少有效的角色发行公钥，暂时只能聊天。请获取带公钥的完整版本。";
         return nil;
     }
-    NSData *pair = installedPair(root);
-    NSData *data = stagePayload(pub,pair);
-    *status = pair ? @"角色包格式或签名验证失败。请重新导入配套文件。" : @"还没添加可用的桌宠外观，仍可聊天。";
+    // A detached sibling already has its own bounded snapshot. Only build a
+    // combined archive if the FLOAT preflight actually needs one.
+    NSString *archive = [root stringByAppendingPathComponent:importedName];
+    struct stat st;
+    NSData *pair = nil, *data = nil, *sig = nil;
+    if (lstat(archive.fileSystemRepresentation,&st) && errno == ENOENT) {
+        NSString *path = [root stringByAppendingPathComponent:@"stage.avatar"];
+        data = stageBytes(path,stageLimit);
+        sig = stageBytes([path stringByAppendingPathExtension:@"sig"],128);
+        if (!authenticStage(pub,data,sig)) data = nil;
+    } else {
+        pair = stageBytes(archive,stageLimit+129);
+        data = stagePayload(pub,pair);
+    }
+    *status = (pair || sig) ? @"角色包格式或签名验证失败。请重新导入配套文件。" : @"还没添加可用的桌宠外观，仍可聊天。";
     if (!data) return nil;
-    if (preflight && !memcmp(data.bytes,"FLOATMT1",8) && !preflight(pair)) {
+    if (preflight && !memcmp(data.bytes,"FLOATMT1",8) && !preflight(pair ?: stagePair(data,sig))) {
         *status = @"角色包未通过 Metal 检查，仍可聊天。";
         return nil;
     }

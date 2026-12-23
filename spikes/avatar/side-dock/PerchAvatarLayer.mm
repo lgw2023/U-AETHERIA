@@ -172,11 +172,11 @@ CGImageRef badge() CF_RETURNS_RETAINED {
 }
 
 // Preserve the 512 px registration grid for picking and contact measurements.
-// The display copy owns only the visible 3x pixels, never a source-backed crop.
+// The display copy owns only the visible target pixels, never a source-backed crop.
 - (void)prepareDisplay:(CGFloat)scale {
     size_t w = std::min(_w,size_t(ceil(NSWidth(self.bounds)*scale)));
     size_t h = std::min(_h,size_t(ceil(NSHeight(self.bounds)*scale)));
-    if (!w || !h || (w == _w && h == _h)) return;
+    if (!w || !h) return;
     CGColorSpaceRef rgb = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
     CGContextRef c = CGBitmapContextCreate(nullptr,w,h,8,4*w,rgb,
         kCGBitmapByteOrder32Host | (uint32_t)kCGImageAlphaPremultipliedFirst);
@@ -189,12 +189,11 @@ CGImageRef badge() CF_RETURNS_RETAINED {
     if (pixels) self.contents = CFBridgingRelease(pixels);
 }
 
-- (BOOL)loadSlots:(NSString *)directory pose:(NSString *)pose back:(CALayer *)back fit:(BOOL)fit {
-    // The mirrored grip can grow to 120 x 162 pt before hover.
-    CGFloat scale = fit ? 3 * MIN(120./NSWidth(self.bounds),162./NSHeight(self.bounds)) * 1.08 : 3;
-    [self prepareDisplay:scale];
-    if (!directory.length) return NO;
-    _baseImage = self.contents;
+- (BOOL)loadSlots:(NSString *)directory pose:(NSString *)pose back:(CALayer *)back fit:(BOOL)fit scale:(CGFloat)scale {
+    if (!directory.length) {
+        [self prepareDisplay:scale];
+        return NO;
+    }
     _baseBack = back.contents;
     _slots = [NSMutableDictionary dictionary];
     _backs = [NSMutableDictionary dictionary];
@@ -211,6 +210,10 @@ CGImageRef badge() CF_RETURNS_RETAINED {
         PerchAvatarLayer *rear = [self registeredPNG:[path stringByAppendingString:@"-back.png"]];
         if (rear) _backs[@(i)] = rear.frostedBackdrop.contents;
     }
+    // The common crop, hand fit and silhouette tests above all use the
+    // original registration grid. Keep only the picking mask and display copy.
+    [self prepareDisplay:scale];
+    _baseImage = self.contents;
     return _backs.count > 0;
 }
 

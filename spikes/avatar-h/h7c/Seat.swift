@@ -46,7 +46,11 @@ struct Seat {
     let rows = (count+63)/64*16
     try require(count == f.tiles && i*2 == f.table.count && f.colors.count == 1024*rows,"size")
     index = h.withUnsafeBytes { Data($0) } + f.table
+    #if NATIVE_SCENES
+    colors = coldStorage(f.colors)
+    #else
     colors = f.colors
+    #endif
     descriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat:.astc_4x4_ldr,width:1024,
       height:rows,mipmapped:false)
     descriptor.storageMode = .shared

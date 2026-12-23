@@ -1,6 +1,15 @@
 import AppKit
 import Metal
 
+#if NATIVE_LIBRARIES
+func nativeLibrary(_ device: MTLDevice, _ file: URL) throws -> MTLLibrary {
+    let library = file.deletingPathExtension().appendingPathExtension("metallib")
+    let bytes = try snapshot(library, 8*MiB)
+    try require(shaderPins[library.lastPathComponent] == digest(bytes), "unverified Metal library")
+    return try device.makeLibrary(data: bytes.withUnsafeBytes { DispatchData(bytes: $0) })
+}
+#endif
+
 // A candidate cannot reach the window until the exact signed snapshot decodes,
 // fits its budget and produces a nonempty Metal frame on the host device.
 @objc(HNativeStage) final class NativeStage: NSObject {
@@ -50,7 +59,7 @@ import Metal
     @objc(initWithFile:device:)
     init?(file: URL, device: MTLDevice) {
         do {
-            guard file.isFileURL, file.pathExtension == "avatar", let q = device.makeCommandQueue()
+            guard file.isFileURL, file.pathExtension == "avatar"
                 else { return nil }
             let bytes = try snapshot(file,96*MiB)
             guard bytes.prefix(8) == Package.magic else { return nil }
@@ -79,6 +88,7 @@ import Metal
                 }
             }
             #endif
+            guard let q = device.makeCommandQueue(maxCommandBufferCount: 4) else { return nil }
             let renderer = try StageRenderer(pkg,device:device)
             self.renderer = renderer
             guard renderer.rig != nil else { return nil }
@@ -176,7 +186,9 @@ import Metal
         do { try renderer.present(cmd,surface,p) } catch { return nil }
         reduced = reduce
         let quiet = signals.quiet(t) && packet?["turnExpression"] as? String == nil
-        let hold = life.blinkWindow ? 0.05 : min(0.8, life.untilBlink)
+        // Keep the close/open trajectory, including double blinks, while
+        // avoiding GPU submissions for the neutral interval between them.
+        let hold = life.blinkWindow ? 1.0/15 : min(1.0, life.untilBlink)
         nextFrame = reduce ? .infinity : t + (quiet ? hold : 0)
         pose = p
         last = t

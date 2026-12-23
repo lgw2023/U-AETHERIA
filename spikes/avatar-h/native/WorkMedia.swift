@@ -35,7 +35,7 @@ final class WorkMedia {
             try require(digest(data) == Self.pins[name],"work media revision")
             return data
         }
-        tiles = try Work.decode(checked("H9.bin",3*MiB))
+        tiles = coldStorage(try Work.decode(checked("H9.bin",3*MiB)))
         let fs = FileManager.default
         let folder = Self.scratch.appendingPathComponent(UUID().uuidString)
         try fs.createDirectory(at:folder,withIntermediateDirectories:true,attributes:[.posixPermissions:0o700])

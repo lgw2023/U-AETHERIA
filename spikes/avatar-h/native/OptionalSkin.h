@@ -1,5 +1,6 @@
 #pragma once
 #import "HNative.h"
+#import <malloc/malloc.h>
 #import <sys/stat.h>
 #if defined(AETHERIA_H_CANDIDATE) && defined(PET_INSTRUMENTATION)
 #include "CandidateExercise.h"
@@ -13,6 +14,7 @@
 #ifdef AETHERIA_H_CANDIDATE
 @property(nonatomic,copy) NSString *basePath;
 @property(nonatomic,readonly) BOOL chatOnly;
+@property(nonatomic,readonly) BOOL deferredBase;
 - (void)updateSelection;
 #endif
 - (void)install:(NSMenu *)menu;
@@ -73,6 +75,9 @@ static NSArray *skinStamp(NSURL *url) {
 #endif
     _stage = nil;
     _stamp = nil;
+#ifdef AETHERIA_H_CANDIDATE
+    _deferredBase = NO;
+#endif
     [_watch invalidate];
     _watch = nil;
 }
@@ -105,16 +110,28 @@ static NSArray *skinStamp(NSURL *url) {
         self.reload();
     }
     [self report:@"H 外观 · 等待有效签名包"];
+#ifdef AETHERIA_H_CANDIDATE
+    if (!stamp.count && _deferredBase) [self showDeferredBase];
+#endif
     if (!stamp.count) return;
     dispatch_async(_loader, ^{
-        HNativeStage *loaded = [[HNativeStage alloc] initWithFile:url device:MTLCreateSystemDefaultDevice()];
+        HNativeStage *loaded;
+        @autoreleasepool {
+            loaded = [[HNativeStage alloc] initWithFile:url device:MTLCreateSystemDefaultDevice()];
+        }
+        // Return unused snapshot/decode pages once, off the presentation path.
+        malloc_zone_pressure_relief(nullptr, 0);
         dispatch_async(dispatch_get_main_queue(), ^{
             if (revision != self->_revision || ![stamp isEqual:skinStamp(url)]) return;
             if (!loaded) {
                 [self report:@"H 外观 · 验签或试绘失败"];
+#ifdef AETHERIA_H_CANDIDATE
+                [self showDeferredBase];
+#endif
                 return;
             }
 #ifdef AETHERIA_H_CANDIDATE
+            self->_deferredBase = NO;
             self->_chatOnly = NO;
 #endif
             self->_stage = loaded;
@@ -148,6 +165,11 @@ static NSArray *skinStamp(NSURL *url) {
     [self toggle:nil];
 }
 #ifdef AETHERIA_H_CANDIDATE
+- (void)showDeferredBase {
+    if (!_deferredBase) return;
+    _deferredBase = NO;
+    self.reload();
+}
 - (void)updateSelection {
     _toggle.state = _stage ? NSControlStateValueOn : NSControlStateValueOff;
     _q.state = !_stage && !_chatOnly && _basePath ? NSControlStateValueOn : NSControlStateValueOff;
@@ -190,7 +212,17 @@ static NSArray *skinStamp(NSURL *url) {
         ?: NSProcessInfo.processInfo.environment[@"AETHERIA_H_AVATAR"];
     _url = override ? [NSURL fileURLWithPath:override] :
         [NSBundle.mainBundle.bundleURL.URLByDeletingLastPathComponent URLByAppendingPathComponent:@"qiguang-h01.avatar"];
-    if (![NSProcessInfo.processInfo.environment[@"AETHERIA_ENABLE_H_STAGE"] isEqual:@"0"]) [self toggle:nil];
+    if (![NSProcessInfo.processInfo.environment[@"AETHERIA_ENABLE_H_STAGE"] isEqual:@"0"]) {
+        [self toggle:nil];
+        // Keep the verified descriptor, but avoid warming two GPU renderers
+        // together. A missing, failed or slow H candidate still gets C03.
+        _deferredBase = _stamp.count && _basePath;
+        if (_deferredBase) {
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 2*NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+                [self showDeferredBase];
+            });
+        }
+    }
 #ifdef PET_INSTRUMENTATION
     exerciseLooks(looks);
 #endif
