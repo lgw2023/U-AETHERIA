@@ -108,6 +108,8 @@ async def verify(args):
         await request(STATE, "stop")
         assert await asyncio.to_thread(launcher.wait, 20) == 0
         assert not any(map(live, pids)) and not sock.exists() and crash.stat().st_size == before
+        temp = Path(subprocess.check_output(["getconf", "DARWIN_USER_TEMP_DIR"], text=True).strip())
+        assert not any(temp.glob(f"ua-work-{pid}-*")), "retained H9 snapshot directory"
         print("PASS clean exit")
     finally:
         if owns(app, pid) and sock.exists():

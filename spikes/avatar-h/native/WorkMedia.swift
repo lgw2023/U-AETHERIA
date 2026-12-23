@@ -12,6 +12,19 @@ final class WorkMedia {
         "V20.json": "dadf809bc2f50a5e77b56b7dc3113b09a3bd8d1164563379c44ad1d38f76a90f",
         "V20.mov": "d592b0f498124235f9587a8a1c8a3773e2ea64fd25e5362f799ba44e8b1c9a6e",
     ]
+    // AppKit can exit with the last stage still retained by a callback or
+    // autorelease pool. Register one backstop per process, never per switch.
+    private static let scratch: URL = {
+        let name = "ua-work-\(getpid())-\(UUID().uuidString)"
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(name)
+        atexit_b { try? FileManager.default.removeItem(at:folder) }
+        return folder
+    }()
+
+    static func retireProcess() {
+        try? FileManager.default.removeItem(at:scratch)
+    }
+
     let tiles: Data
     let clips: [Int:(Stream.Source,Hybrid.Clip)]
     private let directory: URL
@@ -24,8 +37,8 @@ final class WorkMedia {
         }
         tiles = try Work.decode(checked("H9.bin",3*MiB))
         let fs = FileManager.default
-        let folder = fs.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        try fs.createDirectory(at:folder,withIntermediateDirectories:false,attributes:[.posixPermissions:0o700])
+        let folder = Self.scratch.appendingPathComponent(UUID().uuidString)
+        try fs.createDirectory(at:folder,withIntermediateDirectories:true,attributes:[.posixPermissions:0o700])
         do {
             var sources = [Int:(Stream.Source,Hybrid.Clip)]()
             for id in 18...20 {

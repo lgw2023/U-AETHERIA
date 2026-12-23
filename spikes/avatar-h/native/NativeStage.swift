@@ -7,6 +7,8 @@ import Metal
     private let renderer: StageRenderer?
     #if NATIVE_SCENES
     private var scene: SceneSlot?
+    // exec replaces the address space without invoking atexit handlers.
+    @objc static func retireSnapshots() { WorkMedia.retireProcess() }
     @objc var fullScene: Bool { scene != nil }
     @objc var hasWork: Bool { scene?.hybrid.hasWork ?? false }
     @objc var wearingWork: Bool { scene?.hybrid.body.work ?? false }

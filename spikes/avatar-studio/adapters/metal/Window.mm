@@ -1185,6 +1185,7 @@ struct PulseFrame {
         self->_stopped = YES;
         [self->_timer invalidate];
         [self->_skins detach];
+        [HNativeStage retireSnapshots];
     };
     desktop.companionStage = ^NSDictionary *{
         HNativeStage *stage = self->_skins.stage;
