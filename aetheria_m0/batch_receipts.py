@@ -15,7 +15,7 @@ def receipts(db, scope, operations):
     rows = db.execute("""
         SELECT x.operation,i.decision,i.memory_id,i.version,c.id,c.status,c.content,c.version,
                v.memory_id,v.version,v.content,ar.enabled,e.qualifiers,p.automatic,
-               json_extract(d.payload,'$.actor') AS actor, d.payload,x.received_at
+               json_extract(d.payload,'$.actor') AS actor, d.payload,x.occurred_at
         FROM json_each(?) wanted JOIN experience_sources x ON x.operation=wanted.value
         JOIN memory_inbox n USING(source_event_id)
         JOIN memory_batch_items i USING(batch_id,source_no)
@@ -37,13 +37,17 @@ def receipts(db, scope, operations):
                   AND alt.status='pending' AND alt.content<>c.content)
             AND EXISTS(SELECT 1 FROM memory_versions old WHERE (old.memory_id,old.version)=(i.memory_id,i.version)
                        AND old.status='active' AND old.permission_version=ch.permission_version)))
-        ORDER BY i.decision DESC,i.item_no
+        ORDER BY (i.decision='conflict' AND p.automatic=1) DESC,i.decision DESC,i.item_no
     """, (json.dumps(operations), *scope))
     result = {}
     for op, decision, base, revision, cid, status, text, number, mid, ver, summary, enabled, meta, auto, actor, raw, received_at in rows:
         if auto:
             entry = dict(status="auto_saved", memory_id=mid, memory_version=ver, summary=summary,
                          chat_revoked=enabled == 0, local_only=enabled is None)
+            if decision == "conflict" and mid == base and ver == revision+1:
+                entry.update(status="plan_updated", candidate_id=cid, token=digest([op, cid, mid, ver, raw]))
+            elif meta and json.loads(meta).get("timeline"):
+                entry.update(candidate_id=cid, token=digest([op, cid, mid, ver, raw]))
             day = json.loads(meta).get("plan_day") if meta else None
             if day:
                 entry["plan_day"] = day
@@ -62,11 +66,18 @@ def receipts(db, scope, operations):
 
 def resolve(driver, scope, req, valid_id):
     op, cid = req["operation"], req["candidate_id"]
-    if not valid_id(op) or not valid_id(cid) or req["choice"] not in ("update", "ignore"):
+    if not valid_id(op) or not valid_id(cid) or req["choice"] not in ("update", "ignore", "restore", "withdraw"):
         raise Rejected("invalid_request")
+    if req["choice"] == "withdraw":
+        from .plan_history import withdraw
+        return withdraw(driver, scope, op, cid, req["token"])
     rows = receipts(driver.db, scope, [op]).get(op, [])
-    if not any(row.get("candidate_id") == cid and row.get("token") == req["token"] for row in rows):
+    entry = next((r for r in rows if r.get("candidate_id") == cid and r.get("token") == req["token"]), None)
+    if not entry or (entry["status"] == "plan_updated") != (req["choice"] == "restore"):
         raise Rejected("version_conflict")
+    if req["choice"] == "restore":
+        from .batch_moves import restore
+        return restore(driver, scope, entry)
     memory = driver.memory
     item = memory.inspect(scope.character_id, cid)
     if item["blocks"] or not item.get("typed") or not item["typed"]["previous"]:

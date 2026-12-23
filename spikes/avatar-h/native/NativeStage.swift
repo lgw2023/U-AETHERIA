@@ -4,7 +4,24 @@ import Metal
 // A candidate cannot reach the window until the exact signed snapshot decodes,
 // fits its budget and produces a nonempty Metal frame on the host device.
 @objc(HNativeStage) final class NativeStage: NSObject {
-    private let renderer: StageRenderer
+    private let renderer: StageRenderer?
+    #if NATIVE_SCENES
+    private var scene: SceneSlot?
+    @objc var fullScene: Bool { scene != nil }
+    @objc var sceneEdge: Int { scene?.hybrid.edge ?? 0 }
+    @objc var scenePose: Int { scene?.hybrid.state.rawValue ?? -1 }
+    @objc var sceneFace: Int { scene?.expression ?? 0 }
+    @objc var scenePeak: Int { scene?.peak ?? 0 }
+    @objc var focusReading: Bool {
+        get { scene?.hybrid.actor.reader.automaticPages == false }
+        set { scene?.hybrid.actor.reader.automaticPages = !newValue }
+    }
+    @objc var scenePage: Double { scene?.hybrid.actor.reader.turn ?? 0 }
+    @objc func selectScene(_ tag: Int) {
+        scene?.select(tag)
+        nextFrame = 0
+    }
+    #endif
     @objc let queue: MTLCommandQueue
     private var life = Life(seed:UInt64.random(in:1...UInt64.max))
     private var signals = NativeSignals()
@@ -15,7 +32,12 @@ import Metal
     @objc private(set) var intent = Intent.idle.rawValue
     @objc var speechEnergy: Double { life.speechEnergy }
     @objc var mouth: Double { pose?.mouth ?? 0 }
-    @objc var footprint: Int { renderer.resident }
+    @objc var footprint: Int {
+        #if NATIVE_SCENES
+        if let scene { return Budget.target + scene.reserve }
+        #endif
+        return renderer?.resident ?? 0
+    }
 
     @objc(initWithFile:device:)
     init?(file: URL, device: MTLDevice) {
@@ -26,7 +48,25 @@ import Metal
             guard bytes.prefix(8) == Package.magic else { return nil }
             let sig = try snapshot(file.appendingPathExtension("sig"),128)
             let pkg = try Package(bytes,signature:sig,trusted:buildPin)
-            renderer = try StageRenderer(pkg,device:device)
+            #if NATIVE_SCENES
+            if let path = ProcessInfo.processInfo.environment["AETHERIA_H_SCENE_ROOT"],
+               (path as NSString).isAbsolutePath,
+               digest(bytes) == "c06bbfbdd041b3f1870350c4d00720ce5af85fd9604d5b6ad9492d56f01f552c",
+               digest(buildPin) == "c0076fa5a542d3797371096ed1f730dc36acae1696e4eece77e02beffb0aabef" {
+                do {
+                    let slot = try autoreleasepool { try SceneSlot(pkg,URL(fileURLWithPath:path),device) }
+                    scene = slot
+                    renderer = nil
+                    queue = slot.hybrid.player.queue
+                    super.init()
+                    return
+                } catch {
+                    NSLog("H scene unavailable, retaining signed H01")
+                }
+            }
+            #endif
+            let renderer = try StageRenderer(pkg,device:device)
+            self.renderer = renderer
             guard renderer.rig != nil else { return nil }
             queue = q
             let first = try renderer.render(q,Pose(),animated:true)
@@ -36,6 +76,9 @@ import Metal
     }
 
     @objc func reset() {
+        #if NATIVE_SCENES
+        scene?.reset()
+        #endif
         signals = NativeSignals()
         life = Life(seed:UInt64.random(in:1...UInt64.max))
         pose = nil
@@ -50,7 +93,15 @@ import Metal
                 tap: Bool, pointer: NSValue?, cancel: Bool, energy: NSNumber?, reduce: Bool) -> MTLCommandBuffer? {
         guard let cmd = queue.makeCommandBuffer(),
               let surface = texture.makeTextureView(pixelFormat:Renderer.format) else { return nil }
-        if let last = last, t-last > 0.25 && !reduced {
+        if let last, signals.quiet(t), !reduced, t-last <= 1.1 {
+            // A planned neutral hold is not a suspension. Advance the same springs
+            // without replaying a tap, speech, or a retired Core command.
+            var cursor = last
+            while t-cursor > 0.05 {
+                cursor += 1.0/30
+                _ = life.step(cursor,Signal(state:.idle,gaze:nil),reduce:false)
+            }
+        } else if let last = last, t-last > 0.25 && !reduced {
             // Drop physics time, keep the current command's audio authority.
             life = Life(seed:UInt64.random(in:1...UInt64.max))
             pose = nil
@@ -82,6 +133,21 @@ import Metal
             default: break
             }
         }
+        #if NATIVE_SCENES
+        if let scene {
+            do {
+                try scene.encode(cmd,surface,t,input,packet,energy:life.speechEnergy,
+                                 reduced:reduce,quiet:signals.quiet(t))
+            } catch { return nil }
+            pulse = scene.invitation
+            reduced = reduce
+            nextFrame = scene.next
+            pose = scene.hybrid.actor.pose
+            last = t
+            return cmd
+        }
+        #endif
+        guard let renderer else { return nil }
         var p = reduce ? Pose() : renderer.stage.bounded(raw,previous:pose,dt:t-(last ?? t))
         if input.state != .speaking || input.speechEnergy == 0 { p.mouth = 0 }
         if reduce && input.state == .invite { p.smile = renderer.stage.limit(0.6,"mouth") }
@@ -95,7 +161,9 @@ import Metal
         }
         do { try renderer.present(cmd,surface,p) } catch { return nil }
         reduced = reduce
-        nextFrame = reduce ? .infinity : t + (signals.quiet(t) && !life.blinkWindow ? 0.059 : 0)
+        let quiet = signals.quiet(t) && packet?["turnExpression"] as? String == nil
+        let hold = life.blinkWindow ? 0.05 : min(0.8, life.untilBlink)
+        nextFrame = reduce ? .infinity : t + (quiet ? hold : 0)
         pose = p
         last = t
         return cmd

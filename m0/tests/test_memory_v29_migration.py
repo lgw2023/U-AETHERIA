@@ -36,7 +36,7 @@ class Migration(unittest.TestCase):
             for _ in range(2):
                 with closing(Store(path)) as store:
                     db = store.db
-                    self.assertEqual(version(db), 30)
+                    self.assertEqual(version(db), 31)
                     self.assertFalse(db.execute("PRAGMA foreign_key_check").fetchall())
                     self.assertEqual(db.execute("PRAGMA integrity_check").fetchone()[0], "ok")
                     after = ledger(db)

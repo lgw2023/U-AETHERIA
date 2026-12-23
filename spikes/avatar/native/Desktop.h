@@ -1,9 +1,20 @@
 #import <AppKit/AppKit.h>
 #import "Audio.h"
 
+#ifdef AETHERIA_SIDE_DOCK
+#import "DesktopDockBridge.h"
+#endif
+
 NSFileHandle *checkedStageInput(void);
 
 @interface Desktop : NSObject
+#ifdef AETHERIA_SIDE_DOCK
+@property(copy) void (^dockStage)(DockStageAction);
+- (void)projectDock:(NSDictionary *)packet binding:(NSDictionary *)binding;
+#ifdef PET_INSTRUMENTATION
+@property(copy) NSDictionary *(^dockProbe)(void);
+#endif
+#endif
 @property(copy) void (^apply)(NSDictionary *binding, id packet);
 @property(copy) void (^cancel)(void);
 @property(copy) BOOL (^idle)(void);

@@ -1,0 +1,27 @@
+--- StageH6.swift
++++ StageH6.swift
+@@ -17,4 +17,7 @@
+     let queue: MTLCommandQueue
+     let stage: Stage
++    var turn: TurnPass?
++    var head = Head()
++    var combined: Int { resident + (turn?.cost ?? 0) }
+     let resident, loading: Int
+     let painted, hasSpeech: Bool
+@@ -222,4 +225,5 @@
+         draw.setVertexBytes(&size,length:8,index:2)
+         draw.setFragmentTexture(frame,index:0)
++        if head.active, let turn, turn.loaded { turn.bind(draw,head,audit:audit) }
+         draw.drawIndexedPrimitives(type:.triangle,indexCount:rig.indices.count,indexType:.uint16,
+                                    indexBuffer:rig.index,indexBufferOffset:0)
+@@ -363,8 +367,8 @@
+         d.usage = .renderTarget
+         d.storageMode = .shared
+-        try require(resident + queue.device.heapTextureSizeAndAlign(descriptor:d).size <= 24*MiB,"readback preflight")
++        try require(combined + queue.device.heapTextureSizeAndAlign(descriptor:d).size <= 24*MiB,"readback preflight")
+         guard let c = queue.makeCommandBuffer(), let t = queue.device.makeTexture(descriptor:d)
+             else { throw Failure("readback") }
+-        try require(resident+t.allocatedSize <= 24*MiB,"including audit readback")
++        try require(combined+t.allocatedSize <= 24*MiB,"including audit readback")
+         try encode(c,t,pose,affect,audit:true)
+         c.commit()

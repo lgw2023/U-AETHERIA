@@ -27,6 +27,8 @@ from m0.tests.test_memory import scopes_card, source
 
 class LocalDiscoveryTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
+        # This suite exercises the legacy full-message discovery protocol.
+        self.enterContext(patch.dict(os.environ, AETHERIA_SCHEMA_PIPELINE="0"))
         self.root = Path(self.enterContext(TemporaryDirectory()))
         cfg = configure(self.root, SimpleNamespace(server_port=8111), calls=40, categories=MEMORY_CATEGORIES)
         self.enterContext(patch.dict(os.environ, {cfg["credential_ref"]: "local-test-only"}))
@@ -37,7 +39,7 @@ class LocalDiscoveryTests(unittest.IsolatedAsyncioTestCase):
         self.driver = self.core.continuous
         _, self.scope = new_conversation(self.store)
         self.other = scopes_card(self.store, self.scope.character_id)
-        self.binding = dict(purpose=full_message_claim.PURPOSE, provider="dashscope", model="fixture",
+        self.binding = dict(purpose=full_message_claim.PURPOSE, provider="dashscope", model="deepseek-flash",
                             messages_url="https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions",
                             credential_ref=cfg["credential_ref"], max_tokens=512)
         self.enterContext(patch.object(memory_api, "binding", side_effect=lambda state: self.binding.copy()))
@@ -78,7 +80,7 @@ class LocalDiscoveryTests(unittest.IsolatedAsyncioTestCase):
         return plan
 
     def preview_dashscope_replacing_openai(self):
-        with patch.dict(self.binding, provider="openai", model="old-fixture",
+        with patch.dict(self.binding, provider="openai", model="deepseek-flash",
                         messages_url="https://api.openai.com/v1/responses"):
             self.grant()
         self.assertEqual(self.cmd("status")["full_message_api"]["state"], "binding_changed")
@@ -156,7 +158,7 @@ class LocalDiscoveryTests(unittest.IsolatedAsyncioTestCase):
         self.driver.tick()
         # A different client enables OpenAI, whose new grant is then retired
         # before this client's DashScope sheet is confirmed.
-        with patch.dict(self.binding, provider="openai", model="another-fixture",
+        with patch.dict(self.binding, provider="openai", model="deepseek-flash",
                         messages_url="https://api.openai.com/v1/responses"):
             self.grant()
         self.driver.tick()
@@ -191,7 +193,7 @@ class LocalDiscoveryTests(unittest.IsolatedAsyncioTestCase):
     def test_cleanup_for_different_target_or_expiry_cannot_validate_a_preview(self):
         _, confirmation = self.preview_dashscope_replacing_openai()
         # The scheduler observed a third binding when it removed the OpenAI grant.
-        with patch.dict(self.binding, model="intermediate-fixture"):
+        with patch.dict(self.binding, max_tokens=768):
             self.driver.tick()
         with self.assertRaisesRegex(Rejected, "authorization_changed"):
             self.cmd("api_authorize", **confirmation)
@@ -245,7 +247,7 @@ class LocalDiscoveryTests(unittest.IsolatedAsyncioTestCase):
             changed = self.cmd("status")["full_message_api"]
             self.assertEqual(changed["state"], "binding_changed")
             self.assertIsNone(changed["authorized_recipient"])
-        with patch.dict(self.binding, provider="openai", model="other-fixture",
+        with patch.dict(self.binding, provider="openai", model="deepseek-flash",
                         messages_url="https://api.openai.com/v1/responses"):
             changed = self.cmd("status")["full_message_api"]
             self.assertEqual(changed["configured_recipient"]["provider"], "openai")

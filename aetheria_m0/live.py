@@ -8,6 +8,7 @@ import re
 import sqlite3
 from urllib.parse import urlsplit
 
+from .model_policy import FLASH
 from .credential_binding import BINDING, available, database_scope
 from .wire import ProtocolError
 from .schema_v2 import NATURAL_CHAT
@@ -149,7 +150,7 @@ def parse_route(raw, scope=None):
             if data.get("reply_schema") == NATURAL_CHAT and (
                     data.get("role_schema") != "semantic_roles_v1" or data["public_chars"] != 0):
                 raise ValueError
-            if (data.get("model") != "deepseek-flash" or data["thinking"] not in ("enabled", "disabled")
+            if (data["thinking"] not in ("enabled", "disabled")
                     or data["thinking_effort"] not in ("low", "high", "max")
                     or type(data["public_chars"]) is not int or not 0 <= data["public_chars"] <= 8000):
                 raise ValueError
@@ -161,7 +162,7 @@ def parse_route(raw, scope=None):
                 or endpoint.port == 0 or not (fixture or endpoint.scheme == "https")
                 or data["provider"] != "deepseek-official"
                 or not re.fullmatch(r"[\w .-]{1,60}", data["service"])
-                or not re.fullmatch(r"[\w.-]{1,100}", data["model"], re.ASCII)
+                or data["model"] != FLASH
                 or not re.fullmatch(r"AETHERIA_[A-Z0-9_]{1,60}_KEY", data["credential_ref"])
                 or data["data_categories"] not in VALID_CATEGORIES or type(data["enabled"]) is not bool
                 or not isinstance(data["approved_scope"], str)

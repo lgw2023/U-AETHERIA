@@ -67,7 +67,7 @@ class MemoryOverviewTests(TestCase):
         return candidate_for(self.store, scope, event, text)
 
     def test_capability_validation_and_generation_replay(self):
-        self.assertEqual(VERSION, 30)
+        self.assertEqual(VERSION, 31)
         self.assertEqual(self.call("owner")["memory_overview"], 1)
         current = self.fields(self.scope)
         self.assertEqual(self.call(METHOD, **current), self.call(METHOD, **current))
@@ -119,7 +119,7 @@ class MemoryOverviewTests(TestCase):
 
     def test_managed_configuration_grant_and_modes_are_independent(self):
         self.assertEqual(self.view()["discovery"]["credential_state"], "unconfigured")
-        choice = discovery.selected(self.root, "openai", "synthetic-overview-model")
+        choice = discovery.selected(self.root, "openai", "deepseek-flash")
         staged = discovery.stage(self.root, choice, "save", "", save)
         memory_api.configure_handoff(self.core.settings.scope, None)
         self.assertEqual(self.view()["discovery"]["credential_state"], "pending")

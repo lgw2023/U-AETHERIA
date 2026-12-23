@@ -1,4 +1,18 @@
 #import "Desktop.h"
+#ifdef AETHERIA_SIDE_DOCK
+#ifdef PET_INSTRUMENTATION
+#import "../side-dock/PerchPanel.h"
+#import "../side-dock/PerchView.h"
+#import "../side-dock/DockChatView.h"
+#import "../side-dock/DockWhisperPanel.h"
+#import "../side-dock/DockConstellation.h"
+#import <QuartzCore/QuartzCore.h>
+@interface DockChatView (Exercise)
+- (void)submit;
+- (void)selectTab:(NSButton *)sender;
+@end
+#endif
+#endif
 #import "DesktopGeometry.h"
 #import "Welcome.h"
 #import "Crash.h"
@@ -113,6 +127,10 @@ void evidence(NSDictionary *body) {
 @implementation Desktop {
     NSStatusItem *_item;
     QuickChat *_chat;
+#ifdef AETHERIA_SIDE_DOCK
+    DesktopDockBridge *_dock;
+    BOOL _quickOnly;
+#endif
     ProactiveCompanion *_companion;
     NSString *_root, *_epoch, *_nonce, *_python, *_node, *_dsh, *_runtime, *_key;
     NSFileHandle *_package;
@@ -230,8 +248,36 @@ void evidence(NSDictionary *body) {
 }
 - (void)chat:(id)sender {
     [_companion interrupt];
+#ifdef AETHERIA_SIDE_DOCK
+    if (_dock.ready) { [_dock open]; return; }
+    if (_dock) { [self quickChat:nil]; return; }
+#endif
     [_chat open];
 }
+#ifdef AETHERIA_SIDE_DOCK
+- (void)projectDock:(NSDictionary *)packet binding:(NSDictionary *)binding {
+    if (packet) [_dock project:packet binding:binding];
+    else [_dock resetProjection];
+}
+- (void)quickChat:(id)sender {
+    [_companion interrupt];
+    _quickOnly = YES;
+    [_dock invalidate];
+    _dock = nil;
+    [_chat open];
+}
+- (void)textService:(id)sender { [_chat openService:nil]; }
+- (void)installDock:(NSDictionary *)scope {
+    if (_quickOnly || ![NSProcessInfo.processInfo.environment[@"AETHERIA_ENABLE_SIDE_DOCK"] isEqual:@"1"]) return;
+    if (_dock) return;
+    _dock = [[DesktopDockBridge alloc] initWithCompanion:_companion];
+    __weak Desktop *weak = self;
+    _dock.stage = ^(DockStageAction action) { if (weak.dockStage) weak.dockStage(action); };
+    _dock.openTextService = ^{ [weak textService:nil]; };
+    _dock.fallback = ^{ [weak quickChat:nil]; };
+    [_dock start:scope];
+}
+#endif
 - (void)settings:(id)sender {
     if (_companion.binding.count) [_companion openSettings];
     else [self chat:nil];
@@ -323,6 +369,9 @@ void evidence(NSDictionary *body) {
     _companion.cancelPulse = ^{ if (weak.cancel) weak.cancel(); };
     _companion.presentationScope = ^NSDictionary *{
         Desktop *s = weak;
+#ifdef AETHERIA_SIDE_DOCK
+        if (s && s->_dock && !s->_dock.available) return nil;
+#endif
         return s && !s->_quiet && s.idle() && !s->_chat.occupiesPresentation ? s->_companion.binding : nil;
     };
     _companion.cognitionIdle = ^NSNumber *{ Desktop *s = weak; return s ? s->_chat.cognitionIdle : nil; };
@@ -339,16 +388,44 @@ void evidence(NSDictionary *body) {
     _chat.stopAudio = ^{ [weak.audio stop]; };
     _chat.readReply = ^(NSString *text){ [weak.audio readReply:text]; };
     _chat.openCompanionSettings = ^{ [weak settings:nil]; };
-    _chat.validatedBinding = ^(NSDictionary *scope){ Desktop *s = weak; if (s) s->_companion.binding = scope; };
-    _chat.bindingArchived = ^(NSDictionary *scope, BOOL archived){
-        Desktop *s = weak; if (s && archived && [s->_companion.binding isEqual:scope]) s->_companion.binding = nil;
+    _chat.validatedBinding = ^(NSDictionary *scope){
+        Desktop *s = weak;
+        if (!s) return;
+#ifdef AETHERIA_SIDE_DOCK
+        if (s->_dock && ![s->_companion.binding isEqual:scope]) {
+            [s->_dock invalidate];
+            s->_dock = nil;
+        }
+        if (!s->_dock && scope.count) [s installDock:scope];
+#endif
+        s->_companion.binding = scope;
     };
+    _chat.bindingArchived = ^(NSDictionary *scope, BOOL archived){
+        Desktop *s = weak;
+        if (s && archived && [s->_companion.binding isEqual:scope]) {
+#ifdef AETHERIA_SIDE_DOCK
+            [s->_dock invalidate];
+            s->_dock = nil;
+#endif
+            s->_companion.binding = nil;
+        }
+    };
+#ifdef AETHERIA_SIDE_DOCK
+    if ([NSProcessInfo.processInfo.environment[@"AETHERIA_ENABLE_SIDE_DOCK"] isEqual:@"1"]) {
+        [_menu addItemWithTitle:@"文字服务设置…" action:@selector(textService:) keyEquivalent:@""].target = self;
+        [_menu addItemWithTitle:@"本次切回快捷聊天" action:@selector(quickChat:) keyEquivalent:@""].target = self;
+    }
+#endif
     [self launch];
 #ifdef PET_INSTRUMENTATION
     [self exercise:panel];
 #endif
 }
 #ifdef PET_INSTRUMENTATION
+#ifdef AETHERIA_SIDE_DOCK
+#include "DockExercise.inc"
+#include "DockLiveExercise.inc"
+#endif
 #include "Exercise.inc"
 #endif
 - (void)launch {
@@ -359,7 +436,11 @@ void evidence(NSDictionary *body) {
     _host.arguments = @[@"-B",@"-S",@"-E",@"-m",@"aetheria_m0",@"--state",_root,@"start",@"--adapter",@"live",
                         @"--node",_node,@"--dsh",_dsh];
 #ifdef PET_INSTRUMENTATION
-    if ([@[@"invite", @"undrawn", @"desktop", @"audio"] containsObject:env[@"NATIVE_EXERCISE"] ?: @""])
+    if (
+#ifdef AETHERIA_SIDE_DOCK
+        [env[@"NATIVE_EXERCISE"] isEqual:@"dock"] ||
+#endif
+        [@[@"invite", @"undrawn", @"desktop", @"audio"] containsObject:env[@"NATIVE_EXERCISE"] ?: @""])
         _host.arguments = @[@"-B",@"-S",@"-E",@"-m",@"aetheria_m0",@"--state",_root,@"start",
                             @"--adapter",@"mock",@"--fixture-faults",@"--proactive-test-interval",@"10"];
 #endif
@@ -378,6 +459,10 @@ void evidence(NSDictionary *body) {
         child[@"AETHERIA_SESSION_BYOK"] = @"1";
         _key = nil;
     }
+#if defined(PET_INSTRUMENTATION) && defined(AETHERIA_SIDE_DOCK)
+    if (!_bundled && [env[@"NATIVE_EXERCISE"] isEqual:@"dock-live"])
+        child[@"AETHERIA_DOCK_FIXTURE_KEY"] = @"synthetic-m0";
+#endif
     child[@"AETHERIA_DESKTOP_PID"] = @(getpid()).stringValue;
     child[@"AETHERIA_HOST_PARENT_PIPE"] = @"1";
     child[@"AETHERIA_DEV_METAL_DESKTOP"] = _token;
@@ -403,6 +488,14 @@ void evidence(NSDictionary *body) {
     [stream closeFile];
     _tick = [NSTimer timerWithTimeInterval:1 repeats:YES block:^(NSTimer *t){
         self.heartbeat = self.health();
+#ifdef AETHERIA_SIDE_DOCK
+        if (self->_dock.retired) {
+            self->_dock = nil;
+            self->_quickOnly = YES;
+            self->_companion.binding = nil;
+        }
+        [self->_dock poll];
+#endif
         [self->_companion poll];
         [self syncStatus];
     }];
@@ -437,6 +530,10 @@ void evidence(NSDictionary *body) {
                 if (![epoch isEqual:self->_epoch]) {
                     if (self->_epoch) {
                         [self->_companion interrupt];
+#ifdef AETHERIA_SIDE_DOCK
+                        [self->_dock invalidate];
+                        self->_dock = nil;
+#endif
                         [self->_chat coreRestarted];
                     }
                     BOOL initial = self->_epoch == nil;
@@ -451,6 +548,10 @@ void evidence(NSDictionary *body) {
                         dispatch_async(dispatch_get_main_queue(), ^{
                             if (!self->_companion.binding && [self->_epoch isEqual:epoch])
                                 self->_companion.binding = scope;
+#ifdef AETHERIA_SIDE_DOCK
+                            if (!self->_finished && [self->_epoch isEqual:epoch] && scope.count)
+                                [self installDock:scope];
+#endif
                             if (initial && self->_bundled && !self->_offline && (!scope.count || !self->_package))
                                 [self chat:nil];
                         });
@@ -482,6 +583,9 @@ void evidence(NSDictionary *body) {
     [_tick invalidate];
     if (_badges.parentWindow) [_panel removeChildWindow:_badges];
     [_badges orderOut:nil];
+#ifdef AETHERIA_SIDE_DOCK
+    [_dock shutdown];
+#endif
     [_companion finish];
     if (presenceFD >= 0) { close(presenceFD); presenceFD = -1; }
     [_chat stop];

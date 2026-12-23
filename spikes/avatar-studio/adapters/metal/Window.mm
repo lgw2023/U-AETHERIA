@@ -1042,6 +1042,9 @@ struct PulseFrame {
         }
     }
 #ifdef NATIVE_DESKTOP
+#ifdef AETHERIA_SIDE_DOCK
+    if (accepted) [desktop projectDock:_motion.packet binding:_motion.binding];
+#endif
     if (accepted && [packet[@"memoryCommittedPulse"] boolValue])
         [desktop.audio playCue:AudioCueRemembered];
 #endif
@@ -1174,6 +1177,57 @@ struct PulseFrame {
         return self->_seq && [self visible] && self->_motion.attention.phase == Attention::idle &&
                !self->_stopped && !self->_paused;
     };
+#ifdef AETHERIA_SIDE_DOCK
+    desktop.dockStage = ^(DockStageAction action) {
+        BOOL reduced = NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion;
+#ifdef AETHERIA_OPTIONAL_SKIN
+        if (self->_skins.stage) {
+#ifdef AETHERIA_H_SCENES
+            HNativeStage *stage = self->_skins.stage;
+            if (!stage.fullScene) return;
+            if (action == DockStageRead) stage.focusReading = YES;
+            if (action == DockStageEnd || action == DockStageComplete) stage.focusReading = NO;
+            switch (action) {
+                case DockStageRead: [stage selectScene:13]; break;
+                case DockStagePage:
+                    if (stage.focusReading && !reduced && !desktop.audio.reading && !self->_invitation &&
+                        !stage.sceneEdge && stage.scenePose == 3) [stage selectScene:15];
+                    break;
+                case DockStageEnd: [stage selectScene:10]; break;
+                case DockStageComplete: [stage selectScene:reduced ? 10 : 70]; break;
+                case DockStageConversation:
+                    if (stage.sceneEdge >= 10 && stage.sceneEdge <= 16) [stage selectScene:74];
+                    break;
+            }
+#endif
+            return;
+        }
+#endif
+        auto &m = self->_motion;
+        if (!m.stage.index && !m.floating.rig) return;
+        if (action == DockStageEnd || action == DockStageComplete) {
+            m.dockAction = Event::normal;
+            m.dockClosing = m.dockBook || (self->_busy && m.dockCandidate == Event::closeBook);
+            m.changed = true;
+        }
+        if (action != DockStageRead && (action != DockStageComplete || reduced)) return;
+        if (!desktop.idle() || desktop.audio.reading || self->_invitation || m.invite != -1 ||
+            m.waveRequested || m.stage.page >= 0 || m.stage.stride >= 0 || m.stage.arm >= 0 ||
+            m.stage.workReply >= 0 || m.stage.greet || m.floating.clip || m.shown.salute >= 0 ||
+            m.stage.hold > m.last || (m.floating.reaction && m.last < m.floating.tap + 1.05) ||
+            self->_event.type != Input::none || [self->_pointer hasPendingInput]) return;
+        m.dockAction = action == DockStageRead ? Event::closeBook : Event::wave;
+        m.changed = true;
+    };
+#if defined(PET_INSTRUMENTATION) && defined(AETHERIA_H_SCENES)
+    desktop.dockProbe = ^NSDictionary *{
+        HNativeStage *stage = self->_skins.stage;
+        if (!stage.fullScene) return nil;
+        return @{@"edge":@(stage.sceneEdge), @"pose":@(stage.scenePose), @"face":@(stage.sceneFace),
+                 @"page":@(stage.scenePage), @"peak":@(stage.scenePeak), @"frames":@(self->_seq)};
+    };
+#endif
+#endif
     desktop.apply = ^(NSDictionary *binding, id packet) {
         // NSNumber compares true equal to 1. Reject malformed scopes before
         // comparing, and never clear sequence history on a malformed frame.
@@ -1189,6 +1243,9 @@ struct PulseFrame {
             [self->_skins.stage reset];
 #endif
             [desktop.audio stop];
+#ifdef AETHERIA_SIDE_DOCK
+            [desktop projectDock:nil binding:nil];
+#endif
             self->_motion.binding = binding;
             self->_motion.packet = nil;
             self->_motion.voicedCommand = self->_motion.candidateVoice = nil;
@@ -1208,6 +1265,10 @@ struct PulseFrame {
         self->_event = {};
         // Drop gestures and one-shot feedback from the old appearance.
         // Keep the binding, sequence fence and retired identities.
+#ifdef AETHERIA_SIDE_DOCK
+        self->_motion.dockAction = Event::normal;
+        self->_motion.dockBook = self->_motion.dockClosing = false;
+#endif
         self->_motion.pending = {};
         self->_motion.waveRequested = false;
         self->_motion.baseline = {};

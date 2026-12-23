@@ -13,8 +13,10 @@ topic 必须是 owner 中连续原文，选核心话题，若含提问应优先�
 def ordinary_reply(reply):
     # Validate the complete message, including boundaries between paragraphs.
     # Preserve the original bytes for the read-only status check.
-    return bool(type(reply) is str and reply.strip() and "\0" not in reply and len(reply) <= 1600
-                and safe(reply.replace("\r", " ").replace("\n", " "), 1600))
+    from .turn_privacy import isolation
+    return bool(type(reply) is str and reply.strip() and len(reply) <= 1600
+                and all((ord(c) >= 32 or c in "\r\n") and c not in "<>" for c in reply)
+                and not isolation(reply, assistant=True))
 
 
 def reference(store, source, recipient):
@@ -36,16 +38,36 @@ def reference(store, source, recipient):
         return reply
 
 
-def summary(owner, mood, raw=None):
+def summary(owner, mood, raw=None, *, excerpt=""):
     # Neither a free-form reply nor an unconstrained model paraphrase can enter the note.
     topic, state = owner[:48], ""
+    if excerpt and excerpt in owner and safe(excerpt, 48):
+        topic = excerpt
     if raw:
         status = record(raw, "reply_status_v1")
         exact(status, "schema", "addressed", "topic")
         require(type(status["addressed"]) is bool and safe(status["topic"], 48) and status["topic"] in owner)
-        topic = status["topic"]
+        # A reply can address the emotion alone. Keep a verified open
+        # event as the subject, independently of the reply classification.
+        if not (excerpt and excerpt in owner and safe(excerpt, 48)):
+            topic = status["topic"]
         if status["addressed"]:
             state = "栖光已回应。"
     require(safe(topic, 48))
     tone = MOODS[mood]
     return f'聊到“{topic}”' + (f'，气氛{tone}' if tone else '') + '。' + state
+
+
+def combine(notes):
+    """Choose the main thread and a distinct follow-up. Keep status attached to its topic."""
+    ordered = sorted(notes, key=lambda n: (n.get("salience", len(n["summary"])), n["at"]), reverse=True)
+    selected = []
+    for item in ordered:
+        if any(item["summary"] == previous["summary"] for previous in selected):
+            continue
+        candidate = " ".join(n["summary"] for n in sorted([*selected, item], key=lambda n: n["at"]))
+        if safe(candidate, 96):
+            selected.append(item)
+            if len(selected) == 2:
+                break
+    return sorted(selected, key=lambda n: n["at"])

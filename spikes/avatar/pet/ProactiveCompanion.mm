@@ -74,6 +74,9 @@ static NSString *clockText(id number) {
     NSAlert *_consent;
     NSDictionary *_settings, *_event, *_visual, *_metal;
     NSTimer *_guard;
+#ifdef AETHERIA_SIDE_DOCK
+    BOOL _usingDock;
+#endif
     double _contact, _claimDeadline;
     int _drawToken;
     BOOL _registered;
@@ -146,6 +149,9 @@ static NSString *clockText(id number) {
 }
 
 - (BOOL)tipVisible {
+#ifdef AETHERIA_SIDE_DOCK
+    if (_usingDock) return _dockVisible && _dockVisible(_event[@"message"],self.metalScreen);
+#endif
     return _tip.visible && !_tip.miniaturized && _tip.onActiveSpace &&
         (_tip.occlusionState & NSWindowOcclusionStateVisible) &&
         (!_desktop || ([_tip.screen.deviceDescription[@"NSScreenNumber"] isEqual:self.metalScreen.deviceDescription[@"NSScreenNumber"]] && !_message.isHiddenOrHasHiddenAncestor &&
@@ -155,7 +161,11 @@ static NSString *clockText(id number) {
 // Revoke synchronously before ordering out. Even a settle already in flight
 // must find a live main-thread witness for this exact pixel digest.
 - (BOOL)renewDraw {
-    if (!self.tipVisible || !_message.presented || ![_message.stringValue isEqual:_event[@"message"]]) return NO;
+    if (!self.tipVisible) return NO;
+#ifdef AETHERIA_SIDE_DOCK
+    if (!_usingDock)
+#endif
+    if (!_message.presented || ![_message.stringValue isEqual:_event[@"message"]]) return NO;
     if (!_registered) {
         NSString *token = _desktopToken ?: NSProcessInfo.processInfo.environment[@"AETHERIA_DEV_METAL_DESKTOP"];
         NSString *name = [NSString stringWithFormat:@"org.uaetheria.dev.%@.draw.%@", token, _visual[@"digest"]];
@@ -351,6 +361,42 @@ static NSString *clockText(id number) {
 - (void)presentTip:(NSImage *)image at:(double)when {
     if (!_event || ![self eligible] || nowMs() >= _until) { [self failedPresentation:@"ineligible"]; return; }
     NSPanel *pet = _pet;
+#ifdef AETHERIA_SIDE_DOCK
+    // Only short, fixed invitations can use the two-line pill. Richer events
+    // keep the original explanation, consent and care controls.
+    if (_dockPresent && ![_event[@"care"] boolValue] && !_event[@"auto_followup"] &&
+        ![_event[@"content_mode"] isEqual:@"model"] && ![_event[@"social"] count] &&
+        [_event[@"message"] length] <= 24) {
+        NSDictionary *event = _event;
+        __weak ProactiveCompanion *weak = self;
+        _usingDock = YES;
+        _drawTime = nowMs();
+        BOOL shown = _dockPresent(event[@"message"], ^(NSString *action) {
+            ProactiveCompanion *owner = weak;
+            if (!owner || owner->_event != event || !owner->_usingDock) return;
+            if ([action isEqual:@"suppressed"] || !owner->_displayed) [owner interrupt];
+            else [owner endTip:action then:nil];
+        });
+        if (!shown) {
+            if (_event == event) [self failedPresentation:@"dock_busy"];
+            return;
+        }
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW,150*NSEC_PER_MSEC),dispatch_get_main_queue(), ^{
+            if (self->_event != event || !self->_usingDock) return;
+            if (![self eligible] || nowMs() >= self->_contact || ![self renewDraw]) {
+                [self failedPresentation:@"dock_undrawn"];
+                return;
+            }
+            [self settle:@"displayed" completion:^(BOOL ok, NSDictionary *receipt) {
+                if (self->_event != event) return;
+                if (!ok) { [self clearTip]; return; }
+                self->_displayed = YES;
+                if (self.invitationDisplayed) self.invitationDisplayed();
+            }];
+        });
+        return;
+    }
+#endif
     if (!_tip) [self buildTip];
     BOOL generated = [_event[@"content_mode"] isEqual:@"model"];
     _sourceLabel.stringValue = generated ? @"模型生成短句" : @"本机固定短句";
@@ -496,6 +542,12 @@ static NSString *clockText(id number) {
 }
 
 - (void)clearTip {
+#ifdef AETHERIA_SIDE_DOCK
+    if (_usingDock) {
+        _usingDock = NO;
+        if (_dockWithdraw) _dockWithdraw();
+    }
+#endif
     if (_registered) {
         notify_set_state(_drawToken, 0);
         notify_cancel(_drawToken);
@@ -721,7 +773,7 @@ static NSString *clockText(id number) {
     if (![care[@"review"] isKindOfClass:NSString.class]) return;
     NSAlert *alert = [NSAlert new];
     alert.messageText = @"开启日程关怀？";
-    alert.informativeText = @"本机只判断是否在场、空闲，不读取屏幕。V4 Pro 使用已确认的本人日程、后续原话及近期摘要和语气。对应回复只供核对是否已回应。与持续记忆共用每日额度。";
+    alert.informativeText = @"本机只判断是否在场、空闲，不读取屏幕。DeepSeek V4.1 Flash 1214 使用已确认的本人日程、后续原话及近期摘要和语气。对应回复只供核对是否已回应。与持续记忆共用每日额度。";
     [alert addButtonWithTitle:@"开启"]; [alert addButtonWithTitle:@"取消"];
     NSDictionary *prior = _settings;
     [alert beginSheetModalForWindow:_settingsWindow completionHandler:^(NSModalResponse result) {

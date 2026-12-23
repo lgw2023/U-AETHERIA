@@ -42,11 +42,23 @@ def save_mode(store, scope, now):
     return "review"
 
 
+def incidental_people(query, decision, projected):
+    """Background only. Preserve questions, unnamed feature lookups and explicit inventories."""
+    from .natural_recall import pairs
+    if getattr(decision, "recall", ()) or getattr(decision, "recall_topic", None) or set(query) & {"?", "？"}:
+        return False
+    tokens = pairs(query)
+    return not any(ref["section"] == "people" and tokens & pairs(unit["content"])
+                   for unit, ref in projected)
+
+
 def natural_context(self, request, schema_query, prepared):
     from .cognitive import ContextUnit, block, LIVE_MEMORY_STRATEGY, LIVE_PERSONA_STRATEGY
     timestamp = self.clock()
     scope, budget = request.scope, request.budget
     identity, policy = self.live_permission(scope, request.recipient, request.route)
+    from . import projection_gate
+    blocked = projection_gate.denied(self.store.db, scope)
     sensitive = sensitive_turn(request.user_input)
     restricted = current_only(request.user_input) or sensitive
     if restricted:
@@ -58,8 +70,11 @@ def natural_context(self, request, schema_query, prepared):
         )
         # A reply may echo the input. Drop the complete exchange, including
         # its citations, only from this projection. Never edit stored history.
+        from .turn_privacy import isolation
         kept = [unit for unit in conversation.units
-                if not any(sensitive_turn(item["text"]) or current_only(item["text"]) for item in unit.value["entries"])]
+                if blocked.isdisjoint(unit.reference["experience_refs"])
+                and not any(isolation(item["text"], assistant=item["role"] == "assistant")
+                           for item in unit.value["entries"])]
         if len(kept) != len(conversation.units):
             skipped["sensitive"] = len(conversation.units) - len(kept)
             conversation = block("conversation", kept, available=conversation.available)
@@ -72,7 +87,9 @@ def natural_context(self, request, schema_query, prepared):
         "conversation": conversation,
     }
     structured = None
-    off_scene = set()
+    off_scene = set(blocked)
+    incidental = False
+    clarify = False
     conflicts = prepared.index.conflicts if prepared else ()
     if route_memory_enabled(request.route):
         projected = []
@@ -84,10 +101,21 @@ def natural_context(self, request, schema_query, prepared):
                     and not (prepared.ranking.opening_only and conversation.units)):
                 try:
                     projected = prepared.project(self.store, request, schema_query, timestamp)
+                    if conflicts and prepared.query == request.user_input and prepared.decision == schema_query:
+                        from .hybrid_recall import authority
+                        if prepared.index.current(authority(self.store, request), timestamp):
+                            clarify = needs_identity(prepared.index, request.user_input)
                 except (Rejected, sqlite3.Error, ValueError, KeyError):
                     pass
                 structured.scored = prepared.index.count
                 structured.matched = len(prepared.ranking.hybrid)
+        if blocked:
+            projected = [pair for pair in projected if projection_gate.memory(blocked, pair[1])]
+        incidental = incidental_people(request.user_input, schema_query, projected)
+        if incidental:
+            off_scene.update(e["source_event_id"] for _, ref in projected if ref["section"] == "people"
+                             for e in ref["evidence"])
+            projected = [pair for pair in projected if pair[1]["section"] != "people"]
         # Choose by retrieval priority first. Keep the small-ledger prefix stable
         # on the wire without changing rank diagnostics or signed item mappings.
         if len(projected) > 5 and budget.maximum == 24_576:
@@ -103,7 +131,7 @@ def natural_context(self, request, schema_query, prepared):
                 optional["care"] = block("care", (ContextUnit(*candidate),))
         from .evolution_projection import project
         guidance = project(self.store, request, timestamp, not conversation.units, off_scene=off_scene,
-                           scores=getattr(prepared, "episode_scores", None), conflicts=conflicts)
+                           scores=getattr(prepared, "episode_scores", None), conflicts=conflicts, incidental=incidental, decision=schema_query)
         if off_scene:
             optional["memory"] = block("memory", (
                 unit for unit in optional["memory"].units
@@ -111,16 +139,30 @@ def natural_context(self, request, schema_query, prepared):
                     ref["source_event_id"] in off_scene for ref in unit.reference["evidence"])))
         if guidance:
             optional["companionship"] = block("companionship", (ContextUnit(*guidance),))
-    if not restricted and route_memory_enabled(request.route) and getattr(prepared, "episodes", ()):
-        from .continuity import valid
+    from .living_state import QUIET, intent
+    quiet = (not restricted and bool(request.user_input)
+             and intent(schema_query, getattr(prepared, "episode_scores", None), request.user_input) in QUIET)
+    if quiet:
+        # Remove the enclosing units before both budget selection and signing.
+        # An assistant turn may itself quote a joke or an old shared token.
+        optional.pop("care", None)
+        optional["conversation"] = conversation = block("conversation", (), available=conversation.available)
+        if "memory" in optional:
+            optional["memory"] = block("memory", ())
+    if not quiet and not restricted and route_memory_enabled(request.route) and getattr(prepared, "episodes", ()):
+        from .continuity import valid_at_snapshot
         from .hybrid_recall import authority
         if (prepared.query == request.user_input and prepared.decision == schema_query
                 and prepared.index.current(authority(self.store, request), timestamp)):
             notes, covered = [], set()
             for item, refs in prepared.episodes:
+                # Only the first turn needs unsolicited recaps. A targeted
+                # excerpt remains available when the user picks up a thread.
+                if conversation.units and item["kind"] == "episode":
+                    continue
                 kept = [(part, ref) for part, ref in zip(item["excerpts"], refs, strict=True)
                         if ref["source"] not in off_scene and not any(name in str(part) for name in conflicts)
-                        and valid(self.store, scope, policy["permission_version"], [ref], timestamp)]
+                        and valid_at_snapshot(self.store, scope, policy["permission_version"], [ref], timestamp, blocked)]
                 if not kept:
                     continue
                 item = dict(item, excerpts=[part for part, _ in kept])
@@ -136,11 +178,22 @@ def natural_context(self, request, schema_query, prepared):
             if notes:
                 optional["episodes"] = block("episodes", notes)
     return compose(self, request, timestamp, identity, policy, restricted, conversation, cutoff, skipped,
-                   reply_stripped, persona_on, strategy, optional, structured, schema_query, isolated=sensitive)
+                   reply_stripped, persona_on, strategy, optional, structured, schema_query, isolated=sensitive,
+                   clarify=clarify and not quiet)
+
+
+def needs_identity(index, text):
+    from .person_anchors import select
+    from . import growth_metrics
+    mentioned = {n for n in index.names if n in text}
+    if (index.conflicts & mentioned) - select(index, text, mentioned).keys():
+        growth_metrics.event("identity_ambiguous")
+        return True
+    return False
 
 
 def compose(self, request, timestamp, identity, policy, restricted, conversation, cutoff, skipped,
-        reply_stripped, persona_on, strategy, optional, structured, schema_query, *, isolated=False):
+        reply_stripped, persona_on, strategy, optional, structured, schema_query, *, isolated=False, clarify=False):
     from .cognitive import ContextUnit, block, CognitiveContextSnapshot, VERSION
     scope, budget = request.scope, request.budget
     order = budget.order
@@ -193,6 +246,8 @@ def compose(self, request, timestamp, identity, policy, restricted, conversation
         }
         if request.route.get("reply_schema") == "natural_chat_v1":
             doc["local_date"] = local_date
+            if clarify:
+                doc["clarify_identity"] = True
             if isolated:
                 doc["no_retention"] = True
             elif mode:

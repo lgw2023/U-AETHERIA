@@ -555,7 +555,7 @@ class Persona:
     def candidates_page(self, character, after, limit, *, pending_only=True):
         scope, _ = self.access(character)
         rows = self.db.execute(f"""
-            SELECT id FROM evolution_candidates WHERE {SCOPE} AND extractor NOT IN ('experience_v1','chapters_v1') AND id>? AND (?=0 OR status='pending')
+            SELECT id FROM evolution_candidates WHERE {SCOPE} AND extractor NOT IN ('experience_v1','chapters_v1','chapters_v2') AND id>? AND (?=0 OR status='pending')
             ORDER BY id LIMIT ?
         """, (*scope, after or "", pending_only, limit + 1)).fetchall()
         items = []

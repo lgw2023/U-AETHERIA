@@ -2,7 +2,7 @@
 from . import batch_match, typed_memory
 from .identity import Rejected
 from .memory_policy import clean
-from .reference_scope import ambiguous
+from .person_anchors import resolve, profiles
 
 
 def named(data):
@@ -31,9 +31,8 @@ def history(driver, scope, permission, binding, data, rows):
         return
     name = role["mention"]
     people = batch_match.identities(rows)
-    person = batch_match.resolve_person(dict(data, actor=role), people, people)
-    if (ambiguous(data["quote"], name, people) or
-            (name in people or data.get("alias")) and not person):
+    status, person = resolve(name, data, people, profiles(rows), people)
+    if status == "ambiguous":
         return
     prior = []
     for key, _, old, _ in rows:
@@ -88,7 +87,7 @@ def bind(memory, scope, permission, command, now):
     name = role["mention"]
     rows = batch_match.ledger(memory, scope, permission, now)
     people = batch_match.identities(rows)
-    person = batch_match.resolve_person(dict(data, actor=role), people, people)
+    status, person = resolve(name, data, people, profiles(rows), people)
     if person:
         for key, _, old, _ in rows:
             if key and (name, person) in typed_memory.labels(old, old.get("_people", {})):
@@ -96,6 +95,6 @@ def bind(memory, scope, permission, command, now):
                 break
         else:
             raise Rejected("subject_unresolved")
-    elif name in people or data.get("alias") or ambiguous(data["quote"], name, people):
+    elif status != "new":
         raise Rejected("subject_unresolved")
     command["typed"]["people"] = {role["external_id"]: person or "new"}

@@ -5,7 +5,7 @@ import { terminalCause } from '../../aetheria_m0/reconciliation.mjs'
 
 const cli = realpathSync(process.argv[2])
 const { DeepSeekAdapter, resolveAdapterOptions } = await publicPackage(cli, '@deepseek-ai/dsh-llm-deepseek')
-const model = 'deepseek-v4-flash'
+const model = 'deepseek-flash'
 const baseURL = 'http://127.0.0.1:1'
 const options = resolveAdapterOptions({ baseURL, models: [{ id: model }], streamIdleTimeoutMs: 500 })
 const provider = new DeepSeekAdapter({

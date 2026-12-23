@@ -1,6 +1,7 @@
 // Separate local executable. Drive the actual validator, callback and Metal queue.
 #import <AppKit/AppKit.h>
 #import <Metal/Metal.h>
+#import <libproc.h>
 #import "../../avatar/native/Audio.mm"
 #include "../../avatar-studio/adapters/metal/Renderer.hpp"
 static double mono() { return clock_gettime_nsec_np(CLOCK_MONOTONIC)/1e9; }
@@ -22,6 +23,10 @@ int main() {
             check(slot.stage != nil,"optional load");
         };
         wait();
+#ifdef AETHERIA_H_SCENES
+        BOOL expectScene = [NSProcessInfo.processInfo.environment[@"EXPECT_SCENE"] boolValue];
+        check(slot.stage.fullScene == expectScene,"scene selection");
+#endif
         Renderer r{};
         prepareSkin(slot.stage,r);
         Motion motion;
@@ -34,7 +39,7 @@ int main() {
             [p addEntriesFromDictionary:@{@"command_id":[NSString stringWithFormat:@"%064d",seq],
                 @"sequence":@(seq),@"expires_at":@(floor(wall())+1900),@"phase":phase,
                 @"style":NSNull.null,@"hasPendingReflection":@NO,@"memoryCommittedPulse":@NO,
-                @"invite":invite ? @{@"event_id":@"abcdef1234567890abcdef1234567890"} : NSNull.null}];
+                @"invite":invite ? @{@"event_id":[NSString stringWithFormat:@"%032d",seq]} : NSNull.null}];
             check(motion.accept(p,wall()) && !motion.accept(p,wall()),"packet freshness");
 
         };
@@ -48,6 +53,7 @@ int main() {
             Command cmd = encodeSkin(slot.stage,r,motion,e,t,energy);
             [cmd commit];
             [cmd waitUntilCompleted];
+            if (![slot.stage.intent isEqual:expected]) fprintf(stderr,"expected=%s actual=%s seq=%d\n",expected.UTF8String,slot.stage.intent.UTF8String,seq);
             check(cmd.status == MTLCommandBufferStatusCompleted && [slot.stage.intent isEqual:expected],"state");
             motion.publish(pose,t-start);
         };
@@ -107,6 +113,71 @@ int main() {
         stale[@"expires_at"] = @1;
         motion.packet = stale;
         frame(@"idle");
+#ifdef AETHERIA_H_SCENES
+        if (expectScene) {
+            auto run = [&](int count) {
+                for (int i=0;i<count;i++) @autoreleasepool {
+                    if (i%20 == 0) accept(@"idle");
+                    frame(@"idle");
+                    check(slot.stage.scenePeak <= 39*1024*1024/2 && r.pool.peak <= (24u<<20),"scene budget");
+                }
+            };
+            accept(@"idle");
+            auto signal = [&](NSString *face,BOOL memory) {
+                NSMutableDictionary *p = [motion.packet mutableCopy];
+                p[@"sequence"] = @(++seq);
+                p[@"turnExpression"] = face;
+                p[@"memoryCommittedPulse"] = @(memory);
+                check(motion.acceptBound(p,wall()),"face command");
+                frame(@"idle");
+            };
+            signal(@"happy",NO);
+            check(slot.stage.sceneFace==2,"turn expression");
+            for (int i=0;i<30;i++) frame(@"idle");
+            motion.attention = {};
+            accept(@"idle",true);
+            frame(@"invite");
+            check(motion.contribution<.1,"prior face cannot witness invite");
+            for (int i=0;i<12;i++) frame(@"invite");
+            check(motion.contribution>.25,"fresh invite");
+            accept(@"idle");
+            signal(nil,YES);
+            check(slot.stage.sceneFace==4,"memory pulse");
+            run(72);
+            check(slot.stage.sceneFace==1,"pulse expiry");
+            [slot.stage selectScene:13];
+            run(600);
+            check(slot.stage.scenePose==3 && !slot.stage.sceneEdge,"reading");
+            [slot.stage selectScene:15];
+            run(100);
+            check(slot.stage.scenePage>0,"page turn");
+            [slot.stage selectScene:16];
+            run(220);
+            check(slot.stage.scenePage==0,"undo");
+            [slot.stage selectScene:10];
+            run(640);
+            check(!slot.stage.scenePose && !slot.stage.sceneEdge,"standing");
+            for (int tag : {71,72}) {
+                [slot.stage selectScene:tag];
+                run(260);
+                check(slot.stage.sceneEdge >= (tag==71 ? 10 : 14) && slot.stage.sceneEdge <= (tag==71 ? 12 : 16),"gait");
+                [slot.stage selectScene:74];
+                run(550);
+                check(!slot.stage.sceneEdge && !slot.stage.scenePose,"gait exit");
+            }
+            [slot.stage selectScene:70];
+            run(40);
+            check(slot.stage.sceneEdge==8,"stretch");
+            run(640);
+            check(!slot.stage.sceneEdge,"stretch exit");
+            rusage_info_v4 usage{};
+            check(proc_pid_rusage(getpid(),RUSAGE_INFO_V4,(rusage_info_t *)&usage)==0 &&
+                  usage.ri_lifetime_max_phys_footprint <= (500ull<<20),"scene process footprint");
+            printf("PASS scene lifetime physical peak %.2f MiB\n", usage.ri_lifetime_max_phys_footprint/1048576.);
+            printf("PASS scene expression, memory, read, page, undo, both gaits, stretch, peak=%ld pool=%zu\n",
+                (long)slot.stage.scenePeak,(size_t)r.pool.peak);
+        }
+#endif
         [menu performActionForItemAtIndex:1];
         check(!slot.stage && swaps==2,"detach");
         [menu performActionForItemAtIndex:1];

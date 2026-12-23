@@ -146,6 +146,45 @@ class NaturalRecall(unittest.IsolatedAsyncioTestCase):
         remaining, = (await self.ask("小余喜欢喝什么，我爱喝什么？")).document["memory"]
         self.assertEqual(remaining["type"], "fact")
 
+    async def test_namesake_specificity(self):
+        self.event(1, "高中同学陈明爱喝红茶", "爱喝", "陈明", object="红茶", anchors={"role": "同学"})
+        self.event(2, "新同事陈明爱喝美式", "爱喝", "陈明", object="美式", anchors={"role": "同事"})
+        for text in ("陈明爱喝什么？", "同事和同学陈明爱喝什么？"):
+            result = await self.ask(text)
+            self.assertNotIn("memory", result.document)
+            self.assertTrue(result.document["clarify_identity"])
+        for role, drink in (("同事", "美式"), ("同学", "红茶")):
+            result = await self.ask("我"+role+"陈明爱喝什么？")
+            item, = result.document["memory"]
+            self.assertIn(drink, item["content"])
+            self.assertNotIn("clarify_identity", result.document)
+            self.assertTrue(self.store.cognitive.check(self.scope, result.manifest, RECIPIENT).allows())
+
+    async def test_specificity_with_event_context(self):
+        self.event(1, "周宁是高中同学，最爱喝桂花乌龙。", "最爱喝", "周宁",
+                   object="桂花乌龙", anchors=dict(role="高中同学"))
+        self.event(2, "同事周宁最爱喝冰美式，我们组点咖啡时她一直选这个。", "最爱喝", "周宁",
+                   object="冰美式", anchors=dict(role="同事", event="组点咖啡"))
+        doc = (await self.ask("周宁平时爱喝什么来着？")).document
+        self.assertTrue(doc["clarify_identity"])
+        self.assertNotIn("memory", doc)
+        for question, drink in (("我那位同事周宁，最爱喝什么？", "冰美式"),
+                                ("高中同学周宁呢，最爱喝什么？", "桂花乌龙")):
+            doc = (await self.ask(question)).document
+            self.assertNotIn("clarify_identity", doc)
+            item, = doc["memory"]
+            self.assertIn(drink, item["content"])
+
+    async def test_no_unsolicited_people_on_return_or_pause(self):
+        self.event(1, "搭档林沐喜欢黑巧克力", "喜欢", "林沐", object="黑巧克力")
+        self.event(2, "朋友唐梨喜欢桂花乌龙茶", "喜欢", "唐梨", object="桂花乌龙茶")
+        for query in ("我回来啦。", "先歇一会儿，喝口茶。"):
+            doc = (await self.ask(query)).document
+            self.assertNotIn("林沐", str(doc))
+            self.assertNotIn("唐梨", str(doc))
+        for query in ("林沐和唐梨各喜欢什么", "我那位喜欢黑巧克力的搭档叫啥？"):
+            self.assertIn("林沐", str((await self.ask(query)).document))
+
     async def test_unnamed_project_and_occupation(self):
         self.event(1, "同事小余负责刻版，爱喝桂花茶", "负责", "小余", object="刻版")
         for query in ("我那位负责刻版的朋友叫啥？", "我同事平时爱喝什么？"):

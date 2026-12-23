@@ -8,6 +8,7 @@ KEY = "(owner_id,character_id,subject_actor_id,scope_id)=(?,?,?,?)"
 
 
 class Relationship:
+    """Legacy evidence reviews only. Natural chat uses profile and guidance below."""
     def __init__(self, evidence, conversations, *, adapter=None, clock=now_ms):
         self.evidence, self.conversations, self.clock = evidence, conversations, clock
         self.db = evidence.db
@@ -234,28 +235,31 @@ class Relationship:
         return {"items":items, "next_cursor":rows[limit-1]["version"] if len(rows)>limit else None}
 
 
-def profile(observations):
+def profile(observations, now=None):
     """Natural chat only. Observations arrive newest first, already reauthorized."""
     dates, collaboration, jokes = set(), set(), set()
-    codes, boundaries = {}, {}
-    humor = None
+    codes, boundaries, rules = {}, {}, {}
+    quiet = False
     for item in observations:
         day = item["day"]
         dates.add(day)
         signal = item.get("signals", {})
         if signal.get("cooperate"):
             collaboration.add(day)
+        if signal.get("boundary") and signal.get("rule"):
+            rules.setdefault(signal["boundary"], signal["rule"])
         if signal.get("humor"):
-            if humor is None:
-                humor = signal["humor"]
+            if signal["humor"] < 0 and not signal.get("rule") and (signal.get("boundary") or
+                    now is not None and 0 <= now - item.get("at", 0) < 1_800_000):
+                quiet = True
             if signal["humor"] > 0:
                 jokes.add(day)
         for key, dest in (("code", codes), ("boundary", boundaries)):
             if signal.get(key):
                 dest.setdefault(signal[key], item["source"])
     return dict(days=len(dates), months=len({day[:7] for day in dates}),
-                collaboration=len(collaboration), humor=humor or 0, jokes=len(jokes),
-                codes=codes, boundaries=boundaries)
+                collaboration=len(collaboration), humor=-1 if quiet else int(bool(jokes)), jokes=len(jokes),
+                codes=codes, boundaries=boundaries, rules=rules)
 
 
 def guidance(state, *, proactive=False):

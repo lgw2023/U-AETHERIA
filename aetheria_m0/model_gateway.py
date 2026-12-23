@@ -4,6 +4,7 @@ import json
 import os
 
 from .gateway_transport import Transport, current_transport, stream_text
+from .model_policy import permitted
 from .identity import Rejected, new_id
 from . import batch_protocol, schema_v2, memory_extraction_v3 as v3
 from .local_intent import IntentPort
@@ -124,6 +125,8 @@ class ModelGateway:
                 task.add_done_callback(lambda t: None if t.cancelled() else t.exception())
 
     async def messages(self, attempt, binding, instruction, text, before_send):
+        if not permitted(binding):
+            raise Rejected("authorization_changed")
         ref = binding["credential_target"]["credential_ref"]
         key = os.environ.get(ref)
         if not key:
@@ -134,7 +137,7 @@ class ModelGateway:
         if binding.get("discovery_rules") == batch_protocol.SCHEMA:
             from . import care_contract as care
             from . import chapters
-            if instruction in (chapters.INSTRUCTION, chapters.REFLECTION):
+            if instruction in (chapters.INSTRUCTION, chapters.REFLECTION, chapters.CHOICE, chapters.RESONANCE, chapters.DECIDE):
                 from .memory import digest
                 approved = binding.get("chapter_approval")
                 base = {k: v for k, v in binding.items() if k != "chapter_approval"}
@@ -157,6 +160,8 @@ class ModelGateway:
                 model = binding["review_model"]
             if instruction == batch_protocol.evolution_contract.INSTRUCTION:
                 model = binding["evolution_model"]
+            from . import flash_scope
+            instruction = flash_scope.select(instruction, text)
             typed = True
         reflection = binding.get("purpose") == "persona_reflection" and "instruction_hash" in binding
         if reflection:

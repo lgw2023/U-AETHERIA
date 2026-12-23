@@ -242,11 +242,30 @@ test('natural chat isolates read-only context and has no citation protocol', asy
   for (const change of [{ actor: 'p1' }, { phase: 'completed' }, { subject_id: 'local' }, { follow_up: 'yes' }])
     assert.ok(!validMemory({ ...memory, event: { ...memory.event, ...change } }, true))
   const empty = naturalInstructions({ ...doc, turns: [] })
-  assert.doesNotMatch(empty, /turns|identity|memory|近期对话|已审核的长期记忆/)
+  assert.doesNotMatch(empty, /turns|identity|memory|近期对话|熟悉的人和事/)
+  assert.doesNotMatch(naturalInstructions({ ...doc, turns: [] }, true), /无匹配条目|缺证时/)
+  const thread = { ...doc, turns: [], companionship: { recent: [{ summary: '晚安' }] } }
+  assert.match(naturalInstructions(thread, true), /已回应表示当时接过话/)
+  const followup = naturalInstructions({ ...thread, turns: [{ entries: [] }] }, true)
+  assert.doesNotMatch(followup, /已回应表示当时接过话/)
+  assert.match(followup, /不要再打招呼.*不换说法催问/)
+  assert.match(followup, /只说自己的不确定/)
+  assert.ok(followup.includes('自己的不确定，到此为止'))
+  assert.doesNotMatch(naturalInstructions({ ...thread, episodes: [{}] }, true), /完整回复只说一句/)
+  assert.match(followup, /不延续旧争辩/)
+  const afterQuestion = naturalInstructions({ ...thread, turns: [{ entries: [
+    { role: 'user', text: '回来了。' }, { role: 'assistant', text: '有消息了吗？' },
+  ] }] }, true)
+  assert.match(afterQuestion, /不要接连发问/)
+  assert.match(afterQuestion, /不追问细节/)
+  assert.doesNotMatch(followup, /不要接连发问/)
+  assert.match(empty, /【本轮输入】/)
+  assert.match(naturalInstructions({ ...doc, turns: [], episodes: [{}] }, true), /相关摘录不等于命中/)
+  assert.match(empty, /街道和门牌号/)
   assert.match(empty, /不要提及内部结构/)
   assert.match(empty, /不能猜测具体答案/)
   const system = naturalInstructions({ ...doc, turns: [{ entries: [{role: 'user', text: '测试'}] }], memory: [memory] })
-  for (const label of ['角色基础设定', '已审核的长期记忆', '近期对话', '只读', '回执', '用户自己改期', '区分原定日期和新日期', '禁止用任何标签或占位符包裹回复'])
+  for (const label of ['角色基础设定', '熟悉的人和事', '近期对话', '只读', '回执', '用户自己改期', '区分原定日期和新日期', '禁止用任何标签或占位符包裹回复'])
     assert.ok(system.includes(label))
   assert.match(system, /全部属于第三方/)
   const own = { ...memory, content: '我订票', event: { ...memory.event, actor: 'owner' } }
@@ -283,6 +302,50 @@ test('natural reply header is separated before speech and the durable witness', 
     const text = output.trim().split('\n\n').map(line => JSON.parse(line.slice(6)).delta.text).join('')
     assert.equal(text, '测试正文')
     assert.deepEqual(values, !label || ['BAD','sad '].includes(label) || label.length > 64 ? [] : [label])
+  }
+})
+
+test('one separator belongs only to a recognized initial expression', async () => {
+  const { publicEvents } = await import('../../aetheria_m0/live_transport.mjs')
+  for (const [input, expected] of [['<face:happy>：好', '好'], ['<face:sad> :好', '好'],
+    ['<face:happy>::正文', ':正文'], [':正文', ':正文'], ['正文<face:happy>：好', '正文：好']]) {
+    const raw = [...input].map(text => 'data: ' + JSON.stringify({
+      type: 'content_block_delta', delta: {type: 'text_delta', text}
+    }) + '\n\n').join('')
+    const stream = new Response(raw).body.pipeThrough(publicEvents({}, () => {}))
+    const text = (await new Response(stream).text()).trim().split('\n\n')
+      .map(frame => JSON.parse(frame.slice(6)).delta.text).join('')
+    assert.equal(text, expected)
+  }
+})
+
+test('audit the original public prefix and consume one initial separator across SSE cuts', async () => {
+  const { publicEvents } = await import('../../aetheria_m0/live_transport.mjs')
+  for (const [input, expected] of [
+    ['<face:neutral>：正文', '正文'], ['<face:neutral> ： \t正文', '正文'],
+    ['<face:neutral>\n：\r\n正文', '正文'], ['<face:neutral> \n: \n:正文', ':正文'],
+    ['<face:neutral> \n正文：保留', '正文：保留'], ['<face:neutral> ：', ''],
+    ['<face:unknown> ：正文', ' ：正文'], ['<happy>：正文', '：正文'],
+    ['：开场', '：开场'], ['\n: 正文', '\n: 正文'], ['正文：原样', '正文：原样'],
+  ]) {
+    for (let i = 0; i <= input.length; i++) {
+      const parts = [input.slice(0, i), input.slice(i)]
+      const frames = [
+        {type:'content_block_start', content_block:{type:'text', text:parts[0]}},
+        {type:'content_block_delta', delta:{type:'thinking_delta', thinking:'private'}},
+        {type:'content_block_delta', delta:{type:'text_delta', text:''}},
+        {type:'content_block_delta', delta:{type:'text_delta', text:parts[1]}},
+        {type:'message_stop'},
+      ]
+      const raw = frames.map(e => 'data: '+JSON.stringify(e)+'\n\n').join('')
+      const w = {}
+      const stream = new Response(raw).body.pipeThrough(publicEvents(w, () => {}))
+      const wire = await new Response(stream).text()
+      assert.deepEqual(w.rawPrefix, parts.filter(Boolean))
+      assert.ok(!wire.includes('private'))
+      const out = wire.trim().split('\n\n').map(line => JSON.parse(line.slice(6)))
+      assert.equal(out.map(e => e.delta?.text ?? e.content_block?.text ?? '').join(''), expected)
+    }
   }
 })
 
@@ -375,4 +438,46 @@ test('paired excerpts retain speaker order and Flash uses a compact scheduling r
   assert.throws(() => validateArchive(archive, true, false, false, true))
   pair.pop()
   assert.throws(() => validateArchive(archive, true, false, false, true))
+})
+
+test('a pause can end the exchange without limiting explicit multi-subject recall', async () => {
+  const { naturalInstructions } = await import('../../aetheria_m0/live_transport.mjs')
+  for (const turns of [[], [{entries: [{role: 'assistant', text: '要出门吗？'}]}]]) {
+    const prompt = naturalInstructions({ turns }, true)
+    assert.ok(prompt.includes('不回到旧话题'))
+    assert.ok(prompt.includes('跨窗回溯时不限一件'))
+    assert.ok(prompt.includes('上一轮实际说了什么'))
+    assert.equal(prompt.includes('我有点记不清啦'), false)
+  }
+})
+
+test('coverage binds only admitted positions to the current turn', async () => {
+  const { coverage } = await import('../../aetheria_m0/live_transport.mjs')
+  const archive = { turns: [], memory: [{content: '下周去取画框'}, {content: '喜欢浅烘咖啡'}],
+    episodes: [{excerpts: [[{role:'assistant', text:'我曾推荐过青石馆'}]]}] }
+  assert.deepEqual(coverage(archive, '青石馆取画框是哪天？'),
+    {status:'direct_span', direct:{memory:[1], episodes:[1], turns:[]}})
+  assert.equal(coverage(archive, '我的相机型号呢？').status, 'uncovered')
+})
+
+test('one typed state with exclusive strategy, never an arbitrary tone list', () => {
+  const check = state => validateArchive({...doc, local_date:'2026-12-20 周日 上午 08:30',
+    companionship:{recent:[], state}}, true, false, false, true)
+  check({boundary:'明确界限', rhythm:'放慢', approach:'先听'})
+  check({choice:'保留独立判断'})
+  for (const bad of [[], null, {tone:[]}, {choice:'a',approach:'b'}, {distance:'<tag>'}, {style:1}])
+    assert.throws(() => check(bad))
+})
+
+test('next calendar week follows the local civil day, including across year boundaries', async () => {
+  const { naturalInstructions } = await import('../../aetheria_m0/live_transport.mjs')
+  for (const local_date of ['2026-12-21 周一 下午 14:00', '2026-12-27 周日 下午 14:00']) {
+    const archive = { turns: [], local_date }
+    assert.ok(!naturalInstructions(archive, true).includes('下周日历'))
+    for (const phase of ['planned', 'cancelled']) {
+      const text = naturalInstructions({ ...archive, memory: [{ content: '安排', event: { phase } }] }, true)
+      for (const label of ['周一 2026-12-28', '周六 2027-01-02', '周日 2027-01-03'])
+        assert.ok(text.includes(label))
+    }
+  }
 })

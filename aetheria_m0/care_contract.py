@@ -1,4 +1,4 @@
-"""Separate Pro calls for calendar review, response status and one bounded invitation."""
+"""Separate Flash calls for calendar review, response status and one bounded invitation."""
 from datetime import date, datetime, timedelta
 from hashlib import sha256
 

@@ -2,10 +2,10 @@
 from hashlib import sha256
 import json
 
+from .model_policy import FLASH as MODEL
 from .evidence_verifier import exact, require, string
 from .identity import Rejected
 
-MODEL = "deepseek-v4-pro"
 SCHEMA = "memory_fidelity_v2"
 IDENTITY_CHECKS = ("named", "unique", "consistent", "ordinary")
 CHOICE = """Use like only for explicitly expressed liking or preference. Use habit for a
@@ -23,9 +23,12 @@ reason 必须给出简短具体依据（不超过80字），拒绝时指出缺�
 planned 是未来安排。action 和 object 是索引短语，允许语序变化、代词还原、拆句、略去无关语气
 及非必要背景。只要整条事实含义相同，无需逐字重合。不得增加品类、行为、程度、时间或频率，
 不得删除关键限制。兴趣不能推成消费，未做过某事的历史陈述也不能当成日常习惯。
-若有 plans，这是改期前的本人旧日程列表，所有条目均已按原定日 old_day 筛选。
+若有 plans，这是本人旧日程列表，old_day 非空时已按原定日筛选。任何操作都必须是本人当下明示的决定，事后回顾旧安排、传闻或建议一律拒绝。
+operation=restore 时列表是已取消的安排。只接受明确恢复同一件事且日期和时段有当前原话佐证的决定。
+operation=cancel 表示取消，destination 为 null。此时只核查本人明确取消唯一旧安排，不能从推测、不想去、提问或他人的决定推断取消。old_day 为空时必须根据活动本身唯一定位。
+operation=move 时核查时段、方向和新旧日均准确。日期或主体不确定、相似安排无法区分时拒绝。
 任务是找出要替换的旧条目。新日期 destination 仅用来核对本次改期的新说法，
-旧列表没有新日期完全正常，绝不能要求新日期已有安排。核查 original 明确改期到 destination，
+旧列表没有新日期完全正常，绝不能要求新日期已有安排。改期时核查 original 明确改期到 destination，
 且 claim 忠实。结合活动、时段、地点、参与者比对全部摘要，允许修饰词增减、换序和同义表达。
 仅唯一同一活动才给 pass 并另加 target（从1开始的整数序号）。无匹配、竞争或不确定给 ambiguous。
 例如列表仅有原定日的取件，用户明确把同一取件改到另一天，正确裁决为
@@ -44,7 +47,7 @@ planned 是未来安排。action 和 object 是索引短语，允许语序变化
 identity 非空时是同人已授权的历史摘要。带 alias 的独立命名事件只允许明确的同人昵称声明，
 即说话人明确表示该具名第三方也叫这个昵称，且有唯一匹配的已有身份。禁止接纳其他第三方事件。
 对照本批全部原话和旧摘要，必须确有明确名字、指向唯一同一人、没有冲突或改口、普通非敏感。
-职务和亲属称谓不是名字。同名、近名不明、代词不明、可能为不同人、传闻、关系变化一律不通过。
+职务和亲属称谓不是名字。同名但角色、共同事件或出处明确区分时分别核准，核实 anchors 各字段原文归属。无法区分的同名、近名不明、代词不明、可能为不同人、传闻、关系变化一律不通过。
 昵称必须明确声明同一人，且有 alias 和可绑定的旧身份。不同的相容偏好可以并存。
 已保存的近义重述不再通过。对同人同批相同事实只通过一个，冲突事实都不通过。
 只有同时满足这些要求的 identity 项才给 pass，且该项 review 必须另加
@@ -52,7 +55,7 @@ identity 非空时是同人已授权的历史摘要。带 alias 的独立命名�
 例如人物条目的完整通过格式为
 {"id":2,"verdict":"pass","reason":"原话明确且与历史一致","named":true,"unique":true,"consistent":true,"ordinary":true}。
 逐条核对 required_pass_booleans 列表中所有字段。缺证或条件不满足时拒绝，禁止用默认值补齐。
-反讽、气话、玩笑、临时例外或无长期价值给 transient；主语不明、同名、假设、问题或转述给 ambiguous；
+反讽、气话、玩笑、临时例外或无长期价值给 transient；主语不明、同名无法区分、假设、问题或转述给 ambiguous；
 敏感内容给 sensitive；任一实质细节无依据或含义变化给 unsupported。除上述标签规范化外禁止修改候选。"""
 
 def controls():
@@ -125,7 +128,7 @@ def parse(raw, claims, *, corrections=None, selected=None):
                 require(type(target) is int and 1 <= target <= len(claim["plans"]))
                 if selected is not None:
                     selected[pos] = target
-                continue  # Never grant automatic publication for a move.
+                continue  # Only the version-bound local plan gate may publish this selection.
             checks = IDENTITY_CHECKS if "identity" in claim else ()
             exact(row, "id", "verdict", "reason", *extra, *checks)
             require(all(row[k] is True for k in checks))
@@ -144,6 +147,7 @@ async def review(scheduler, key, binding, claims, *, corrections=None, selected=
     """A separate charged send, with a fresh admission and the original source guards."""
     import asyncio
     from .wire import ProtocolError
+    from . import format_retry
 
     d = scheduler.driver
     attempt = "review_" + key
@@ -158,10 +162,9 @@ async def review(scheduler, key, binding, claims, *, corrections=None, selected=
 
     try:
         check()
-        guard = d.core.background_send("memory_batches", attempt, d.clock() + 2000, check, d.clock)
         async with asyncio.timeout(90):
-            raw = await d.core.gateway.messages(attempt, binding, INSTRUCTION,
-                                                json.dumps(claims, ensure_ascii=False), guard)
+            raw = await format_retry.messages(d, attempt, binding, INSTRUCTION, json.dumps(claims, ensure_ascii=False),
+                                              check, "batch_fidelity")
         scheduler.validate(key, binding)
         if scheduler.db.execute("SELECT 1 FROM memory_batches WHERE attempt_id=? AND state='review_sent'",
                                 (attempt,)).fetchone():

@@ -118,6 +118,14 @@ class Scheduler:
             self.db.execute(
                 "UPDATE memory_inbox SET state='expired' WHERE state='pending' AND expires_at>0 AND expires_at<=?", (now,)
             )
+            # A fast withdrawal can finish between discovery and digestion.
+            # Remove only vetoed rows before forming the next independent batch.
+            from .projection_gate import denied
+            blocked = denied(self.db, d.scope_of(setting))
+            if blocked:
+                self.db.execute("""UPDATE memory_inbox SET state='ignored'
+                    WHERE grant_id=? AND state='pending' AND source_event_id IN (SELECT value FROM json_each(?))""",
+                    (grant["id"], json.dumps(list(blocked))))
             group = self.db.execute(
                 """SELECT scope_id FROM memory_inbox WHERE grant_id=? AND state='pending'
                 GROUP BY scope_id HAVING count(*)>=4 OR max(quiet_since)<=?
@@ -173,7 +181,11 @@ class Scheduler:
             ORDER BY n.source_no""",
             (key,),
         ).fetchall()
+        from .projection_gate import denied
+        blocked = denied(self.db, d.scope_of(setting))
         for row in rows:
+            if row["source_event_id"] in blocked:
+                raise Rejected("source_ineligible")
             original = self.db.execute("SELECT * FROM cognition_scopes WHERE id=?", (row["scope_id"],)).fetchone()
             scope = d.scope_of(original)
             event = row["source_event_id"]
@@ -222,15 +234,21 @@ class Scheduler:
             text = json.dumps(
                 [dict(source=i, text=row["content"]) for i, row in enumerate(messages, 1)], ensure_ascii=False
             )
-            guard = d.core.background_send(
-                "memory_batches", key, d.clock() + 2000, lambda: self.validate(key, binding), d.clock
-            )
+            from . import format_retry
             async with asyncio.timeout(90):
-                output = await d.core.gateway.messages(key, binding, protocol.INSTRUCTION, text, guard)
+                output = await format_retry.messages(d, key, binding, protocol.INSTRUCTION, text,
+                                                     lambda: self.validate(key, binding), "extraction")
             self.validate(key, binding)
             bases = {}
             proposals = protocol.parse(output, messages, bases=bases)
-            received = [row["received_at"] for row in messages]
+            # Hearsay stays on the independently authorized dialogue lane.
+            # No editable candidate, update target or fact receipt can be minted.
+            from . import growth_metrics
+            for pos, *_ in proposals:
+                if bases[pos] == "reported":
+                    growth_metrics.event("reported_only")
+            proposals = [p for p in proposals if bases[p[0]] != "reported"]
+            received = [row["occurred_at"] for row in messages]
             engine = d.core.hybrid_recall
             if engine and engine.warming is not None:
                 try:
@@ -305,6 +323,8 @@ class Scheduler:
                     if binding.get("policy"):
                         from .memory_policy import consider
                         consider(d, key, scope, permission, proposals, bases, passed)
+                        if moves and selected:
+                            batch_moves.publish(d, key, scope, permission, moves, selected, current)
                     if engine and binding.get("continuity"):
                         asyncio.get_running_loop().call_soon(engine.episodes.idle, d.core, d.scope_of(d.current()))
                     return

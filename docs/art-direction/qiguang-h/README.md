@@ -1,5 +1,13 @@
 # 栖光 H 系列 · 独立 Metal 半身预览
 
+[H8A 架构冻结 · 全身与衣装契约](h8-fullbody.md) · [H8A 结项 · R3 自然松弛站姿](h8a-front.md) · [二次考古与 H04 层表](h8-evidence.md) · [公开量尺](h8-ruler.svg)
+
+[H6D 已结项 · 微转头与 Retina 签收](h6d.md) · [历史测量](h6d-history.md) · [双锚精绘单](h6d-art.md)
+
+[H7 已结项 · H7A 桌边阅读与 H7B 翻页、打断和书签接读](h-stage-v2.md) · [H03 / H10 资产对照](h7-h10.md) · [H7 精绘任务与附件顺序](h7-art.md)
+
+[H6 · 十二表情与 C2 九态口型结项](h6-expressions.md)
+
 [H5 · H01 v1.0 发行规格和私有签发](h5-release.md)
 
 [H3 真实签名包桌面预览与验收](h3-life.md)

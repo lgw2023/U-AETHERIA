@@ -57,7 +57,7 @@ def edit(c, value=None, interrupt=None):
 
 def fields(endpoint):
     return dict(service="本机文字服务", endpoint=f"http://127.0.0.1:{endpoint.server_port}",
-                model="a14-fixture", credential_ref=REF, max_calls=6, max_output_tokens=180)
+                model="deepseek-flash", credential_ref=REF, max_calls=6, max_output_tokens=180)
 
 
 def review(pet, endpoint):

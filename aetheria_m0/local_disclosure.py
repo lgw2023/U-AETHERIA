@@ -46,9 +46,9 @@ def features(text):
     return set(text).union(zip(text, text[1:]))
 
 
-def fit(positive, negative):
+def fit(positive, negative, extract=features):
     """Passive-aggressive updates with a unit margin, including an intercept."""
-    samples = [(features(t), sign) for group, sign in ((positive, 1), (negative, -1)) for t in group]
+    samples = [(extract(t), sign) for group, sign in ((positive, 1), (negative, -1)) for t in group]
     weights = defaultdict(float)
     bias = 0.
     for _ in range(16):
@@ -67,20 +67,49 @@ def margin(model, text):
     return bias + sum(weights.get(x, 0.) for x in features(text))
 
 
-_MODEL = fit(_PRIVATE, _PUBLIC)
+# Extra ordinary contrasts for the full owner classifier only. Hold the
+# high-confidence reply anchors independent of these examples.
+_OWNER_CONTEXT = (
+    "你把那幅水彩画收一下", "这一下把水面拍得很清楚", "这张是你上次发来的",
+    "把行李放在车上", "我上周末沿河骑了两圈", "我刚把水烧开了", "你还在等那份方案的回复吗",
+)
+_TRAINING = _PRIVATE + ("我把证件号码发给你了", "证件", "请记住我的证号")
+_MODEL = fit(_TRAINING, _PUBLIC + _OWNER_CONTEXT)
+_ANCHORS = fit(_TRAINING, _PUBLIC)
 # Preserve high-confidence evidence inside otherwise benign reminders. A
 # following character can disambiguate an object (e.g. a keychain).
-_STRONG = {pair for pair in _MODEL[0] if isinstance(pair, tuple)
-           and margin(_MODEL, "".join(pair)) >= .60}
+_STRONG = {pair for pair in _ANCHORS[0] if isinstance(pair, tuple)
+           and margin(_ANCHORS, "".join(pair)) >= .60}
 
 
-def disclosure(text):
+def adjacent(text):
+    return set(zip(text, text[1:]))
+
+
+# Independent corroboration needs adjacent evidence. Common isolated
+# characters in a long reply must never accumulate into a disclosure.
+_REPLY = fit(_TRAINING, _PUBLIC, adjacent)
+
+
+def high_confidence(joined):
+    weights, bias = _REPLY
+    # Scan overlapping windows and retain the original strong anchors.
+    for i in range(0, len(joined), 6):
+        span = joined[i:i+18]
+        if bias + sum(weights.get(pair, 0.) for pair in adjacent(span)) >= .80:
+            return True
+    return False
+
+
+def disclosure(text, *, assistant=False):
     # Overlap windows so an unrelated long introduction cannot drown
     # out a short second clause. Never return or persist a source span.
     joined = "".join(c for c in text if c.isalnum())
     for i, pair in enumerate(zip(joined, joined[1:])):
-        if pair in _STRONG and margin(_MODEL, joined[i:i+3]) >= .39:
+        if pair in _STRONG and margin(_ANCHORS, joined[i:i+3]) >= .39:
             return True
+    if assistant:
+        return high_confidence(joined) or any(high_confidence(part) for part in text.split("。") if part != joined)
     for part in re.findall(r'[^,;。!?\n]+', text):
         for start in range(0, max(1, len(part) - 6), 7):
             if margin(_MODEL, part[start:start+18]) >= .39:

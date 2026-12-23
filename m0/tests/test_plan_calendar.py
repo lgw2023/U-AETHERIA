@@ -150,3 +150,17 @@ class PlanCalendar(unittest.TestCase):
         for text in ("原定本周日取件，改到下周六", "原定下周六取件，可能改到本周日",
                      "下周六和本周日都取件", "下周六取件，改到本周日或者周一"):
             self.assertIsNone(move_days(dict(data, content=text), monday))
+
+    def test_corroborated_two_week_destination_keeps_both_clocks(self):
+        from aetheria_m0.plan_calendar import move_days
+        text = "取件改期了，从下周二下午三点改到下下周三下午四点，地点照旧。"
+        data = dict(self.plan, quote=text, content="我" + text, time_quote="下下周三")
+        clock = int(datetime(2026, 12, 29, 11).timestamp()*1000)
+        dates = move_days(data, clock)
+        self.assertEqual([t.date().isoformat() for _, t in dates], ["2027-01-05", "2027-01-13"])
+        plan = anchor(data, clock)
+        self.assertEqual(schedule(plan, clock), "2027-01-13")
+        for bad in (dict(time_quote="下周三"), dict(content=text.replace("三点", "两点")),
+                    dict(content=text.replace("下下", "下")), dict(quote=text.replace("从", "可能从")),
+                    dict(content=text + "或者周日"), dict(quote=text.replace("下下", "下下下"))):
+            self.assertIsNone(move_days(dict(data, **bad), clock))

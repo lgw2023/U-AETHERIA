@@ -1,0 +1,18 @@
+--- main.swift
++++ main.swift
+@@ -6 +6 @@
+-  if args.count == 1 || args.last == "--audit-demo" || args[1].hasPrefix("-psn_") {
++  if args.count == 1 || ["--audit-demo","--audit-window"].contains(args.last ?? "") || args[1].hasPrefix("-psn_") {
+@@ -15,0 +16 @@
++  var scene:BookScene?
+@@ -19 +20 @@
+-    _ = try BookScene.open(url(5),url(6),base.stage)
++    scene = try BookScene.open(url(5),url(6),base.stage)
+@@ -26 +27,6 @@
+-  if ["--hybrid-proof","--hybrid-stress"].contains(option) && args.count == 15 {
++  let directory = args.count==15 ? url(14) : Bundle.main.resourceURL!
++  body.outfit = try Work.load(directory.appendingPathComponent("H9.bin"))
++  body.book = try ReadingPass(player,scene!)
++  if option=="--work" && args.count==15 {
++    try workProof(player,body,directory)
++  } else if ["--hybrid-proof","--hybrid-stress"].contains(option) && args.count == 15 {

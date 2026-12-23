@@ -19,6 +19,10 @@ def local_clock(timestamp):
     return f"{moment.date()} {weekday_label(moment)} {period} {moment:%H:%M}"
 
 
+def has_calendar_hint(text):
+    return bool(_DAY.search(text) or _UNCLEAR.search(text))
+
+
 def resolve(text, received_at):
     """Return (literal, local midnight) using the system calendar including DST."""
     matches = list(_DAY.finditer(text))
@@ -86,6 +90,8 @@ def _day_key(word):
 
 def label_day(content, word, label):
     """Relabel all restatements, never a suffix such as 周五 in 下周五."""
+    if word.startswith("下下") and word in content:
+        return content.replace(word, label)
     target = _day_key(word)
 
     def render(match):
@@ -115,11 +121,54 @@ def move_literal(data, received_at):
     return day if pair and pair[1][0] == day else literal
 
 
+def longer_move(data, received_at):
+    """Two independently attested calendar tokens and an identical transition.
+
+    Use the existing day tokenizer. Its match for a two-week destination
+    starts at the second week modifier. Never promote an isolated suffix
+    or relax ordinary single-date resolution.
+    """
+    literal = data.get("time_quote")
+    if not literal or data.get("phase") != "planned" or "condition" in data:
+        return
+    summary = data["content"]
+    tokens = list(_DAY.finditer(summary))
+    if len(tokens) != 2:
+        return
+    a, b = tokens
+    if not b.group().startswith("下") or not summary[:b.start()].endswith("下"):
+        return
+    destination = "下" + b.group()
+    if not literal.startswith(destination):
+        return
+    span = summary[a.start():b.end()]
+    bridge = summary[a.end():b.start()-1].removesuffix("了")
+    if (not bridge.endswith(_MOVE) or sum(bridge.count(k) for k in _MOVE) != 1
+            or _CLAUSE.search(span) or summary.count(destination) != 1):
+        return
+    clauses = [c for c in _CLAUSE.split(data["quote"]) if span in c and literal in c]
+    if len(clauses) != 1 or len(_DAY.findall(clauses[0])) != 2:
+        return
+    for text in (summary, clauses[0]):
+        if _UNCLEAR.search(text.replace(destination, "").replace("改到", "")):
+            return
+    old = resolve(a.group(), received_at)
+    next_week = resolve(b.group(), received_at)
+    if old and next_week:
+        target = next_week[1].date() + timedelta(weeks=1)
+        midnight = datetime.combine(target, time.min).astimezone()
+        if midnight.date() == target and old[1] != midnight:
+            return old, (destination, midnight)
+
+
 def move_days(data, received_at):
     """Corroborate a direct move when the extractor quotes the old day or both."""
     literal = data.get("time_quote")
     if not literal or data.get("phase") != "planned" or "condition" in data:
         return None
+
+    if extended := longer_move(data, received_at):
+        return extended
 
     def transition(clause):
         tokens = list(_DAY.finditer(clause))
@@ -182,6 +231,48 @@ def rescheduled(data):
     )
 
 
+def iso_evidence(data):
+    """Require one unambiguous date in both the source and its own claim."""
+    from .iso_calendar import days
+    quote, summary = data["quote"], data["content"]
+    matches = list(days(quote))
+    if len(matches) != 1:
+        return None
+    match, day = matches[0]
+    word = match.group()
+    literal = data.get("time_quote", word)
+    if (not isinstance(literal, str) or not literal.startswith(word)
+            or literal not in quote or literal not in summary):
+        return None
+    if any(_DAY.search(s) or _UNCLEAR.search(s) for s in (quote, summary)):
+        return None
+    if [d for _, d in days(summary)] != [day]:
+        return None
+    try:
+        midnight = datetime.combine(day, time.min).astimezone()
+        midnight.timestamp()
+    except (ValueError, OSError, OverflowError):
+        return None
+    if midnight.date() == day:
+        return word, midnight
+
+
+def quoted_slot(data, spoken):
+    """Retain the literal qualifier before day anchoring shortens time_quote.
+    This is provenance only, never a parsed clock or a reminder trigger.
+    """
+    literal = data.get("time_quote")
+    if not isinstance(literal, str) or not literal or any(
+            data[k].count(literal) != 1 for k in ("quote", "content")):
+        return None
+    resolved = iso_evidence(data) if "-" in literal else resolve(literal, spoken)
+    if resolved and literal.startswith(resolved[0]):
+        suffix = literal[len(resolved[0]):].strip()
+        if 0 < len(suffix) <= 32:
+            return suffix
+    return None
+
+
 def joined_clock_day(data, received_at):
     """Recover an omitted day only for the same contiguous day + HH:MM
     in both the original and its verified claim. Do not borrow a nearby date.
@@ -211,6 +302,10 @@ def event_day(data, received_at):
     """Use the extracted item's day, never another clause's date."""
     quote = data["quote"]
     literal = data.get("time_quote")
+    if "-" in quote:
+        from .iso_calendar import days
+        if any(days(quote)):
+            return iso_evidence(data)
     if not literal:
         result = resolve(quote, received_at)
         return result if result and mentions_day(data["content"], result[0]) else None
@@ -261,3 +356,17 @@ def schedule(data, received_at):
     if anchor(relative, received_at) != data:
         return None
     return datetime.fromtimestamp(data["valid_at"] / 1000).date().isoformat()
+
+
+def cancellation_day(data, spoken):
+    """The day before a venue can resemble a range. Require a single
+    independently quoted token and no competing date or uncertainty.
+    """
+    result = resolve(data["quote"], spoken)
+    if result:
+        return result
+    word = data.get("time_quote")
+    if word and (result := resolve(word, spoken)) and all(
+            _DAY.findall(text) == [result[0]] and word in text and not _UNCLEAR.search(text)
+            for text in (data["quote"], data["content"])):
+        return result

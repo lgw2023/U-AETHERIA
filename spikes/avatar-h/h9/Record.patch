@@ -1,0 +1,29 @@
+--- Record.swift
++++ Record.swift
+@@ -14 +14 @@
+-  var csv = "frame,state,edge,index,tick,turn,commit,undo,charged,device,output,drains,retired,plate,phone,expression,x\n"
++  var csv = "frame,state,edge,index,tick,turn,commit,undo,charged,device,output,drains,retired,plate,phone,expression,x,mode,phasePhone,restores,errors,upload\n"
+@@ -20 +20 @@
+-      if stress && h.edge==0 { h.command(h.state == .stand ? 12 : 10) }
++      if stress && h.edge==0 { h.command(body.work ? 78 : 77) }
+@@ -22 +22 @@
+-      try h.render(cmd,target,ticks:stress ? 5 : 2)
++      try h.render(cmd,target,ticks:stress ? 5 : 2,expression:stress ? 1+n/60%12 : 1,voice:stress ? n/6%9 : -1)
+@@ -40,2 +40,2 @@
+-      csv += "\(h.charged),\(gpu.currentAllocatedSize),\(target.allocatedSize),\(h.crossings),\(body.retired),\(h.actor.affect.plate),\(h.actor.affect.phoneme),\(h.expression),\(h.offset)\n"
+-      if !stress {
++      csv += "\(h.charged),\(gpu.currentAllocatedSize),\(target.allocatedSize),\(h.crossings),\(body.retired),\(h.actor.affect.plate),\(h.actor.affect.phoneme),\(h.expression),\(h.offset),\(h.mode),\(h.phasePhone),\(r.restores),\(r.markErrors),\(body.uploadPeak)\n"
++      do {
+@@ -45 +45,8 @@
+-        try FileHandle.standardOutput.write(contentsOf:raw)
++        if stress {
++          try require(h.phasePhone==n/6%9 && h.expression==1+n/60%12 && r.ticks==5*(n+1),"phase")
++          let lit = raw.withUnsafeBytes { buf -> Bool in
++            let bytes = buf.bindMemory(to:UInt8.self)
++            return stride(from:0,to:600*1040,by:97).contains { bytes[$0*4+3]>200 && bytes[$0*4+1]>50 }
++          }
++          try require(lit,"black frame")
++        } else { try FileHandle.standardOutput.write(contentsOf:raw) }
+@@ -55 +62 @@
+-    try require(h.actor.reader.committed==1 && h.actor.reader.reversals==1 && h.crossings==16,"incomplete circuit")
++    try require(h.actor.reader.committed==1 && h.actor.reader.reversals==1 && h.crossings==19 && h.actor.reader.markErrors==0 && h.actor.reader.restores>0,"incomplete circuit")

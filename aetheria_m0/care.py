@@ -111,7 +111,11 @@ def plans(store, scope, now):
         ORDER BY e.valid_at,e.memory_id LIMIT 64
     """, (*scope[:2], store.memory.owner_actor(), bound["chat_recipient"], bound["chat_binding"],
           permission["permission_version"], now - 2 * 86400000)).fetchall()
+    from .projection_gate import denied
+    blocked = denied(db, scope)
     for mid, ver, midnight, zone, seq, source, receipt, received in rows:
+        if source in blocked:
+            continue
         try:
             group = typed_memory.closure(store.memory, scope[:2], permission["permission_version"], mid, ver, at=now)
             item = group[mid, ver]

@@ -1,0 +1,45 @@
+--- Review.swift
++++ Review.swift
+@@ -109,0 +110 @@
++  var move: ((Double) -> Void)?
+@@ -173,0 +175 @@
++      move?(h.offset)
+@@ -175 +177 @@
+-      let status = h.edge>0 ? "V0"+String(h.edge) : ["站立","落座","端坐","坐读","托腮"][h.state.rawValue]
++      let status = h.edge>0 ? String(format:"V%02d",h.edge) : ["站立","落座","端坐","坐读","托腮"][h.state.rawValue]
+@@ -426,0 +429 @@
++  private var lastOffset = 0.0, rounding = 0.0
+@@ -463 +466 @@
+-        DispatchQueue.main.async { self?.window?.title = "栖光   ·   H7C     " + name }
++        DispatchQueue.main.async { self?.window?.title = "栖光   ·   H8B     " + name }
+@@ -586,0 +590 @@
++    controls?.orderOut(nil)
+@@ -611 +615 @@
+-  override func mouseDown(with event: NSEvent) { selectAction(6) }
++  override func mouseDown(with event: NSEvent) { selectAction(17) }
+@@ -619 +623 @@
+-    tools.title = "栖光   /   H7C   ·   坐读"
++    tools.title = "栖光   /   H8B   ·   漫步"
+@@ -653,2 +657 @@
+-    heading("移入角色跟随   ·   点击切换身形", 509)
+-    heading("空格暂停    B 换身    Esc 退出", 534)
++    buttons(["伸展","左行","右行","移位开关","停步"],70,510,5)
+@@ -664 +667,15 @@
+-    panel.addChildWindow(tools, ordered: .above)
++    playback.move = { [weak self, weak panel] offset in
++      DispatchQueue.main.async {
++        guard let self,let panel,let screen = panel.screen else { return }
++        let dx = (offset-self.lastOffset)*panel.contentView!.bounds.height/520
++        self.lastOffset = offset
++        if dx==0 { return }
++        var p = panel.frame.origin
++        p.x += dx + self.rounding
++        let area = screen.visibleFrame
++        if p.x < area.minX { p.x = area.maxX-panel.frame.width }
++        if p.x+panel.frame.width > area.maxX { p.x = area.minX }
++        panel.setFrameOrigin(p)
++        self.rounding = p.x-panel.frame.origin.x
++      }
++    }
+@@ -674,0 +692 @@
++      case 70...74: s.commands.append(tag)

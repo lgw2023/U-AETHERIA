@@ -89,7 +89,7 @@ async def scenario(s, realtime):
     assert "精简" in str(actual.get("companionship")), actual
     assert len(actual["companionship"]["recent"]) == 2
     assert not actual.get("persona") and not actual.get("relationship")
-    print("Pro receipt, source filters, independent sessions and SDK guidance OK", flush=True)
+    print("Flash receipt, source filters, independent sessions and SDK guidance OK", flush=True)
     try:
         assert await asyncio.to_thread(sent.wait, 5)
         task = driver.evolution.task

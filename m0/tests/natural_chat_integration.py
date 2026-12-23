@@ -1,5 +1,6 @@
 """Foreground streaming and background ingestion on an isolated loopback Messages route."""
 import asyncio
+from hashlib import sha256
 import json
 import os
 from pathlib import Path
@@ -168,6 +169,11 @@ async def main(dsh):
                 assert "<face:surprised>" not in "\n".join(s.db.iterdump())
                 files = list(root.rglob("*.sse"))
                 assert files and all(b"surprised" not in file.read_bytes() for file in files)
+                prefix, = root.rglob("*.prefix.json")
+                raw = prefix.read_bytes()
+                assert "".join(json.loads(raw)["parts"]).startswith("<face:surprised>我是栖光。")
+                proof = json.loads((prefix.parent / ("proof-" + prefix.name.split(".")[0] + ".json")).read_text())
+                assert proof["files"]["prefix.json"] == dict(bytes=len(raw), sha256=sha256(raw).hexdigest())
                 assert endpoint.archives["你叫什么？"]["identity"]["display_name"] == "栖光"
                 await streamed(s, "比如我喜欢豆浆油条。", "早餐想吃豆浆油条呀。", "喜欢咸的还是甜的？")
                 await streamed(s, "那我喜欢什么？", "你说过喜欢豆浆油条。", "今天也想吃吗？")
@@ -181,7 +187,7 @@ async def main(dsh):
                 assert not row["response"] and row["effect_state"] != "succeeded"
                 assert not endpoint.rosters["tool:untrusted"]
                 print("unrequested tool had no effect or success receipt", flush=True)
-                endpoint.responder = lambda *_: "<face:sad>下次接着聊。"
+                endpoint.responder = lambda *_: "<face:sad>\n： 下次接着聊。"
                 with patch("aetheria_m0.core.settle_text", side_effect=asyncio.CancelledError):
                     op = await submit(s, "待会儿见")
                     await s.wait(s.core.runtime.done, renew=False)

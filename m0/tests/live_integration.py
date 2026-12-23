@@ -193,7 +193,7 @@ async def exercise_live_memory(root, dsh):
             await eventually(lambda: request(root, "status"), lambda r: r["runtime"] == "approval_required",
                              "memory category expansion did not require approval")
 
-        mem_cfg = configure(root, endpoint, calls=12, categories=MEMORY_CATEGORIES, model="a9-memory-fixture")
+        mem_cfg = configure(root, endpoint, calls=12, categories=MEMORY_CATEGORIES, model="deepseek-flash")
         fault_env = {**env, **review_fault_environment(root / "a9-fault", "memory_review", "cold-forget-live")}
         with host(root, dsh, fault_env):
             await ready(root)

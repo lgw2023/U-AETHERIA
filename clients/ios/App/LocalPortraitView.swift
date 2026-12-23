@@ -21,7 +21,11 @@ struct LocalPortraitView: View {
                         .resizable()
                         .scaledToFit()
                         .frame(maxWidth: 300, maxHeight: 280)
+                        .contentShape(Rectangle())
+                        .onTapGesture { store.greetLocalPortrait() }
                         .frame(maxWidth: .infinity)
+                        .accessibilityRemoveTraits(.isButton)
+                        .accessibilityAddTraits(.isImage)
                         .accessibilityIdentifier("localPortrait.image")
                 }
 
@@ -38,9 +42,15 @@ struct LocalPortraitView: View {
                 }
                 .buttonStyle(.bordered)
                 .controlSize(.large)
+
+                if store.localPortrait.portrait != nil {
+                    interactionControls
+                }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
+        .onAppear { store.setPortraitFeedbackVisible(true) }
+        .onDisappear { store.setPortraitFeedbackVisible(false) }
         .sheet(item: $pickerSelection) { selection in
             LocalPhotoPicker { provider in
                 guard pickerSelection?.id == selection.id else { return }
@@ -51,6 +61,40 @@ struct LocalPortraitView: View {
             .ignoresSafeArea()
             .interactiveDismissDisabled()
         }
+    }
+
+    private var interactionControls: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(feedbackStatus)
+                .font(.subheadline)
+                .foregroundStyle(store.portraitFeedback.activeToken == nil ? Color.secondary : Color.primary)
+                .accessibilityIdentifier("localPortrait.feedback")
+            ViewThatFits(in: .horizontal) {
+                HStack { greetButton; toggleFeedbackButton }
+                VStack(alignment: .leading) { greetButton; toggleFeedbackButton }
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.large)
+        }
+    }
+
+    private var feedbackStatus: String {
+        if !store.portraitFeedback.isEnabled { return "本机固定互动已暂停。" }
+        if store.portraitFeedback.activeToken != nil { return "本机固定互动：你好。" }
+        return "本机固定互动：轻触图片或打招呼。"
+    }
+
+    private var greetButton: some View {
+        Button("打招呼", action: store.greetLocalPortrait)
+            .disabled(!store.canGreetLocalPortrait)
+            .accessibilityIdentifier("localPortrait.greet")
+    }
+
+    private var toggleFeedbackButton: some View {
+        Button(store.portraitFeedback.isEnabled ? "暂停互动" : "恢复互动",
+               action: store.toggleLocalPortraitFeedback)
+            .disabled(!store.canTogglePortraitFeedback)
+            .accessibilityIdentifier("localPortrait.toggleFeedback")
     }
 
     private var status: String {
