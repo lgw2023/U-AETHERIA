@@ -270,7 +270,7 @@ void evidence(NSDictionary *body) {
 - (void)installDock:(NSDictionary *)scope {
     if (_quickOnly || ![NSProcessInfo.processInfo.environment[@"AETHERIA_ENABLE_SIDE_DOCK"] isEqual:@"1"]) return;
     if (_dock) return;
-    _dock = [[DesktopDockBridge alloc] initWithCompanion:_companion];
+    _dock = [[DesktopDockBridge alloc] initWithCompanion:_companion audio:_audio];
     __weak Desktop *weak = self;
     _dock.stage = ^(DockStageAction action) { if (weak.dockStage) weak.dockStage(action); };
     _dock.openTextService = ^{ [weak textService:nil]; };

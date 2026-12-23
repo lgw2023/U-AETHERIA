@@ -2342,6 +2342,49 @@ void testPanel() {
 }
 }
 
+@interface DictationFixture : NSObject <DockVoiceInputService>
+@property(nonatomic,copy) void (^update)(NSString *);
+@property(nonatomic) BOOL released, denied;
+@end
+@implementation DictationFixture
+@synthesize completion = _completion;
+- (void)start:(void (^)(NSString *))update {
+    if (_denied) { self.completion(@"麦克风未获授权"); return; }
+    self.update = update;
+    update(@"中间结果");
+}
+- (void)finish { _released = YES; }
+- (void)stop { self.update = nil; self.completion = nil; }
+@end
+
+static void testDictation() {
+    DockMockChatService *service = [DockMockChatService new];
+    DictationFixture *voice = [DictationFixture new];
+    DockRuntimeServices *services = [[DockRuntimeServices alloc] initWithChat:service
+        proactive:[[ReceiptCounter alloc] initWithChat:service] voice:voice];
+    DockChatView *chat = [[DockChatView alloc] initWithServices:services];
+    chat.editor.string = @"原稿";
+    voice.denied = YES;
+    [chat toggleVoice:nil];
+    NSTextField *status = [chat valueForKey:@"status"];
+    assert([status.stringValue isEqual:@"麦克风未获授权"] && !chat.listening);
+    assert([chat.editor.string isEqual:@"原稿"] && !voice.completion);
+    voice.denied = NO;
+    [chat toggleVoice:nil];
+    [chat handleCommandKey:36];
+    assert(voice.released && chat.listening && [chat.editor.string isEqual:@"原稿"]);
+    voice.update(@"终稿");
+    voice.completion(nil);
+    assert(!chat.listening && [chat.editor.string isEqual:@"原稿终稿"]);
+    assert([service.currentConversation.draft isEqual:chat.editor.string] && !chat.streaming);
+    [chat toggleVoice:nil];
+    auto stale = voice.completion;
+    [chat revokeAccess];
+    stale(nil);
+    assert(!chat.listening && !chat.editor.string.length && !voice.update);
+    puts("PASS dictation denial, release, final-only draft and revoke");
+}
+
 static void testVoiceAndNotes() {
     NSString *domain = [@"org.uaetheria.side-dock.notes." stringByAppendingString:NSUUID.UUID.UUIDString];
     NSUserDefaults *prefs = [[NSUserDefaults alloc] initWithSuiteName:domain];
@@ -2766,6 +2809,7 @@ int main() {
         testScaleArchive();
         puts("PASS mirrored HUD bounds, organic branches, 36/12-star bounds and labels, topic reset, RMS/DC/dB, crossfades and chime tail");
         if (args.count>1 && [args[1] isEqual:@"--m91"]) return 0;
+        testDictation();
         testVoiceAndNotes();
         puts("PASS note cap, copy, unpin, jump, slash viewport, voice stream, draft and Esc priority");
         testSound();

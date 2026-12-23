@@ -59,6 +59,135 @@ static void curve() {
     }
 }
 
+static void queue() {
+    Clock c;
+    c.permissionUntil = UINT64_MAX;
+    c.volume = 1;
+    assert(c.push(block(.2, 4800)));
+    assert(c.readableFrames() == 4800);
+    float out[240];
+    c.render(out, 240, 0);
+    assert(c.readableFrames() == 4560);
+    assert(fabs(c.playedSeconds() - .01) < 1e-6);
+    uint64_t written = c.written.load(), consumed = c.consumed.load();
+    float envelope = c.envelope;
+    c.invalidate();
+    assert(c.cancelled.load() && c.readableFrames() == 0);
+    assert(c.written.load() == written && c.consumed.load() == consumed);
+    assert(c.envelope == envelope);
+    assert(!c.push(block(.1)) && c.written.load() == written && c.readableFrames() == 0);
+    Clock::Pose pose;
+    assert(!c.latest(UINT64_MAX, pose));
+    c.render(out, 240, 0);
+    for (float sample : out) assert(sample == 0);
+
+    Clock f;
+    f.permissionUntil = UINT64_MAX;
+    f.volume = 1;
+    assert(f.push(block(.25, 2400)));
+    f.render(out, 240, 0);
+    assert(fabs(out[0] - .25f) < 1e-6 && fabs(f.playedSeconds() - .01) < 1e-6);
+    f.flushUnplayed();
+    assert(f.readableFrames() == 0);
+    assert(f.push(block(.1, 240)) && f.readableFrames() == 240);
+    f.render(out, 240, 0);
+    for (float sample : out) assert(fabs(sample - .1f) < 1e-6);
+    assert(f.readableFrames() == 0 && fabs(f.playedSeconds() - .02) < 1e-6);
+    assert(f.latest(UINT64_MAX, pose) && fabs(pose.seconds - .02) < 1e-6);
+
+    Clock limited;
+    limited.permissionUntil = UINT64_MAX;
+    limited.volume = 1;
+    limited.backlogLimit.store(1);
+    assert(!limited.push(block(.1, 240)));
+    assert(limited.written.load() == 0 && limited.readableFrames() == 0);
+}
+
+static void fade() {
+    Clock c;
+    c.permissionUntil = UINT64_MAX;
+    c.volume = 1;
+    assert(c.push(block(.8f, 4800)));
+    float out[240];
+    c.render(out, 240, 0);
+    assert(fabs(out[0] - .8f) < 1e-6 && fabs(out[239] - .8f) < 1e-6);
+    uint64_t playedBefore = c.playedFrames();
+    uint64_t writtenBefore = c.written.load();
+    c.cancelWithFade();
+    assert(c.cancelled.load() && c.readableFrames() == 0);
+    Clock::Pose pose;
+    assert(!c.latest(UINT64_MAX, pose));
+    c.render(out, 240, 0);
+    const unsigned total = unsigned(std::lround(24000 * AudioPlaybackFadeSeconds));
+    assert(total >= 72 && total <= 120);
+    assert(fabs(out[0] - .8f) < 1e-6); // continuous at the stop boundary
+    float maxStep = 0;
+    for (unsigned i = 1; i < total; ++i) {
+        assert(out[i] <= out[i - 1] + 1e-7f);
+        maxStep = std::max(maxStep, fabsf(out[i] - out[i - 1]));
+    }
+    assert(out[total - 1] == 0);
+    for (unsigned i = total; i < 240; ++i) assert(out[i] == 0);
+    assert(maxStep <= .8f / float(total - 1) + 1e-6f);
+    assert(c.playedFrames() == playedBefore);
+    assert(c.written.load() == writtenBefore && c.readableFrames() == 0);
+    c.render(out, 240, 0);
+    for (float sample : out) assert(sample == 0);
+    assert(!c.push(block(.2f)));
+
+    Clock hard;
+    hard.permissionUntil = UINT64_MAX;
+    hard.volume = 1;
+    assert(hard.push(block(.8f, 2400)));
+    hard.render(out, 240, 0);
+    hard.invalidate();
+    hard.render(out, 240, 0);
+    for (float sample : out) assert(sample == 0);
+    assert(!hard.push(block(.2f)) && hard.readableFrames() == 0);
+
+    // Switch boundary: old fade tail ends at zero and the new stream is independent.
+    Clock next;
+    next.permissionUntil = UINT64_MAX;
+    next.volume = 1;
+    assert(next.push(block(.25f, 240)));
+    next.render(out, 240, 0);
+    assert(fabs(out[0] - .25f) < 1e-6f && fabs(out[239] - .25f) < 1e-6f);
+    for (float sample : out) assert(std::isfinite(sample) && fabsf(sample) <= .25f);
+
+    // Negative sample fading across multiple 40-frame render callbacks.
+    Clock negative;
+    negative.permissionUntil = UINT64_MAX;
+    negative.volume = 1;
+    assert(negative.push(block(-.8f, 2400)));
+    negative.render(out, 240, 0);
+    assert(fabsf(out[239] - (-.8f)) < 1e-6f);
+    uint64_t negPlayed = negative.playedFrames();
+    negative.cancelWithFade();
+    assert(negative.cancelled.load() && negative.readableFrames() == 0);
+    float previous = -.8f;
+    float maxNegStep = 0;
+    unsigned frames = 0;
+    while (frames < total) {
+        float chunk[40];
+        negative.render(chunk, 40, 0);
+        for (unsigned i = 0; i < 40 && frames < total; ++i, ++frames) {
+            if (frames == 0) assert(chunk[i] == previous);
+            assert(chunk[i] >= previous - 1e-7f); // negative -> approaches zero monotonically
+            maxNegStep = std::max(maxNegStep, fabsf(chunk[i] - previous));
+            previous = chunk[i];
+        }
+    }
+    assert(previous == 0);
+    assert(maxNegStep <= .8f / float(total - 1) + 1e-6f);
+    assert(negative.playedFrames() == negPlayed && negative.readableFrames() == 0);
+    for (int i = 0; i < 4; ++i) {
+        negative.render(out, 240, 0);
+        for (float sample : out) assert(sample == 0);
+    }
+    puts("PASS 5 ms stop fade ramp, continuous boundary, negative cross-callback ramp, "
+         "silent tail and next-stream isolation");
+}
+
 #include "OfflinePlayback.inc"
 
 @interface FixtureEngine : AudioEngine
@@ -193,6 +322,7 @@ static void exercise() {
         [audio readApprovedReply:@"fixture" provider:probe keychainAccount:account];
         until(^BOOL{ return open > 0; });
         auto stream = audio.last;
+        assert(stream->clock->written.load() > 0);
         NSUInteger revision = audio.speechRevision;
         [audio playCue:AudioCueTouch];
         assert(audio.speechRevision==revision);
@@ -205,27 +335,54 @@ static void exercise() {
             case 3: audio.readReplies = NO; break;
             case 4: stream.route = 0; break;
         }
+        double setter = [AVAudioTime secondsForHostTime:mach_absolute_time()-start]*1000;
         until(^BOOL{ return probe.stopped && !open && !stream.offline.running; });
         double ms = [AVAudioTime secondsForHostTime:mach_absolute_time()-start]*1000;
-        printf("interrupt %d through graph stop %.3f ms\n", i, ms);
+        if (i == 4)
+            printf("interrupt %d device-loss setter=%.3f ms graph-stop=%.3f ms frames=%llu\n",
+                   i, setter, ms, (unsigned long long)stream->clock->written.load());
+        else
+            printf("interrupt %d immediate-zero=%.3f ms graph-stop=%.3f ms frames=%llu\n",
+                   i, setter, ms, (unsigned long long)stream->clock->written.load());
         assert(!audio.reading && ms <= 50);
         assert(audio.speechRevision==revision+1 && !audio.viseme);
-        auto before = stream->clock->written.load();
+        assert(stream->clock->readableFrames() == 0);
+        auto watermark = stream->clock->written.load();
         probe.emit(block(.5));
-        assert(stream->clock->written == before);
+        assert(stream->clock->written == watermark && stream->clock->readableFrames() == 0);
         float out[240];
         stream->clock->render(out, 240, 0);
         for (float sample : out) assert(sample == 0);
         audio.quiet = audio.muted = NO;
         audio.readReplies = YES;
     }
+    puts("interrupt boundary: FIFO output is zero on the next render call; "
+         "graph-stop includes worker teardown; physical device quantum is not measured offline");
     assert(SecItemDelete((__bridge CFDictionaryRef)speechItem(account)) == errSecSuccess);
     assert(!speechKey(account));
+
+    NSString *boundProfile = [@"/private/tmp/uaetheria-audio-test-" stringByAppendingString:NSUUID.UUID.UUIDString];
+    NSURL *boundEndpoint = [NSURL URLWithString:
+        @"wss://dashscope.aliyuncs.com/api-ws/v1/realtime?model=qwen3-tts-flash-realtime"];
+    NSString *boundAccount = AudioSpeechKeychainAccount(boundProfile, boundEndpoint);
+    assert(boundAccount.length && !AudioSpeechKeychainLoad(boundAccount));
+    NSData *boundKey = [@"dashscope-voice-canary-" dataUsingEncoding:NSUTF8StringEncoding];
+    NSError *keyError = nil;
+    assert(AudioSpeechKeychainSave(boundKey, boundAccount, &keyError));
+    assert([AudioSpeechKeychainLoad(boundAccount) isEqual:boundKey]);
+    NSData *replacement = [@"dashscope-voice-canary-replacement" dataUsingEncoding:NSUTF8StringEncoding];
+    assert(AudioSpeechKeychainSave(replacement, boundAccount, &keyError));
+    assert([AudioSpeechKeychainLoad(boundAccount) isEqual:replacement]);
+    assert(AudioSpeechKeychainDelete(boundAccount, &keyError));
+    assert(!AudioSpeechKeychainLoad(boundAccount));
+    assert(AudioSpeechKeychainDelete(boundAccount, &keyError));
 }
 
 int main() {
     @autoreleasepool {
         curve();
+        queue();
+        fade();
         exercise();
         puts("PASS offline audio");
     }

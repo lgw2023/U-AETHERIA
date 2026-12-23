@@ -587,6 +587,7 @@ static void copyText(NSString *text, NSPasteboard *board, DockHaptics *haptics) 
     CAGradientLayer *_ribbon;
     BOOL _restoreCommands;
     NSUInteger _voiceToken;
+    NSString *_voiceNotice;
     NSButton *_temporary;
     NSString *_beforeCommand;
     id<DockTurnStream> _stream;
@@ -697,7 +698,7 @@ static void copyText(NSString *text, NSPasteboard *board, DockHaptics *haptics) 
     [_wave.layer addSublayer:_ribbon];
     _transcript = label(_wave,@"",12);
     _transcript.alignment = NSTextAlignmentCenter;
-    _mic = button(_composer,self,@selector(toggleVoice:),@"语音预览  ⌥V");
+    _mic = button(_composer,self,@selector(toggleVoice:),self.voiceLabel);
     symbol(_mic,@"mic",14);
     _spark = label(nil, @"✦", 17);
     _spark.wantsLayer = YES;
@@ -792,7 +793,6 @@ static void copyText(NSString *text, NSPasteboard *board, DockHaptics *haptics) 
 - (void)setRouteNotice:(NSString *)notice {
     if (_routeNotice == notice || [_routeNotice isEqual:notice]) return;
     _routeNotice = [notice copy];
-    _status.toolTip = notice;
     [self showStatus:_lastState];
 }
 
@@ -803,8 +803,9 @@ static void copyText(NSString *text, NSPasteboard *board, DockHaptics *haptics) 
     _time.hidden = !_soundName && (!_ephemeral || !_focusSeconds);
     NSString *clock = _ephemeral && _focusSeconds ? [NSString stringWithFormat:@"专注 %02ld:%02ld  ",_focusSeconds/60,_focusSeconds%60] : @"";
     _time.stringValue = [clock stringByAppendingString:_soundName ? [@"✦ " stringByAppendingString:_soundName] : @""];
-    _status.stringValue = _ephemeral ? @"临时轻语 · 不入星匣" : _focusSeconds ? [NSString stringWithFormat:@"专注中 · %02ld:%02ld",_focusSeconds/60,_focusSeconds%60]
-        : _routeNotice ?: [@"栖光  ·  " stringByAppendingString:word];
+    _status.toolTip = _voiceNotice ?: _routeNotice;
+    _status.stringValue = _voiceNotice ?: (_ephemeral ? @"临时轻语 · 不入星匣" : _focusSeconds ? [NSString stringWithFormat:@"专注中 · %02ld:%02ld",_focusSeconds/60,_focusSeconds%60]
+        : _routeNotice ?: [@"栖光  ·  " stringByAppendingString:word]);
     self.needsLayout = YES;
 }
 
@@ -1350,12 +1351,16 @@ static void copyText(NSString *text, NSPasteboard *board, DockHaptics *haptics) 
     _ribbon.shadowOpacity = .6;
     [CATransaction commit];
 }
+- (NSString *)voiceLabel {
+    return [_voiceService respondsToSelector:@selector(finish)] ? @"语音输入  ⌥V" : @"语音预览  ⌥V";
+}
+
 - (void)voiceAppearance {
     _wave.hidden = !_listening;
     _input.hidden = _send.hidden = _temporary.hidden = _listening;
     _placeholder.hidden = _listening || _entry.string.length;
     symbol(_mic,_listening ? @"checkmark.circle.fill" : @"mic",_listening ? 21 : 14);
-    _mic.toolTip = _mic.accessibilityLabel = _listening ? @"完成口述  ↩" : @"语音预览  ⌥V";
+    _mic.toolTip = _mic.accessibilityLabel = _listening ? @"完成口述  ↩" : self.voiceLabel;
     [_ribbon removeAllAnimations];
     if (!_reducedMotion) {
         CATransition *fade = [CATransition animation];
@@ -1373,9 +1378,17 @@ static void copyText(NSString *text, NSPasteboard *board, DockHaptics *haptics) 
     }
     [self arrange:NO];
 }
+- (void)interruptAudio {
+    id<DockChatService> owner = _mainService ?: _service;
+    if ([owner respondsToSelector:@selector(interruptAudio)]) [owner interruptAudio];
+    _voiceNotice = nil;
+    [self showStatus:_lastState];
+}
+
 - (void)toggleVoice:(id)sender {
     if (_listening) { [self finishVoice:YES]; return; }
     if (_entry.hasMarkedText || _browsing) return;
+    [self interruptAudio];
     _restoreCommands = !_commands.hidden;
     _commands.hidden = YES;
     _listening = YES;
@@ -1385,6 +1398,15 @@ static void copyText(NSString *text, NSPasteboard *board, DockHaptics *haptics) 
     if (_feedback) _feedback(DockListening);
     NSUInteger token = ++_voiceToken;
     __weak DockChatView *weak = self;
+    if ([_voiceService respondsToSelector:@selector(setCompletion:)]) {
+        _voiceService.completion = ^(NSString *notice) {
+            DockChatView *chat = weak;
+            if (!chat || chat->_voiceToken != token || !chat.listening) return;
+            [chat endVoice:!notice];
+            chat->_voiceNotice = notice;
+            [chat showStatus:chat->_lastState];
+        };
+    }
     [_voiceService start:^(NSString *text) {
         DockChatView *chat = weak;
         if (!chat || chat->_voiceToken!=token || !chat.listening) return;
@@ -1393,6 +1415,17 @@ static void copyText(NSString *text, NSPasteboard *board, DockHaptics *haptics) 
     }];
 }
 - (void)finishVoice:(BOOL)commit {
+    if (commit && [_voiceService respondsToSelector:@selector(finish)]) {
+        _voiceNotice = @"正在识别…";
+        [self showStatus:_lastState];
+        [_voiceService finish];
+        return;
+    }
+    [self endVoice:commit];
+}
+
+- (void)endVoice:(BOOL)commit {
+    _voiceNotice = nil;
     _listening = NO;
     ++_voiceToken;
     [_voiceService stop];
@@ -1414,7 +1447,7 @@ static void copyText(NSString *text, NSPasteboard *board, DockHaptics *haptics) 
 - (BOOL)handleShortcut:(NSString *)key repeated:(BOOL)repeated {
     if (repeated) return [@[@"1",@"2",@"f",@"n",@"."] containsObject:key];
     if ([key isEqual:@"."]) {
-        if (_stream) [self stop];
+        [self stop];
     } else if ([key isEqual:@"n"]) {
         [self newThread:nil];
     } else if ([key isEqual:@"1"]) {
@@ -1641,6 +1674,7 @@ static void copyText(NSString *text, NSPasteboard *board, DockHaptics *haptics) 
 }
 
 - (void)stop {
+    [self interruptAudio];
     if (_listening) [self finishVoice:NO];
     _commands.hidden = YES;
     if (_feedback) _feedback(DockQuiet);
@@ -1721,6 +1755,7 @@ static void copyText(NSString *text, NSPasteboard *board, DockHaptics *haptics) 
 }
 
 - (void)beginReply:(NSString *)text items:(NSArray *)items {
+    [self interruptAudio];
     [self append:[[DockMessage alloc] initWithText:text fromUser:YES memory:nil attachments:items]];
     DockRow *row = [self append:[[DockMessage alloc] initWithText:@"" fromUser:NO memory:nil]];
     NSUInteger generation = ++_generation;

@@ -10,6 +10,10 @@ import Metal
     @objc var fullScene: Bool { scene != nil }
     @objc var sceneEdge: Int { scene?.hybrid.edge ?? 0 }
     @objc var scenePose: Int { scene?.hybrid.state.rawValue ?? -1 }
+    @objc var sceneVoice: Int {
+        guard let scene, scene.hybrid.actor.pose.mouth > 0 else { return 0 }
+        return scene.hybrid.actor.affect.phoneme
+    }
     @objc var sceneFace: Int { scene?.expression ?? 0 }
     @objc var scenePeak: Int { scene?.peak ?? 0 }
     @objc var focusReading: Bool {
@@ -88,9 +92,9 @@ import Metal
         nextFrame = 0
     }
 
-    @objc(encode:at:packet:invite:tap:pointer:cancel:energy:reduce:)
+    @objc(encode:at:packet:invite:tap:pointer:cancel:energy:viseme:reduce:)
     func encode(_ texture: MTLTexture, at t: Double, packet: NSDictionary?, invite: Bool,
-                tap: Bool, pointer: NSValue?, cancel: Bool, energy: NSNumber?, reduce: Bool) -> MTLCommandBuffer? {
+                tap: Bool, pointer: NSValue?, cancel: Bool, energy: NSNumber?, viseme: Int, reduce: Bool) -> MTLCommandBuffer? {
         guard let cmd = queue.makeCommandBuffer(),
               let surface = texture.makeTextureView(pixelFormat:Renderer.format) else { return nil }
         if let last, signals.quiet(t), !reduced, t-last <= 1.1 {
@@ -136,7 +140,7 @@ import Metal
         #if NATIVE_SCENES
         if let scene {
             do {
-                try scene.encode(cmd,surface,t,input,packet,energy:life.speechEnergy,
+                try scene.encode(cmd,surface,t,input,packet,energy:life.speechEnergy,viseme:viseme,
                                  reduced:reduce,quiet:signals.quiet(t))
             } catch { return nil }
             pulse = scene.invitation
