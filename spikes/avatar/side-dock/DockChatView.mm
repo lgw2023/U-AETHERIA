@@ -698,7 +698,7 @@ static void copyText(NSString *text, NSPasteboard *board, DockHaptics *haptics) 
     [_wave.layer addSublayer:_ribbon];
     _transcript = label(_wave,@"",12);
     _transcript.alignment = NSTextAlignmentCenter;
-    _mic = button(_composer,self,@selector(toggleVoice:),@"语音输入  ⌥V");
+    _mic = button(_composer,self,@selector(toggleVoice:),self.voiceLabel);
     symbol(_mic,@"mic",14);
     _spark = label(nil, @"✦", 17);
     _spark.wantsLayer = YES;
@@ -1351,12 +1351,16 @@ static void copyText(NSString *text, NSPasteboard *board, DockHaptics *haptics) 
     _ribbon.shadowOpacity = .6;
     [CATransaction commit];
 }
+- (NSString *)voiceLabel {
+    return [_voiceService respondsToSelector:@selector(finish)] ? @"语音输入  ⌥V" : @"语音预览  ⌥V";
+}
+
 - (void)voiceAppearance {
     _wave.hidden = !_listening;
     _input.hidden = _send.hidden = _temporary.hidden = _listening;
     _placeholder.hidden = _listening || _entry.string.length;
     symbol(_mic,_listening ? @"checkmark.circle.fill" : @"mic",_listening ? 21 : 14);
-    _mic.toolTip = _mic.accessibilityLabel = _listening ? @"完成口述  ↩" : @"语音输入  ⌥V";
+    _mic.toolTip = _mic.accessibilityLabel = _listening ? @"完成口述  ↩" : self.voiceLabel;
     [_ribbon removeAllAnimations];
     if (!_reducedMotion) {
         CATransition *fade = [CATransition animation];
