@@ -70,7 +70,7 @@ node --test spikes/avatar/art-preview/tests/pose-preview-browser.test.cjs
 python3 scripts/local_checks.py art-preview --output-parent "$QIGUANG_POSE_CHECKS"
 ```
 
-真实原画审阅与工具合成测试分开登记。回写 `docs/quality/qiguang-keyposes-timing-c03-r01-2026-11-26.md` / `.json`、brief、相关导航、#77 和对应 PR：准确列出已完成素材、待修正项、时序版本、逐件观察、所用源码/素材摘要、环境和证据索引。需要重画时指出文件/姿势、位置、背景、尺度及实际截图；保留原件和已有完成阶段，按[绘图与回传](../README.md#绘图与回传)安排返修。
+真实原画审阅与工具合成测试分开登记。回写 `docs/quality/qiguang-keyposes-timing-c03-r01-2026-11-26.md` / `.json`、brief、相关导航、#77 和对应 PR：准确列出已完成素材、待修正项、时序版本、逐件观察、所用源码/素材摘要、环境和证据索引。需要重画时指出文件/姿势、位置、背景、尺度及实际截图；保留原件和已有完成阶段，按[绘图与验收](../README.md#绘图与验收)流程直接返修。
 
 提交完全部必要修改后，在**最终干净 PR head**运行：
 
