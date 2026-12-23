@@ -50,7 +50,15 @@ import Metal
                 tap: Bool, pointer: NSValue?, cancel: Bool, energy: NSNumber?, reduce: Bool) -> MTLCommandBuffer? {
         guard let cmd = queue.makeCommandBuffer(),
               let surface = texture.makeTextureView(pixelFormat:Renderer.format) else { return nil }
-        if let last = last, t-last > 0.25 && !reduced {
+        if let last, signals.quiet(t), !reduced, t-last <= 1.1 {
+            // A planned neutral hold is not a suspension. Advance the same springs
+            // without replaying a tap, speech, or a retired Core command.
+            var cursor = last
+            while t-cursor > 0.05 {
+                cursor += 1.0/30
+                _ = life.step(cursor,Signal(state:.idle,gaze:nil),reduce:false)
+            }
+        } else if let last = last, t-last > 0.25 && !reduced {
             // Drop physics time, keep the current command's audio authority.
             life = Life(seed:UInt64.random(in:1...UInt64.max))
             pose = nil
@@ -95,7 +103,9 @@ import Metal
         }
         do { try renderer.present(cmd,surface,p) } catch { return nil }
         reduced = reduce
-        nextFrame = reduce ? .infinity : t + (signals.quiet(t) && !life.blinkWindow ? 0.059 : 0)
+        let quiet = signals.quiet(t) && packet?["turnExpression"] as? String == nil
+        let hold = life.blinkWindow ? 0.05 : min(0.8, life.untilBlink)
+        nextFrame = reduce ? .infinity : t + (quiet ? hold : 0)
         pose = p
         last = t
         return cmd

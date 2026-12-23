@@ -37,4 +37,8 @@ typedef NS_ENUM(NSInteger, DockFeedback) {
 - (void)restoreExpandedViews;
 - (void)stop;
 - (void)revokeAccess;
+@property(nonatomic,readonly) BOOL browsing;
+@property(nonatomic,readonly) NSString *memoryQuery;
+- (void)refreshArchive;
+- (void)refreshConversation;
 @end

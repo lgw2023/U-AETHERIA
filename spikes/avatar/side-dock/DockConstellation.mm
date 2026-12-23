@@ -62,7 +62,10 @@
     NSMutableDictionary *titles = [NSMutableDictionary dictionary];
     for (DockConversation *thread in service.conversations) titles[thread.identifier] = thread.title;
     NSArray *all = [service memoriesMatching:@""];
-    for (DockMemoryLink *link in all) [ids addObject:link.conversationID];
+    for (DockMemoryLink *link in all) {
+        if (link.messageIndex == NSNotFound) titles[link.conversationID] = @"角色记忆";
+        [ids addObject:link.conversationID];
+    }
     _topics = ids.array;
     if (_topic && ![ids containsObject:_topic]) _topic = nil;
     if (all.count) {
@@ -71,11 +74,9 @@
     }
     _dense = all.count > 8;
     _filtering = [query stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet].length > 0;
-    NSMutableDictionary<NSString *,NSMutableIndexSet *> *filtered = [NSMutableDictionary dictionary];
-    for (DockMemoryLink *link in [service memoriesMatching:query]) {
-        if (!filtered[link.conversationID]) filtered[link.conversationID] = [NSMutableIndexSet indexSet];
-        [filtered[link.conversationID] addIndex:link.messageIndex];
-    }
+    // Core search does not supply a message index. Match the immutable
+    // links from this archive snapshot, including cards with no source row.
+    NSSet *filtered = [NSSet setWithArray:[service memoriesMatching:query]];
     NSMutableIndexSet *hits = [NSMutableIndexSet indexSet];
     _starts = [NSMutableIndexSet indexSet];
     _links = [NSMutableArray array];
@@ -87,7 +88,7 @@
         if (_dense) {
             [_starts addIndex:_links.count];
             for (DockMemoryLink *link in group) {
-                if ([filtered[key] containsIndex:link.messageIndex]) [hits addIndex:_links.count];
+                if ([filtered containsObject:link]) [hits addIndex:_links.count];
                 [_links addObject:link];
                 [_labels addObject:link.card.title];
             }
@@ -99,8 +100,8 @@
             NSString *date = [a.card.source componentsSeparatedByString:@" "].firstObject;
             NSUInteger base = _links.count;
             [_starts addIndex:base];
-            BOOL first = [filtered[key] containsIndex:a.messageIndex];
-            BOOL last = [filtered[key] containsIndex:b.messageIndex];
+            BOOL first = [filtered containsObject:a];
+            BOOL last = [filtered containsObject:b];
             [_links addObjectsFromArray:@[a, first ? a : b, b]];
             [_labels addObjectsFromArray:@[a.card.title,titles[key] ?: @"会话",a == b ? date : b.card.title]];
             if (first) [hits addIndex:base];
@@ -121,7 +122,8 @@
         star.link = _links[i];
         star.accessibilityParent = self;
         star.accessibilityRole = NSAccessibilityButtonRole;
-        star.accessibilityLabel = [NSString stringWithFormat:@"记忆星点，%@，回到%@的原文",_labels[i],star.link.card.title];
+        star.accessibilityLabel = star.link.messageIndex == NSNotFound ?
+            [NSString stringWithFormat:@"查看记忆，%@",star.link.card.title] : [NSString stringWithFormat:@"记忆星点，%@，回到%@的原文",_labels[i],star.link.card.title];
         [stars addObject:star];
     }
     _stars = stars;

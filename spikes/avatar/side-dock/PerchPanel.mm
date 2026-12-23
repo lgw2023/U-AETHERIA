@@ -367,6 +367,23 @@ static NSRect safeArea(NSScreen *screen) {
     [self updatePointer:NSEvent.mouseLocation];
 }
 
+- (void)openChat {
+    if (!_expanded) [self toggleChat:nil];
+    else [self makeKeyAndOrderFront:nil];
+}
+
+- (void)withdrawWhisper {
+    if (!_completion) [self dismiss:DockWhisperSuppressed];
+    _fadeReceipt = DockWhisperSuppressed;
+    [self finishFade];
+}
+
+- (BOOL)witnessedText:(NSString *)text screen:(NSScreen *)screen {
+    DockWhisperPanel *pill = _pill ?: _fading;
+    return pill.visible && pill.onActiveSpace && pill.screen == screen && pill.alphaValue > 0 &&
+        (pill.occlusionState & NSWindowOcclusionStateVisible) && [pill.drawnText isEqual:text];
+}
+
 - (void)previewWhisper:(id)sender { [_proactive preview]; }
 
 - (void)toggleMute:(id)sender {

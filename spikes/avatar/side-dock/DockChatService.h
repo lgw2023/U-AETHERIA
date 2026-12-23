@@ -78,6 +78,8 @@ typedef NS_ENUM(NSInteger, DockAttachmentKind) {
 - (id<DockTurnStream>)replyTo:(NSString *)prompt
                        update:(void (^)(DockMessage *message, BOOL final))update;
 @optional
+- (void)closeArchive; // retire private results and pending reads
+- (BOOL)canSubmit; // preserve the editor and tray during an asynchronous bind
 - (id<DockTurnStream>)replyTo:(NSString *)prompt attachments:(NSArray<DockAttachment *> *)attachments
                        update:(void (^)(DockMessage *message, BOOL final))update;
 @end

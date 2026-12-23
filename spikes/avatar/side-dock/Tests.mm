@@ -24,6 +24,20 @@
 #import "PerchPanel.h"
 #include <cassert>
 
+@interface DockChatView (RevocationTests)
+- (void)sendOrStop:(id)sender;
+@end
+
+@interface ReceiptCounter : DockMockProactiveService
+@property(nonatomic) NSUInteger receipts;
+@end
+@implementation ReceiptCounter
+- (void)acknowledge:(DockWhisperItem *)item receipt:(DockWhisperReceipt)receipt {
+    ++_receipts;
+    [super acknowledge:item receipt:receipt];
+}
+@end
+
 @interface CountingView : PerchView
 @property(nonatomic) NSUInteger probes;
 @end
@@ -390,6 +404,52 @@ void testExpandedTargets(PerchPanel *p, PerchView *view, PerchAvatarLayer *avata
     assert([[scratch stringForType:NSPasteboardTypeString] containsString:@"你还在写吗"]);
     [scratch releaseGlobally];
     assert([p makeFirstResponder:chat.editor]);
+}
+
+void testWhisperRevocation() {
+    NSString *domain = [@"org.uaetheria.side-dock.revoke." stringByAppendingString:NSUUID.UUID.UUIDString];
+    NSUserDefaults *prefs = [[NSUserDefaults alloc] initWithSuiteName:domain];
+    [prefs setBool:NO forKey:@"hotKeyEnabled"];
+    [prefs setBool:YES forKey:@"constellation"];
+    DockMockChatService *chat = [DockMockChatService new];
+    ReceiptCounter *first = [[ReceiptCounter alloc] initWithChat:chat];
+    ReceiptCounter *second = [[ReceiptCounter alloc] initWithChat:chat];
+    PerchView *view = [[PerchView alloc] initWithImages:@{}];
+    PerchPanel *panel = [[WhisperTestPanel alloc] initWithPerch:view preferences:prefs
+        services:[[DockRuntimeServices alloc] initWithChat:chat proactive:first voice:[DockMockVoiceInputService new]]];
+    [panel present];
+    auto replay = first.deliver;
+    [first preview];
+    DockWhisperPanel *pill = [panel valueForKey:@"pill"];
+    assert(pill.visible);
+    pill.choose(YES);
+    BOOL fading = [panel valueForKey:@"fading"] != nil;
+    [panel connectProactive:second];
+    assert(!pill.visible && ![panel valueForKey:@"fading"] && first.receipts == 1);
+    if (fading) assert(first.lastReceipt == DockWhisperSuppressed);
+    DockWhisperItem *late = [[DockWhisperItem alloc] initWithText:@"已退役" memory:nil];
+    replay(late);
+    replay(late);
+    assert(first.receipts == 2 && first.lastReceipt == DockWhisperSuppressed);
+    assert(!second.receipts && ![panel valueForKey:@"item"]);
+    [second preview];
+    assert([panel valueForKey:@"pill"]);
+    [second invalidate];
+    assert(![panel valueForKey:@"pill"] && second.receipts == 1 && second.lastReceipt == DockWhisperSuppressed);
+    ReceiptCounter *third = [[ReceiptCounter alloc] initWithChat:chat];
+    [panel connectProactive:third];
+    [panel openChat];
+    spin(.6);
+    view.chat.editor.string = @"撤权测试";
+    [view.chat sendOrStop:nil];
+    [view.chat handleShortcut:@"2" repeated:NO];
+    assert(view.chat.streaming && [view.chat valueForKey:@"sky"]);
+    [third invalidate];
+    assert(!view.chat.streaming && ![view.chat valueForKey:@"sky"] && !view.chat.browsing);
+    assert(![[[view.chat valueForKey:@"timeline"] subviews] count]);
+    [panel close];
+    assert(second.receipts == 1 && !third.deliver && !third.revoked);
+    [prefs removePersistentDomainForName:domain];
 }
 
 void testWhisper() {
@@ -1731,14 +1791,19 @@ void chaos(ScalePanel *p, PerchView *v, DockRuntimeServices *services) {
         v.motionPaused = NO;
         [p toggleChat:nil];
         assert(![p valueForKey:@"discard"]);
-        // Wait for a delivered spring frame, not a fixed wall-clock guess.
-        spin(.025+roll(20)/1000.);
-        if (!v.expansion) [[p valueForKey:@"transition"] fire];
+        // Like the blade below, sample the production spring before a queued
+        // backing-scale notification can finish the transition in the run loop.
+        NSTimer *opening = [p valueForKey:@"transition"];
+        assert(opening.valid);
+        [NSThread sleepForTimeInterval:.025+roll(20)/1000.];
+        [opening fire];
         assert(v.expansion>0 && v.expansion<1);
         [p collapse];
         CGFloat first = v.expansion;
-        spin(.025);
-        if (v.expansion==first) [[p valueForKey:@"transition"] fire];
+        NSTimer *closing = [p valueForKey:@"transition"];
+        assert(closing.valid && !opening.valid);
+        [NSThread sleepForTimeInterval:.025];
+        [closing fire];
         assert(v.expansion<first && v.expansion>0);
         [p toggleChat:nil];
         [p resetPosition:nil];
@@ -2727,6 +2792,7 @@ int main() {
         testShortcutSelection();
         testBlade();
         puts("PASS three states, safe frame, hotkey lifecycle, drafts, archive, deep link, Esc and click-through");
+        testWhisperRevocation();
         testWhisper();
         puts("PASS liquid, expanded picking, private copy, key restoration, mirror, pin, blur, IME, Shift+Enter, stop, memory and disclosure");
         testService();

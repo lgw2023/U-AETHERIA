@@ -8,5 +8,6 @@
 @property(nonatomic) PerchAppearance mode;
 @property(nonatomic) BOOL hovered;
 - (BOOL)trackScreenPoint:(NSPoint)point;
+@property(nonatomic,readonly,copy) NSString *drawnText;
 - (void)drawPill;
 @end

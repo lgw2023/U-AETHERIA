@@ -150,6 +150,7 @@ NSColor *tone(unsigned rgb, CGFloat a = 1) {
     [_text drawWithRect:NSMakeRect(39,top-h,w,h)
         options:NSStringDrawingUsesLineFragmentOrigin | NSStringDrawingTruncatesLastVisibleLine
         attributes:style context:nil];
+    _drawnText = [_text copy];
     NSColor *hint = light ? tone(0x655887) : tone(0xd4cafa);
     [@"聊聊  ›" drawAtPoint:{NSWidth(b)-60,7} withAttributes:@{
         NSFontAttributeName:[NSFont systemFontOfSize:11], NSForegroundColorAttributeName:hint}];

@@ -211,6 +211,7 @@ static NSAttributedString *prose(NSString *text, CGFloat size) {
     _details.frame = NSMakeRect(13,y+18,68,20);
     _details.title = _disclosed ? @"技术详情  ▾" : @"技术详情  ▸";
     _details.contentTintColor = ink(light,.72);
+    _return.hidden = !_jump;
     _return.frame = NSMakeRect(width-114,y+18,103,20);
     _return.contentTintColor = lilac(light);
     _tech.frame = NSMakeRect(16,y+43,inner,measure(_tech,inner));
@@ -909,7 +910,17 @@ static void copyText(NSString *text, NSPasteboard *board, DockHaptics *haptics) 
     [_stack scrollPoint:_savedScroll];
 }
 
+- (void)closeArchive {
+    if (!_browsing || ![_service respondsToSelector:@selector(closeArchive)]) return;
+    [_service closeArchive];
+    _timeline.subviews = @[];
+    _sky = nil;
+    _preview = nil;
+    _empty = nil;
+}
+
 - (void)setBlade:(BOOL)blade {
+    [self closeArchive];
     _blade = blade;
     _choosing = _browsing = NO;
     [self arrange:NO];
@@ -920,6 +931,7 @@ static void copyText(NSString *text, NSPasteboard *board, DockHaptics *haptics) 
     BOOL archive = sender == _memories;
     if (archive == _browsing) return;
     _commands.hidden = YES;
+    if (!archive) [self closeArchive];
     _browsing = archive;
     _choosing = NO;
     if (archive && _listening) [self finishVoice:NO];
@@ -944,7 +956,7 @@ static void copyText(NSString *text, NSPasteboard *board, DockHaptics *haptics) 
     __weak DockChatView *weak = self;
     DockBookmark *card = [[DockBookmark alloc] initWithMemory:link.card archived:YES];
     card.resize = ^{ [weak arrangeArchive]; };
-    card.jump = ^{ [weak switchTo:link.conversationID message:link.messageIndex]; };
+    if (link.messageIndex != NSNotFound) card.jump = ^{ [weak switchTo:link.conversationID message:link.messageIndex]; };
     [_timeline addSubview:card];
     return card;
 }
@@ -980,7 +992,10 @@ static void copyText(NSString *text, NSPasteboard *board, DockHaptics *haptics) 
             [chat populateArchive];
         };
         _sky.preview = ^(DockMemoryLink *link) { [weak previewLink:link]; };
-        _sky.jump = ^(DockMemoryLink *link) { [weak switchTo:link.conversationID message:link.messageIndex]; };
+        _sky.jump = ^(DockMemoryLink *link) {
+            if (link.messageIndex == NSNotFound) [weak previewLink:link];
+            else [weak switchTo:link.conversationID message:link.messageIndex];
+        };
         [_sky load:_service query:_search.stringValue];
         [_timeline addSubview:_sky];
         if (_sky.firstMatch) _preview = [self bookmark:_sky.firstMatch];
@@ -1071,6 +1086,7 @@ static void copyText(NSString *text, NSPasteboard *board, DockHaptics *haptics) 
 - (void)loadThread:(DockConversation *)thread message:(NSUInteger)index {
     _beforeCommand = nil;
     _commands.hidden = YES;
+    [self closeArchive];
     _choosing = _browsing = NO;
     _stack.subviews = @[];
     for (DockMessage *m in thread.messages) [self append:m];
@@ -1472,6 +1488,7 @@ static void copyText(NSString *text, NSPasteboard *board, DockHaptics *haptics) 
     if (_entry.hasMarkedText) return;
     [self stop];
     [_service saveDraft:_entry.string];
+    [self closeArchive];
     if (_ephemeral) {
         [_drafts removeObjectForKey:_threadID];
         _notes = _savedNotes;
@@ -1579,10 +1596,24 @@ static void copyText(NSString *text, NSPasteboard *board, DockHaptics *haptics) 
     if (_stream && _feedback) _feedback(DockThinking);
 }
 
+- (BOOL)browsing { return _browsing && !_ephemeral; }
+- (NSString *)memoryQuery { return _search.stringValue; }
+- (void)refreshArchive { if (self.browsing) [self populateArchive]; }
+- (void)refreshConversation {
+    if (!_ephemeral && !_stream) {
+        _openCards = nil;
+        [self loadThread:_service.currentConversation message:NSNotFound];
+    }
+}
+
 - (void)revokeAccess {
     [self stop];
     _browsing = _choosing = NO;
     _search.stringValue = @"";
+    _entry.string = @"";
+    [_entry.undoManager removeAllActionsWithTarget:_entry];
+    [_drafts removeAllObjects];
+    [self reloadTray];
     _savedTopic = nil;
     _sky.preview = nil;
     _sky.jump = nil;
@@ -1592,9 +1623,14 @@ static void copyText(NSString *text, NSPasteboard *board, DockHaptics *haptics) 
     _empty = nil;
     _timeline.subviews = @[];
     _threads.subviews = @[];
+    _commands.rows.subviews = @[];
     _openCards = nil;
+    _beforeCommand = nil;
     _stack.subviews = @[];
-    [self arrange:NO];
+    [_notes removeAllObjects];
+    [_savedNotes removeAllObjects];
+    _selected = nil;
+    [self rebuildNotes];
 }
 
 - (void)stop {
@@ -1639,6 +1675,7 @@ static void copyText(NSString *text, NSPasteboard *board, DockHaptics *haptics) 
 
 - (BOOL)attach:(NSArray<DockAttachment *> *)items {
     if (!items.count || ![_service respondsToSelector:@selector(replyTo:attachments:update:)]) return NO;
+    [self closeArchive];
     _browsing = _choosing = NO;
     NSArray *current = self.draftAttachments;
     NSUInteger n = MIN(items.count,DockMaxAttachments-current.count);
@@ -1662,6 +1699,10 @@ static void copyText(NSString *text, NSPasteboard *board, DockHaptics *haptics) 
     NSString *text = [_entry.string stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
     NSArray *items = self.draftAttachments;
     if (!text.length && !items.count) return;
+    if ([_service respondsToSelector:@selector(canSubmit)] && ![_service canSubmit]) {
+        NSBeep();
+        return;
+    }
     [_drafts removeObjectForKey:_threadID];
     [self reloadTray];
     _beforeCommand = nil;
