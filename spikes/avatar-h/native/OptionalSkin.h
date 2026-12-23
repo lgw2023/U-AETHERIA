@@ -43,6 +43,23 @@ static NSArray *skinStamp(NSURL *url) {
     NSTimer *_watch;
     dispatch_queue_t _loader;
 }
+#ifdef AETHERIA_H_SCENES
+- (void)chooseScene:(NSMenuItem *)item { [_stage selectScene:item.tag]; }
+- (void)installScenes:(NSMenu *)menu {
+    NSMenu *scenes = [NSMenu new];
+    [menu addItemWithTitle:@"栖光场景" action:nil keyEquivalent:@""].submenu = scenes;
+    for (NSArray *row in @[@[@"站立",@10], @[@"坐下",@12], @[@"阅读",@13], @[@"翻页",@15],
+                           @[@"撤回翻页",@16], @[@"休息",@14], @[@"伸展",@70],
+                           @[@"向左走",@71], @[@"向右走",@72], @[@"停步",@74]]) {
+        NSMenuItem *item = [scenes addItemWithTitle:row[0] action:@selector(chooseScene:) keyEquivalent:@""];
+        item.target = self;
+        item.tag = [row[1] integerValue];
+    }
+}
+- (BOOL)validateMenuItem:(NSMenuItem *)item {
+    return item.action != @selector(chooseScene:) || _stage.fullScene;
+}
+#endif
 - (void)detach {
     ++_revision;
     _enabled = NO;
@@ -155,6 +172,9 @@ static NSArray *skinStamp(NSURL *url) {
     self.reload();
 }
 - (void)install:(NSMenu *)menu {
+#ifdef AETHERIA_H_SCENES
+    [self installScenes:menu];
+#endif
     _loader = dispatch_queue_create("org.uaetheria.skin",DISPATCH_QUEUE_SERIAL);
     NSMenu *looks = [NSMenu new];
     [menu insertItemWithTitle:@"外观" action:nil keyEquivalent:@"" atIndex:1].submenu = looks;
@@ -176,6 +196,9 @@ static NSArray *skinStamp(NSURL *url) {
 - (void)install:(NSMenu *)menu {
     NSDictionary *env = NSProcessInfo.processInfo.environment;
     if (![env[@"AETHERIA_ENABLE_H_STAGE"] isEqual:@"1"]) return;
+#ifdef AETHERIA_H_SCENES
+    [self installScenes:menu];
+#endif
     _loader = dispatch_queue_create("org.uaetheria.skin",DISPATCH_QUEUE_SERIAL);
     _toggle = [menu insertItemWithTitle:@"H 外观" action:@selector(toggle:) keyEquivalent:@"" atIndex:1];
     _toggle.target = self;
@@ -194,6 +217,9 @@ static void prepareSkin(HNativeStage *skin, Renderer &r) {
     r.dev = r.queue.device;
     r.w = 600;
     r.h = 800;
+#ifdef AETHERIA_H_SCENES
+    if (skin.fullScene) { r.w = 448; r.h = 776; }
+#endif
     r.full = r.texture(r.w,r.h,true);
     r.caps = {{-1,1},{-1,1},{-1,1}};
     r.pool.peak = skin.footprint;

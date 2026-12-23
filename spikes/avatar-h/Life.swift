@@ -1,9 +1,11 @@
 import Foundation
 
+#if !NATIVE_SCENES
 private func ease(_ x: Double) -> Double {
     let u = max(0, min(1, x))
     return u*u*(3-2*u)
 }
+#endif
 
 private struct Rhythm {
     var seed: UInt64
