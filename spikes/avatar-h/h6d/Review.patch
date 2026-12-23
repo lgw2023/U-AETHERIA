@@ -1,0 +1,103 @@
+--- Review.swift
++++ Review.swift
+@@ -19 +19 @@
+-      let url = URL(fileURLWithPath: "h7-events.csv")
++      let url = URL(fileURLWithPath: "h6d-events.bin")
+@@ -30 +30 @@
+-      if rows.count == 128 { submit() }
++      if rows.count == 512 { submit() }
+@@ -43 +43 @@
+-    rows.reserveCapacity(128)
++    rows.reserveCapacity(512)
+@@ -45,2 +45,3 @@
+-      var batch = ""
+-      batch.reserveCapacity(block.count * 72)
++      // Fixed-size native event records. No decimal conversion on a
++      // display or GPU callback thread. Decode after shutdown.
++      var batch = Data(capacity:block.count*48)
+@@ -48,3 +49,8 @@
+-        batch += "\(kind),\(id),\(a),\(b),\(c)\n"
+-      }
+-      do { try file?.write(contentsOf: Data(batch.utf8)) } catch { lost.withLock { dropped += 1 } }
++        let head = Array(kind.utf8)
++        precondition(head.count <= 16)
++        batch.append(contentsOf:head)
++        batch.append(contentsOf:repeatElement(UInt8(0),count:16-head.count))
++        var fields = (Int64(id),a,b,c)
++        withUnsafeBytes(of:&fields) { batch.append(contentsOf:$0) }
++      }
++      do { try file?.write(contentsOf:batch) } catch { lost.withLock { dropped += 1 } }
+@@ -68,0 +75,2 @@
++  var point: SIMD2<Double>?
++  var locked = false
+@@ -89,0 +98 @@
++  private var track = Tracking()
+@@ -201,0 +211,4 @@
++        if renderer.turn != nil {
++          track.step(&acting, pointer: input.point, demo: force || input.automatic,
++                     reduced: input.reduced)
++        }
+@@ -206,0 +220,10 @@
++    renderer.head = track.head
++    if let turn = renderer.turn {
++      if !overlap { last = nil }
++      do {
++        try turn.request(renderer.head.active, fenced: !overlap, transferFree: !loader.uploading)
++      } catch {
++        if testing { throw error }
++        renderer.turn = nil
++      }
++    }
+@@ -209 +232 @@
+-    let low = !force && !r.active && !input.automatic && r.entry == 156
++    let low = !force && abs(track.head.yaw) < 0.01 && !r.active && !input.automatic && r.entry == 156
+@@ -217,0 +241 @@
++        trace.event("head", id, track.head.yaw, track.head.pitch, track.head.swing)
+@@ -311,0 +336 @@
++      trace.event("turnLoads", renderer.turn?.uploads ?? 0, CACurrentMediaTime())
+@@ -418 +443 @@
+-        DispatchQueue.main.async { self?.window?.title = "栖光   ·   H7     " + name }
++        DispatchQueue.main.async { self?.window?.title = "栖光   ·   H6D     " + name }
+@@ -443,0 +469,6 @@
++    if seconds == nil {
++      addTrackingArea(NSTrackingArea(rect: .zero,
++        options: [.mouseMoved,.mouseEnteredAndExited,.activeAlways,.inVisibleRect],
++        owner: self, userInfo: nil))
++      panel.acceptsMouseMovedEvents = true
++    }
+@@ -447 +478 @@
+-      playback.trace.event("motion", 0, from, from + (seconds > 75 ? 120 : 60))
++      playback.trace.event("motion", 0, from, from + (seconds > 1000 ? 1800 : 60))
+@@ -502,0 +534 @@
++    playback.trace.event("turnBytes", playback.renderer.turn?.cost ?? 0, CACurrentMediaTime())
+@@ -564,0 +597,2 @@
++      if case .leave = event { state.locked = false; state.point = nil }
++      if case .read = event { state.locked = false; state.point = nil }
+@@ -573,0 +608,9 @@
++  override func mouseMoved(with event: NSEvent) {
++    let p = convert(event.locationInWindow, from:nil)
++    let x = Double((p.x-bounds.midX) / (bounds.width*0.36))
++    let y = Double((p.y-bounds.height*0.62) / (bounds.height*0.32))
++    playback.work.async { [playback] in if !playback.input.locked { playback.input.point = SIMD2(x,y) } }
++  }
++  override func mouseExited(with event: NSEvent) {
++    playback.work.async { [playback] in if !playback.input.locked { playback.input.point = nil } }
++  }
+@@ -578 +621 @@
+-    let height: CGFloat = 525
++    let height: CGFloat = 582
+@@ -582 +625 @@
+-    tools.title = "阅读控制    /    H7"
++    tools.title = playback.renderer.turn == nil ? "栖光  /  未载入转头扩展" : "栖光  /  H6D  微转头与阅读"
+@@ -616,0 +660,2 @@
++    heading("日常移入跟随  ·  阅读时点击呼唤", 510)
++    buttons(["左转", "回中", "右转", "跟随"], 60, 536, 4)
+@@ -642,0 +688,8 @@
++    case 60...63:
++      playback.invalidate(visible) { state in
++        state.held = false
++        state.automatic = false
++        state.locked = tag != 63
++        state.point = tag == 63 ? nil : SIMD2(Double(tag-61),0)
++        state.events.append(.leave)
++      }

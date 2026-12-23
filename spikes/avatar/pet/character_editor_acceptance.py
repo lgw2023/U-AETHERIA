@@ -16,6 +16,7 @@ import time
 from unittest.mock import patch
 from uuid import uuid4
 
+from evidence import FULL_RESIDENCY_SECONDS
 from context_preview_acceptance import save
 from context_preview_residency import audit, visible
 from memory_acceptance import review
@@ -116,7 +117,7 @@ def measure(opts, out, pet, core, calls):
             assert control(pet, "inspect")["timer"]
             rows.append(dict(window_seq=w["seq"], editor_window=current["window"], renderer_pid=pet.process.pid,
                              profile_requests=dict(calls)))
-            remaining = rec.started + 1800 - time.monotonic()
+            remaining = rec.started + FULL_RESIDENCY_SECONDS - time.monotonic()
             if remaining <= 0:
                 break
             time.sleep(min(30, remaining))

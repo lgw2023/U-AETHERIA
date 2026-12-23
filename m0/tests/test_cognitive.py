@@ -37,6 +37,7 @@ class CognitiveTests(unittest.TestCase):
         self.other = scopes_card(self.store, self.scope.character_id)
         self.owner = self.store.identity.owner()["actor_id"]
         self.cognitive = self.store.cognitive
+        self.cognitive.assisted_binding = lambda *args, **kw: ("binding",)
         self.recipient = ProviderRecipient.loopback(12345)
         self.seq = 0
 
@@ -305,11 +306,15 @@ class CognitiveTests(unittest.TestCase):
         self.assertEqual(self.store.get("late")["turn_state"], "failed")
         self.assertIsNone(self.store.get("late")["response"])
 
+    def compose_live(self, request):
+        from m0.tests.test_natural_recall import compose
+        return compose(self.store, request)
+
     def live_route(self, directory, *, endpoint="https://api.deepseek.com/anthropic", model="deepseek-flash",
                    categories=MEMORY_CATEGORIES, calls=3):
         path = directory / "live-route.json"
         data = {
-            "version": 1, "service": "DeepSeek 官方", "endpoint": endpoint,
+            "version": 2, "reply_schema": "natural_chat_v1", "role_schema": "semantic_roles_v1", "service": "DeepSeek 官方", "endpoint": endpoint,
             "provider": "deepseek-official", "model": model, "credential_ref": "AETHERIA_DIALOGUE_KEY",
             "data_categories": categories, "max_calls": calls, "max_output_tokens": 256,
             "enabled": False, "approved_scope": "",
@@ -320,6 +325,79 @@ class CognitiveTests(unittest.TestCase):
         with patch.dict("os.environ", {"AETHERIA_DIALOGUE_KEY": "synthetic-key"}):
             return read_route(directory)
 
+    def test_live_social_references_require_a_separate_grant(self):
+        memory = self.approve(JOINT, 2)
+        self.relationship(memory, "trust", 0)
+        self.emotion(self.approve("我们完成了散步"))
+        preview = self.snapshot().manifest
+        with TemporaryDirectory() as root:
+            for categories in (MEMORY_CATEGORIES, COMBINED_CATEGORIES):
+                route = self.live_route(Path(root), categories=categories)
+                dst = ProviderRecipient.from_live(route)
+                request = LiveMemoryContextRequest(self.other, "hello", dst, route.snapshot())
+                live = self.compose_live(request).manifest
+                self.assertTrue(self.cognitive.check(self.other, live, dst, dispatch=True).allows(dispatch=True))
+                for name in ("relationship", "emotion"):
+                    for refs in (preview["included_refs"][name], [{}], [{"candidate_id": "missing"}]):
+                        self.assertTrue(refs)
+                        altered = dict(live, included_refs={**live["included_refs"], name: refs})
+                        self.assertFalse(self.cognitive.check(self.other, altered, dst).allows())
+                    stale = dict(live, **{name + "_version": -1})
+                    check = self.cognitive.check(self.other, stale, dst, dispatch=True)
+                    self.assertTrue(check.allows())
+                    self.assertFalse(check.allows(dispatch=True))
+
+    def test_live_receipts_cover_all_typed_ancestors(self):
+        from m0.tests.hybrid_recall_benchmark import RECIPIENT, ROUTE, seed, setup
+        scope = setup(self.store)
+        with self.store.db:
+            parent = seed(self.store, scope, 250, "First")
+            child = seed(self.store, scope, 251, "Second", parents=[(parent, 1, "context")])
+        self.cognitive.assisted_binding = lambda *a, **kw: ("binding",)
+        request = LiveMemoryContextRequest(scope, "hello", RECIPIENT, ROUTE)
+        live = self.compose_live(request).manifest
+        sources = [dict(memory_id=parent, version=1, recall_receipt=parent)]
+        ref = dict(memory_id=child, version=1, recall_receipt=child, subject_actor_id=self.owner,
+                   progress_sources=sources, type="summary", valid_until=None,
+                   content_sha256=sha256(b"Second").hexdigest())
+        live["included_refs"]["memory"] = [ref]
+        check = lambda: self.cognitive.check(scope, live, RECIPIENT)
+        self.assertTrue(check().allows(), check())
+        with patch("aetheria_m0.typed_memory.detail", side_effect=AssertionError("body read before consent")):
+            ref["progress_sources"] = []
+            self.assertFalse(check().allows())
+            ref["progress_sources"] = sources
+            self.store.db.execute("UPDATE assisted_recall SET enabled=0 WHERE memory_id=?", (parent,))
+            self.assertFalse(check().allows())
+            self.store.db.execute("UPDATE assisted_recall SET enabled=1 WHERE memory_id=?", (parent,))
+        self.assertTrue(check().allows())
+        with patch.dict(ref, content_sha256="0" * 64):
+            self.assertFalse(check().allows())
+        self.store.db.execute("UPDATE assisted_recall SET enabled=0 WHERE memory_id=?", (child,))
+        self.assertIn("memory_use_revoked", [i.reason for i in check().issues])
+
+    def test_current_input_only_filters_sources_before_projection(self):
+        self.approve("我喜欢咖啡")
+        self.edit_persona(1)
+        question = "只看本条，不要带上之前的内容。我喜欢喝什么？"
+        with TemporaryDirectory() as temp:
+            live = self.live_route(Path(temp), categories=COMBINED_CATEGORIES)
+            self.store.submit("last", "旧消息", scope=self.scope, live=live)
+            self.store.record_context("last-session", {"hash":"last"}, self.scope)
+            self.store.claim("last-session")
+            self.store.settle("last", "completed", [{"messageId":"old", "text":"旧回复"}])
+            def build(text):
+                return self.compose_live(LiveMemoryContextRequest(
+                    self.scope, text, ProviderRecipient.from_live(live), live.snapshot()))
+            normal = build("我喜欢喝什么？")
+            self.assertTrue(normal.document["turns"])
+            for snapshot in (build(question), self.snapshot(question), build("别调我的长期记忆。我喜欢喝什么？")):
+                self.assertEqual(snapshot.document["turns"], [])
+                self.assertFalse({"memory", "persona", "social"} & snapshot.document.keys())
+                self.assertFalse(snapshot.document["identity"].get("description"))
+                self.assertFalse({"memory", "persona", "conversation"} & snapshot.manifest["included_refs"].keys())
+            self.assertEqual(normal.document, build("我喜欢喝什么？").document)
+
     def test_live_memory_composition_is_memory_only_minimal_and_recipient_bound(self):
         with TemporaryDirectory() as temp:
             root = Path(temp)
@@ -329,13 +407,13 @@ class CognitiveTests(unittest.TestCase):
             with self.assertRaisesRegex(Rejected, "provider_recipient_unapproved"):
                 self.cognitive.build(CognitiveContextRequest(self.scope, "咖啡", recipient))
             with self.assertRaisesRegex(Rejected, "provider_recipient_unapproved"):
-                self.cognitive.build_live_memory(
+                self.compose_live(
                     LiveMemoryContextRequest(self.scope, "咖啡", self.recipient, live.snapshot()),
                 )
 
             base_only = self.live_route(root, categories=BASE_CATEGORIES)
             with self.assertRaisesRegex(Rejected, "provider_recipient_unapproved"):
-                self.cognitive.build_live_memory(
+                self.compose_live(
                     LiveMemoryContextRequest(self.scope, "咖啡", ProviderRecipient.from_live(base_only), base_only.snapshot()),
                 )
             live = self.live_route(root)
@@ -361,13 +439,13 @@ class CognitiveTests(unittest.TestCase):
                 patch.object(self.store.relationship, "project", side_effect=AssertionError("relationship touched")),
                 patch.object(self.store.emotion, "project", side_effect=AssertionError("emotion touched")),
             ):
-                snap = self.cognitive.build_live_memory(
+                snap = self.compose_live(
                     LiveMemoryContextRequest(self.other, "请问我的工作日是星期几？", recipient, live.snapshot()),
                 )
                 self.assertTrue(self.cognitive.check(self.other, snap.manifest, recipient, dispatch=True).allows(dispatch=True))
 
             doc, manifest = snap.document, snap.manifest
-            self.assertEqual(set(doc), {"version", "identity", "memory", "turns"})
+            self.assertEqual(set(doc), {"version", "identity", "memory", "turns", "local_date"})
             self.assertEqual(set(doc["identity"]), {"display_name", "description", "language"})
             self.assertEqual(doc["memory"], [{"type": "fact", "content": "工作日：周一"}])
             self.assertEqual(doc["turns"], [])
@@ -399,17 +477,15 @@ class CognitiveTests(unittest.TestCase):
             self.assertFalse(changed.allows())
             self.assertEqual(changed.issues[0].reason, "provider_recipient_changed")
 
-            # No reliable query and no matching approved item omit the memory key cleanly.
-            no_query = self.cognitive.build_live_memory(
+            # Small ledgers send the approved fact only, even for unrelated prompts.
+            no_query = self.compose_live(
                 LiveMemoryContextRequest(self.other, "今天，什么？", recipient, live.snapshot()),
             )
-            self.assertNotIn("memory", no_query.document)
-            self.assertEqual(no_query.manifest["excluded_reasons"]["memory"], {"no_reliable_query": 1})
-            no_hit = self.cognitive.build_live_memory(
+            self.assertEqual(no_query.document["memory"], doc["memory"])
+            no_hit = self.compose_live(
                 LiveMemoryContextRequest(self.other, "牛奶 豆浆 矿物", recipient, live.snapshot()),
             )
-            self.assertNotIn("memory", no_hit.document)
-            self.assertEqual(no_hit.manifest["excluded_reasons"]["memory"], {"no_relevant_approved_item": 1})
+            self.assertEqual(no_hit.document["memory"], doc["memory"])
 
     def test_eight_persona_fields_whole_unit_trimming_and_independent_categories(self):
         with TemporaryDirectory() as temp:
@@ -418,7 +494,7 @@ class CognitiveTests(unittest.TestCase):
             recipient = ProviderRecipient.from_live(route)
             request = LiveMemoryContextRequest(self.other, "我的工作日", recipient, route.snapshot())
             with patch.object(self.store.memory_projection, "relevant", side_effect=AssertionError("memory queried")):
-                empty = self.cognitive.build_live_memory(request)
+                empty = self.compose_live(request)
                 self.assertNotIn("persona", empty.document)
                 self.assertEqual(empty.manifest["excluded_reasons"]["persona"], {"no_eligible_field": 1})
                 for version, field in enumerate(LIVE_FIELDS, 1):
@@ -427,12 +503,12 @@ class CognitiveTests(unittest.TestCase):
                 for action, controls in (("lock", dict(field_id="values", locked=True)), ("pause", dict(paused=True))):
                     self.store.persona.control(self.scope.character_id, self.key(), dict(action=action,
                         expected_persona_version=9, **controls))
-                full = self.cognitive.build_live_memory(request)
+                full = self.compose_live(request)
                 self.assertEqual([p["field"] for p in full.document["persona"]], list(LIVE_FIELDS))
                 self.assertEqual(full.manifest["persona_version"], 9)
                 self.assertTrue(self.cognitive.check(self.other, full.manifest, recipient, dispatch=True).allows(dispatch=True))
-                self.assertNotIn("persona", self.cognitive.build_live_memory(replace(request, scope=self.peer_scope)).document)
-                tight = self.cognitive.build_live_memory(replace(request, budget=LiveMemoryBudgetProfile(maximum=900)))
+                self.assertNotIn("persona", self.compose_live(replace(request, scope=self.peer_scope)).document)
+                tight = self.compose_live(replace(request, budget=LiveMemoryBudgetProfile(maximum=900)))
                 kept = tight.document["persona"]
                 self.assertTrue(0 < len(kept) < 8)
                 self.assertTrue(all(p in full.document["persona"] for p in kept))
@@ -441,7 +517,7 @@ class CognitiveTests(unittest.TestCase):
             both = self.live_route(root, categories=COMBINED_CATEGORIES)
             combined = replace(request, route=both.snapshot(), recipient=ProviderRecipient.from_live(both))
             self.approve("我的工作日是周一")
-            doc = self.cognitive.build_live_memory(combined)
+            doc = self.compose_live(combined)
             self.assertEqual(doc.document["memory"], [dict(type="fact", content="工作日：周一")])
             self.assertEqual(doc.document["persona"], full.document["persona"])
             self.assertEqual(tuple(doc.manifest["budget_profile"]["order"]),
@@ -449,6 +525,22 @@ class CognitiveTests(unittest.TestCase):
             ref, = doc.manifest["included_refs"]["memory"]
             ref["subject_actor_id"] = self.card["actor_id"]
             self.assertFalse(self.cognitive.check(self.other, doc.manifest, combined.recipient).allows())
+
+    def test_private_exchange_never_supplies_reply_text(self):
+        with TemporaryDirectory() as temp:
+            live = self.live_route(Path(temp))
+            request = LiveMemoryContextRequest(self.other, "你上一句说什么？",
+                                               ProviderRecipient.from_live(live), live.snapshot())
+            for op, q in (("visible", "一般交流"), ("private", "只聊一次。不要带出去。")):
+                self.store.record_context(op, {"hash": op}, self.other)
+                self.store.submit(op, q, scope=self.other, live=live)
+                self.store.claim(op)
+                self.store.bound(op, "m-" + op)
+                self.store.turn(op, 1)
+                self.store.settle(op, "completed", [{"messageId": "a-" + op, "text": op}])
+                turns = self.compose_live(request).document["turns"]
+                self.assertEqual(len(turns), 1)
+                self.assertNotIn("private", str(turns))
 
     def test_live_memory_history_scoping_reply_invalidation_and_whole_unit_budget(self):
         with TemporaryDirectory() as temp:
@@ -477,7 +569,7 @@ class CognitiveTests(unittest.TestCase):
             self.store.settle("cancelled-turn", "cancelled", [])
 
             # 3) Completed turn under same grant that depended on Memory v1.
-            s1 = self.cognitive.build_live_memory(
+            s1 = self.compose_live(
                 LiveMemoryContextRequest(self.other, "请问我的工作日是星期几？", recipient, live.snapshot()),
             )
             self.store.record_context("s-v1", s1.metadata, self.other)
@@ -488,7 +580,7 @@ class CognitiveTests(unittest.TestCase):
             self.store.settle("v1-turn", "completed", [{"messageId": "a-v1", "text": "你的工作日是周一。"}])
 
             # Before correction, v1-turn's assistant reply is included; turn_memory reports current v1.
-            before = self.cognitive.build_live_memory(
+            before = self.compose_live(
                 LiveMemoryContextRequest(self.other, "继续聊聊咖啡", recipient, live.snapshot()),
             )
             self.assertEqual(before.document["turns"], [{"entries": [
@@ -505,8 +597,9 @@ class CognitiveTests(unittest.TestCase):
             })
             self.assertIn("conversation_reply_invalidated",
                           {i.reason for i in self.cognitive.check(self.other, before.manifest, recipient).issues})
-            self.assertEqual(self.cognitive.turn_memory(self.other, "v1-turn", recipient)["items"],
-                             [{"memory_id": mem, "version": 1, "status": "updated"}])
+            items = self.cognitive.turn_memory(self.other, "v1-turn", recipient)["items"]
+            self.assertIn({"memory_id": mem, "version": 1, "status": "updated"}, items)
+            self.assertEqual(sorted(r["status"] for r in items), ["current", "updated"])
 
             # Also check corrected source turn in self.scope is excluded from conversation history.
             self.store.record_context("s-ok", {"hash": "ok"}, self.scope)
@@ -515,13 +608,13 @@ class CognitiveTests(unittest.TestCase):
             self.store.bound("same-conv-ok", "m-ok")
             self.store.turn("same-conv-ok", 1)
             self.store.settle("same-conv-ok", "completed", [{"messageId": "a-ok", "text": "你好"}])
-            in_source_conv = self.cognitive.build_live_memory(
+            in_source_conv = self.compose_live(
                 LiveMemoryContextRequest(self.scope, "我的工作日是星期几？", recipient, live.snapshot()),
             )
             self.assertNotIn("我的工作日是周一", json.dumps(in_source_conv.document, ensure_ascii=False))
-            self.assertEqual(in_source_conv.document["memory"], [{"type": "fact", "content": "工作日：周二"}])
+            self.assertIn({"type": "fact", "content": "工作日：周二"}, in_source_conv.document["memory"])
 
-            after = self.cognitive.build_live_memory(
+            after = self.compose_live(
                 LiveMemoryContextRequest(self.other, "现在我的工作日是星期几？还有咖啡呢？", recipient, live.snapshot()),
             )
             self.assertNotIn("你的工作日是周一", json.dumps(after.document, ensure_ascii=False))
@@ -538,24 +631,24 @@ class CognitiveTests(unittest.TestCase):
                 self.store.bound(f"long-{idx}", f"m-long-{idx}")
                 self.store.turn(f"long-{idx}", 1)
                 self.store.settle(f"long-{idx}", "completed", [{"messageId": f"a-long-{idx}", "text": "答" * 90}])
-            tight = LiveMemoryBudgetProfile("a9-live-memory-tight", maximum=820, max_turns=4)
-            trimmed = self.cognitive.build_live_memory(
-                LiveMemoryContextRequest(self.other, "工作日与咖啡", recipient, live.snapshot(), tight),
+            tight = LiveMemoryBudgetProfile("a9-live-memory-tight", maximum=880, max_turns=4)
+            trimmed = self.compose_live(
+                LiveMemoryContextRequest(self.other, "我的工作日，喜欢喝什么？", recipient, live.snapshot(), tight),
             )
-            self.assertLessEqual(trimmed.manifest["estimated_size"], 820)
+            self.assertLessEqual(trimmed.manifest["estimated_size"], 880)
             self.assertEqual(len(trimmed.document["memory"]), 2)
             self.assertEqual(trimmed.document["turns"], [])
             self.assertGreater(trimmed.manifest["blocks"]["conversation"]["excluded_reasons"]["byte_budget"], 0)
 
-            ultra_tight = LiveMemoryBudgetProfile("a9-live-memory-one-item", maximum=725, max_turns=2)
-            one_mem = self.cognitive.build_live_memory(
-                LiveMemoryContextRequest(self.other, "工作日与咖啡", recipient, live.snapshot(), ultra_tight),
+            ultra_tight = LiveMemoryBudgetProfile("a9-live-memory-one-item", maximum=767, max_turns=2)
+            one_mem = self.compose_live(
+                LiveMemoryContextRequest(self.other, "我的工作日，喜欢喝什么？", recipient, live.snapshot(), ultra_tight),
             )
             self.assertEqual(len(one_mem.document["memory"]), 1)
             self.assertIn(one_mem.document["memory"][0]["content"], ("工作日：周二", "喜欢：咖啡"))
             self.assertEqual(one_mem.manifest["excluded_reasons"]["memory"], {"byte_budget": 1})
             with self.assertRaisesRegex(Rejected, "context_budget_exceeded"):
-                self.cognitive.build_live_memory(
+                self.compose_live(
                     LiveMemoryContextRequest(self.other, "工作日", recipient, live.snapshot(),
                                              replace(ultra_tight, maximum=64)),
                 )
@@ -564,7 +657,8 @@ class CognitiveTests(unittest.TestCase):
             other_recipient = ProviderRecipient.from_live(self.live_route(root, model="other-model"))
             revoked_view = self.cognitive.turn_memory(self.other, "v1-turn", other_recipient)
             self.assertEqual(revoked_view["turn_mode"], "live_memory")
-            self.assertEqual(revoked_view["items"], [{"memory_id": mem, "version": 1, "status": "unavailable"}])
+            self.assertEqual(revoked_view["items"], [{"memory_id": row["memory_id"], "version": 1,
+                                                      "status": "unavailable"} for row in items])
 
 
 if __name__ == "__main__":

@@ -1,3 +1,5 @@
+import asyncio
+from types import SimpleNamespace
 from contextlib import closing
 from datetime import datetime
 from pathlib import Path
@@ -7,7 +9,7 @@ from unittest import TestCase
 from zoneinfo import ZoneInfo
 
 from aetheria_m0.conversation import RESET
-from aetheria_m0.core import valid_id
+from aetheria_m0.core import Core, valid_id
 from aetheria_m0.identity import LEGACY, Rejected, now_ms
 from aetheria_m0.proactive import EVENT_LIMIT, FOLLOWUP_MESSAGES, FREQUENCIES, STAGES, TTL, Proactive
 from aetheria_m0.store import Store
@@ -112,6 +114,128 @@ class ProactiveFixture:
 
 
 class ProactiveTests(ProactiveFixture, TestCase):
+    def chat(self, text, operation="quiet-hour"):
+        core = Core(SimpleNamespace(adapter="mock"), self.store)
+        core.proactive = self.proactive
+        return asyncio.run(core.command(dict(method="submit", operation=operation, text=text,
+                                             character_id=self.scope.character_id,
+                                             conversation_id=self.scope.conversation_id)))
+
+    def test_quiet_acknowledgment_is_local_and_reversible(self):
+        self.change()
+        self.due()
+        event = self.event()
+        self.surface("claim", event_id=event)
+        settings = self.status()["settings"]
+        request = "别分析了，安静陪我一小会儿。"
+        self.assertEqual(self.chat(request, "listen")["turn_state"], "queued")
+        self.assertFalse(self.surface("validate", event_id=event))
+        self.assertEqual(self.status()["settings"], settings)
+        quiet = self.chat("嗯。", "quiet")
+        self.assertEqual((quiet["turn_state"], quiet["response"]), ("completed", ""))
+        self.assertFalse(self.store.db.execute(
+            "SELECT 1 FROM conversation_history WHERE operation='quiet' AND kind='assistant'").fetchone())
+        self.assertEqual(self.chat("嗯。", "quiet"), quiet)
+        self.assertEqual(self.chat("嗯？", "question")["turn_state"], "queued")
+        self.assertEqual(self.chat("嗯。", "after")["turn_state"], "queued")
+
+    def test_final_silence_request_never_opens_a_route(self):
+        for n, text in enumerate(("嗯，周日。现在陪我安静坐会儿，不用回复。", "晚安。安静陪我一会儿，不用回复。", "今天的事先说到这儿！请别回我。",
+                                  "分享" * 40 + "\n不用说话。")):
+            row = self.chat(text, f"tail-{n}")
+            self.assertEqual((row["response"], row["session"]), ("", "local-control"))
+        for n, text in enumerate(("她说，别回复。", "如果我说，别回复。", "她说“晚安。别回复。”", "我猜他会说不用回复。", "如果我说不用回复呢？",
+                                  "翻译「第一句。别回复。", "好了。不要回复他。")):
+            self.assertEqual(self.chat(text, f"quote-{n}")["turn_state"], "queued")
+
+    def test_no_reply_request_and_scoped_expiry(self):
+        for n, text in enumerate(("他跟我说不用回复。", "如果我说不用回复呢？", "不用回复他。", "帮我翻译“安静陪我一会儿”。")):
+            self.assertEqual(self.chat(text, f"ordinary-{n}")["turn_state"], "queued")
+        explicit = "安静陪我一会儿，不用回复。"
+        self.assertEqual(self.chat(explicit, "please")["response"], "")
+        self.assertEqual(self.chat("好。", "ack")["response"], "")
+        self.age(301_000)
+        self.assertEqual(self.chat("好。", "later")["turn_state"], "queued")
+        self.assertEqual(self.chat(explicit, "again")["response"], "")
+        previous = self.scope
+        self.scope = self.store.conversations.scope(previous.character_id,
+            self.store.conversations.create(previous.character_id)["conversation_id"])
+        self.assertEqual(self.chat("嗯。", "other")["turn_state"], "queued")
+        self.scope = previous
+        from m0.tests.context_reset_integration import confirmation
+        Core(SimpleNamespace(adapter="mock"), self.store).domain_command(
+            RESET, confirmation(self.store.conversations.reset_preview(self.scope), "reset-quiet"))
+        self.assertEqual(self.chat("嗯。", "reset")["turn_state"], "queued")
+
+    def test_local_only_message_does_not_reach_queue_or_history(self):
+        for index, text in enumerate(("这条不要发给模型。关于我的一次旅行。", "只留在本机，我校好了两页。",
+                                      "这条别上云\n我校完了两页。", "别把这件事发给模型。",
+                                      "这是备注，这条别上云。", "这一条不要上传，今天有点累。")):
+            op = f"note-{index}"
+            with self.subTest(text=text):
+                row = self.chat(text, op)
+                self.assertEqual((row["turn_state"], row["session"]), ("completed", "local-control"))
+                self.assertIn("本机", row["response"])
+                self.assertEqual(self.chat(text, op), row)
+        self.assertFalse(self.store.queued())
+        self.assertEqual(self.chat("帮我解释“这条别上云”是什么意思。", "ordinary")["turn_state"], "queued")
+
+    def test_explicit_chat_pause_is_atomic_local_and_replayable(self):
+        self.change()
+        self.due()
+        event = self.event()
+        self.surface("claim", event_id=event)
+        text = "栖光，我想一个人安静一会。接下来一小时别主动给我发消息，能帮我暂停一下吗？"
+        before = self.status()["settings"]
+        row = self.chat(text)
+        self.assertEqual(row["turn_state"], "completed")
+        self.assertIn("已暂停", row["response"])
+        self.assertFalse(self.store.queued())
+        self.assertFalse(self.surface("validate", event_id=event))
+        saved = self.status()["settings"]
+        self.assertEqual(saved["paused_until"], self.wall + 3_600_000)
+        self.assertEqual(saved["version"], before["version"] + 1)
+        self.age(20_000)
+        self.assertEqual(self.chat(text), row)
+        self.assertEqual(self.status()["settings"], saved)
+        with self.assertRaisesRegex(Rejected, "id_conflict"):
+            self.chat("请暂停主动陪伴一小时")
+        self.assertEqual(self.status()["settings"], saved)
+
+    def test_forget_request_requires_specific_item_in_memory_review(self):
+        row = self.chat("刚才那条回复偏好请你忘掉，以后都别用了。你已经删掉了吗？")
+        self.assertEqual(row["turn_state"], "completed")
+        self.assertIn("停止使用", row["response"])
+        self.assertIn("还没有", row["response"])
+        self.assertFalse(self.store.queued())
+        self.assertEqual(self.chat("别忘了我喜欢的茶", "ordinary")["turn_state"], "queued")
+
+    def test_chat_pause_never_reenables_or_shortens_a_pause(self):
+        text = "请把主动消息暂停一小时。"
+        self.assertIn("已关闭", self.chat(text)["response"])
+        self.assertFalse(self.status()["settings"]["enabled"])
+        self.change()
+        prior = self.change(pause_minutes=240)
+        self.assertIn("已暂停", self.chat(text, "again")["response"])
+        self.assertEqual(self.status()["settings"], prior)
+
+    def test_chat_pause_is_not_inferred_from_reported_or_ambiguous_text(self):
+        prior = self.change()
+        for i, text in enumerate(("小周说接下来一小时别主动给我发消息", "帮我翻译“暂停主动陪伴一小时”",
+                                   "不要暂停主动消息一小时", "明天暂停主动消息一小时", "如果暂停一小时会怎样？",
+                                   "我想静静", "别打扰我写代码", "把音乐暂停一小时")):
+            self.assertEqual(self.chat(text, f"normal-{i}")["turn_state"], "queued")
+        self.assertEqual(self.status()["settings"], prior)
+
+    def test_chat_pause_receipt_and_change_roll_back_together(self):
+        prior = self.change()
+        self.store.db.execute("""CREATE TRIGGER fail_reply BEFORE INSERT ON messages
+                              BEGIN SELECT RAISE(ABORT, 'failed receipt'); END""")
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.chat("接下来一小时别打扰我")
+        self.assertEqual(self.status()["settings"], prior)
+        self.assertIsNone(self.store.get("quiet-hour"))
+
     def test_pacing_default_off_keeps_original_interval(self):
         self.change()
         self.assertFalse(self.status()["settings"]["adaptive_pacing"])
@@ -251,6 +375,82 @@ class ProactiveTests(ProactiveFixture, TestCase):
             self.assertEqual(tuple(upgraded.db.execute("SELECT * FROM proactive_settings").fetchone()), before + (0,))
             self.assertEqual(upgraded.db.execute("PRAGMA foreign_key_check").fetchall(), [])
 
+    def typed_seed(self, number, kind="open_loop", state="open", parents=(), **fields):
+        from m0.tests.hybrid_recall_benchmark import seed
+        with self.store.db as db:
+            self.store.memory.subject(self.scope[:2], "owner")
+            db.execute("INSERT OR IGNORE INTO extraction_grants VALUES (?,?,?,'binding','{}','fixture',8,0)",
+                       (self.scope.character_id, *self.scope[:2]))
+            text = f"Reviewed item {number}"
+            parts = {"open_loop": dict(holder="owner", commitment=text, loop_kind="owner_plan", state=state),
+                     "event": dict(actor="owner", action=text, phase=state),
+                     "relation": {"from":"owner", "to":"character", "relation":text, "direction":"directed",
+                                  "state":state}}
+            payload = dict(kind=kind, speaker="owner", quote=text, content=text, evidence_id="source",
+                           modality="asserted", **parts[kind], **fields)
+            mid = seed(self.store, self.scope, number, text, payload=payload, parents=parents)
+        self.wall = now_ms()+100
+        return mid
+
+    def test_typed_invitation_requires_independent_one_time_grant(self):
+        mid = self.typed_seed(900)
+        self.change()
+        args = self.scope, 1, mid, 1, self.wall
+        preview = self.command("proactive_followup_preview", memory_id=mid, memory_version=1)
+        self.assertNotIn("Reviewed", str(preview))
+        for meta in (False, True):
+            with self.assertRaises(Rejected):
+                self.proactive.followup_memory(*args, single=True, metadata_only=meta)
+        with self.store.db:
+            self.store.db.execute("UPDATE assisted_recall SET enabled=0")
+        self.change(followup_memory=mid, followup_version=1)
+        self.assertNotIn("content", self.proactive.followup_memory(*args, single=True))
+        self.store.close()
+        self.store = Store(self.path)
+        self.open()
+        self.busy = True
+        self.due()
+        self.assertEqual(self.proactive.last_reason, "busy")
+        self.busy = False
+        self.due()
+        event = self.event()
+        card = self.surface("claim", event_id=event)
+        self.assertEqual(card["reason"], "memory_followup")
+        self.assertEqual(card["message"], preview["message"])
+        self.stage(event, "displayed", STAGES)
+        self.stage(event, "continued")
+        self.due()
+        self.assertEqual(self.surface("claim", event_id=self.event())["reason"], "scheduled_check_in")
+
+    def test_typed_expiry_and_withdrawal_before_claim(self):
+        mid = self.typed_seed(930, due_until=now_ms()+10000)
+        self.plan_followup(mid)
+        self.age(11000)
+        self.assertIsNone(self.status()["followup"])
+        with self.assertRaises(Rejected):
+            self.change(followup_memory=mid, followup_version=1)
+        mid = self.typed_seed(931, "event", "in_progress")
+        self.change(followup_memory=mid, followup_version=1)
+        self.due()
+        event = self.event()
+        self.change(cancel_followup=self.status()["followup"]["key"])
+        self.assertFalse(self.surface("claim", event_id=event))
+        self.assertIsNone(self.status()["followup"])
+
+    def test_typed_terminal_state_and_ancestor_invalidation(self):
+        self.change()
+        for n, (kind, state) in enumerate((("event", "cancelled"), ("event", "completed"),
+                                           ("relation", "ended"), ("open_loop", "withdrawn"))):
+            mid = self.typed_seed(910+n, kind, state)
+            with self.assertRaises(Rejected):
+                self.change(followup_memory=mid, followup_version=1)
+        parent = self.typed_seed(920, "event", "planned")
+        child = self.typed_seed(921, "relation", "confirmed", [(parent, 1, "context")])
+        self.change(followup_memory=child, followup_version=1)
+        self.assertIsNotNone(self.status()["followup"])
+        self.store.memory.review(self.scope.character_id, parent, "forget", dict(action="forget", expected_version=1))
+        self.assertIsNone(self.status()["followup"])
+
     def plan_followup(self, mid):
         self.change()
         status = self.status()
@@ -261,6 +461,28 @@ class ProactiveTests(ProactiveFixture, TestCase):
         self.assertEqual(preview["stamp"], status["stamp"])
         self.change(followup_memory=mid, followup_version=1)
         return preview
+
+    def test_explicit_decline_cancels_single_invitation_and_skips_next_slot(self):
+        mid = self.approved_for_followup()
+        self.plan_followup(mid)
+        due = self.status()["settings"]["next_due"]
+        text = "事情已经解决了，不用再跟进了。"
+        result = self.chat(text)
+        self.assertIsNone(self.status()["followup"])
+        self.assertIn("取消", result["response"])
+        self.assertIsNone(result.get("route"))
+        self.assertEqual(self.store.queued(), 0)
+        self.assertGreater(self.status()["settings"]["next_due"], due)
+        self.assertIsNone(self.proactive.open_event())
+        self.plan_followup(mid)
+        self.assertEqual(self.chat(text)["response"], result["response"])
+        self.assertIsNotNone(self.status()["followup"])
+        self.due()
+        card = self.surface("claim", event_id=self.event())
+        self.assertEqual(card["reason"], "memory_followup")
+        self.chat("取消这次续聊。", "decline")
+        self.assertIsNone(self.proactive.open_event())
+        self.assertIsNone(self.status()["followup"])
 
     def test_followup_once_after_busy_and_cold_restart(self):
         mid = self.approved_for_followup()
@@ -428,6 +650,17 @@ class ProactiveTests(ProactiveFixture, TestCase):
         self.assertEqual(self.surface("claim", event_id=event), {})
         self.assertEqual(self.surface("event", event_id=event)["outcome"], "quiet_hours")
 
+    def test_surface_unavailable_after_claim_suppresses_display(self):
+        self.change()
+        self.due()
+        event = self.event()
+        self.assertEqual(self.surface("claim", event_id=event)["status"], "claimed")
+        self.surface(available=False)
+        self.assertEqual(self.stage(event, "displayed", STAGES), {})
+        row = self.surface("event", event_id=event)
+        self.assertEqual((row["status"], row["outcome"]), ("suppressed", "surface_unavailable"))
+        self.assertIsNone(row["displayed_at"])
+
     def test_pause_disable_and_busy(self):
         event = self.displayed()
         self.change(pause_minutes=60)
@@ -435,7 +668,7 @@ class ProactiveTests(ProactiveFixture, TestCase):
         self.assertEqual(self.surface(), {})
         self.change(pause_minutes=0)
         self.due(available=False)
-        self.assertEqual(self.proactive.last_reason, "busy")
+        self.assertEqual(self.proactive.last_reason, "surface_unavailable")
         self.busy = True
         self.due()
         self.assertEqual(self.proactive.last_reason, "busy")

@@ -177,6 +177,27 @@ class ContinuousTests(unittest.TestCase):
         self.assertTrue(all(r["text"] is None for r in self.cmd("status")["items"]))
         self.assertFalse(self.cmd("status",other)["items"])
 
+    def test_two_separate_listening_reports_survive_and_can_be_withdrawn(self):
+        self.mode("local")
+        service = self.core.assisted
+        field = "interaction_preference"
+        ids = []
+        for quote in ("这次你先倾听再回应。", "你刚才等我讲完再回应。"):
+            event = source(self.store, self.scope, new_id(), quote)
+            args = dict(self.scope._asdict(), source_event_id=event)
+            before = service.command(self.scope, "observation_source", args, valid_id)
+            cid = service.command(self.scope, "observation_record", dict(args, review=before["review"],
+                start=0, end=len(quote), topic="observation."+field+".respond", confirmed=True), valid_id)["candidate_id"]
+            self.assertFalse(self.cmd("growth", field_id=field)["items"])
+            ids.append(self.store.memory.review(self.scope.character_id, cid, new_id(),
+                        dict(action="accept", expected_version=1))["memory_id"])
+        items = self.cmd("growth", field_id=field)["items"]
+        self.assertEqual(len(items), 2)
+        self.assertEqual({i["memory_id"] for i in items}, set(ids))
+        self.store.memory.review(self.scope.character_id, ids[0], new_id(), dict(action="forget", expected_version=1))
+        self.assertFalse(self.cmd("growth", field_id=field)["items"])
+        self.assertEqual(self.store.persona.current(self.scope[:2]), 1)
+
     def test_reviewed_character_growth_and_dismissal(self):
         self.mode("local")
         for field,first,second,*_ in CASES:

@@ -1,6 +1,7 @@
 """Mac Core authority for immutable Persona versions and reviewed evolution."""
 import json
 
+from . import evolution_ledger as growth, persona_entries as entries
 from .evolution import LocalChineseReflection, ReflectionInput, admitted_proposal
 from .identity import Rejected, new_id, now_ms, version_check
 from .memory import VISIBILITY, digest, time_bound
@@ -19,7 +20,7 @@ def value_json(value):
                    for text in value.values())):
         raise Rejected("invalid_request")
     normalized = json.dumps({key: text.strip() for key, text in value.items()}, sort_keys=True, ensure_ascii=True)
-    if len(normalized) > 240:
+    if len(value["scene"]) > 64 or len(value["value"]) > 320:
         raise Rejected("invalid_request")
     return normalized
 
@@ -72,6 +73,8 @@ class Persona:
             JOIN persona_versions v ON (v.owner_id,v.character_id,v.version)=(f.owner_id,f.character_id,f.origin_version)
             WHERE (f.owner_id,f.character_id,f.version)=(?,?,?) ORDER BY f.field_id
         """, (*scope, version)).fetchall():
+            if row["candidate_id"] and self.candidate(scope, row["candidate_id"])["extractor"] == growth.SCHEMA:
+                continue  # v30 reads approved growth only from its versioned entry.
             if row["candidate_id"] is None or self.evidence_valid(scope, permission, row["candidate_id"]):
                 result[row["field_id"]] = (row["value"], row["origin_version"])
         return result
@@ -87,6 +90,9 @@ class Persona:
         return dict(row)
 
     def evidence(self, scope, candidate_id):
+        row = self.candidate(scope, candidate_id)
+        if row["extractor"] == growth.SCHEMA:
+            return growth.evidence(self.db, row)
         return [dict(row) for row in self.db.execute(f"""
             SELECT r.memory_id,r.memory_version,r.evidence_id,r.source_event_id,r.authorized_by,
                    x.conversation_id,x.turn_id,x.actor_id,x.occurred_at,x.received_at
@@ -99,6 +105,8 @@ class Persona:
         candidate = self.candidate(scope, candidate_id)
         if candidate["permission_version"] != permission:
             return False
+        if candidate["extractor"] == growth.SCHEMA:
+            return growth.valid(self, scope, candidate)
         refs = self.evidence(scope, candidate_id)
         if not refs:
             return False
@@ -142,13 +150,15 @@ class Persona:
             "permission_version", "visibility_scope", "confidence", "extractor", "model", "rules_version",
             "created_at", "version", "field_id"
         )} | {"status": status, "evidence_state": "valid" if available else "invalid",
-              "reason": row["reason"] if available else None,
+              "reason": growth.explanation(row) if available else None,
               "before": json.loads(before[0]) if before else None,
               "after": json.loads(row["edited_value"] or row["suggested_value"]) if available else None,
               "edited": row["edited_value"] is not None, "locked": bool(field["locked"]),
               "evidence_refs": refs}
 
     def evaluate(self, character, memory_id, memory_version, expected, permission_version):
+        if getattr(self, "natural_chat", False):
+            return {"candidate_id": None, "status": "no_signal"}
         scope, permission = self.access(character)
         version_check(expected, self.current(scope))
         time_bound(memory_version)
@@ -240,7 +250,7 @@ class Persona:
         refs = self.version_refs(scope, permission, origins)
         return {**row, "permission_version": permission, "paused": self.paused(scope),
                 "evidence_refs": refs, "source_event_ids": sorted({ref["source_event_id"] for ref in refs}),
-                "reason": (self.candidate(scope, row["candidate_id"])["reason"]
+                "reason": (growth.explanation(self.candidate(scope, row["candidate_id"]))
                            if row["candidate_id"] and self.evidence_valid(scope, permission, row["candidate_id"])
                            else None),
                 "field_origins": {key: origin for key, (_, origin) in active.items()},
@@ -274,7 +284,7 @@ class Persona:
 
     def is_reflected_origin(self, scope, origin):
         return self.db.execute("""SELECT 1 FROM persona_versions v JOIN evolution_candidates c ON c.id=v.candidate_id
-            WHERE (v.owner_id,v.character_id,v.version)=(?,?,?) AND c.extractor='persona_reflection'""",
+            WHERE (v.owner_id,v.character_id,v.version)=(?,?,?) AND c.extractor IN ('persona_reflection','companionship_v1')""",
             (*scope,origin)).fetchone() is not None
 
     def live_fields(self, scope, permission, version, *, fields=LIVE_FIELDS, excluded=None, recipient=None):
@@ -386,6 +396,8 @@ class Persona:
         self.db.execute(f"""
             UPDATE evolution_candidates SET status='stale',version=version+1
             WHERE {SCOPE} AND status='pending' AND (? IS NULL OR id<>?)
+            AND NOT (extractor='companionship_v1' AND json_extract(
+                CASE WHEN json_valid(reason) THEN reason ELSE '{{}}' END,'$.entry') IS NOT NULL)
         """, (*scope, candidate, candidate))
         return version
 
@@ -421,6 +433,9 @@ class Persona:
         action = change["action"]
         expected = change.get("expected_persona_version")
         current = self.current(scope)
+        if "entry_id" in change:
+            version_check(expected, current)
+            return entries.control(self, scope, permission, change, current, self.values(scope, permission, current))
         # Preserve an explicit user's field change if an automatic commit won the
         # lock first. An intervening human version still requires a refreshed edit.
         if action != "edit" or not self.automatic_only_since(scope, expected, current):
@@ -452,7 +467,17 @@ class Persona:
         if action == "rollback" and change.keys() == {"action", "expected_persona_version", "target_version"}:
             target = self.version(scope, change["target_version"])["version"]
             after = self.values(scope, permission, target)
-            return {"version": self.write_version(scope, current, after, action, restored=target)}
+            for field in self.fields(scope):
+                key = field["id"]
+                if field["locked"] and before.get(key) != after.get(key):
+                    raise Rejected("field_locked")
+                if before.get(key) and after.get(key) and before[key] != after[key]:
+                    previous = growth.origin(self, scope, after[key][1])
+                    if previous and previous["extractor"] == growth.SCHEMA and not growth.origin(self, scope, before[key][1]):
+                        raise Rejected("field_locked")
+            version = self.write_version(scope, current, after, action, restored=target)
+            entries.restore(self, scope, permission, current, target, version)
+            return {"version": version}
         if action in ("accept", "auto", "edit_candidate", "reject"):
             return self.review_candidate(scope, permission, current, before, change)
         raise Rejected("invalid_request")
@@ -477,7 +502,14 @@ class Persona:
         if status != "pending":
             raise Rejected("review_closed")
         version_check(change["expected_candidate_version"], candidate["version"])
-        version_check(candidate["base_persona_version"], current)
+        entry = candidate["extractor"] == growth.SCHEMA and json.loads(candidate["reason"]).get("entry")
+        if not entry:
+            version_check(candidate["base_persona_version"], current)
+        elif entry in entries.revisions(self, scope, current) and action != "reject":
+            raise Rejected("version_conflict")
+        if candidate["extractor"] == growth.SCHEMA and action != "reject":
+            if self.paused(scope) or action == "auto" or candidate["field_id"] in before:
+                raise Rejected("automatic_unavailable")
         if action != "reject":
             if not self.evidence_valid(scope, permission, candidate_id):
                 raise Rejected("evidence_unavailable")
@@ -489,7 +521,10 @@ class Persona:
                 raise Rejected("automatic_unavailable")
         if action == "edit_candidate":
             self.db.execute("UPDATE evolution_candidate_changes SET edited_value=? WHERE candidate_id=?",
-                            (value_json(change["value"]), candidate_id))
+                            ((entries.pair if entry else value_json)(change["value"]), candidate_id))
+        elif candidate["extractor"] == growth.SCHEMA and action == "accept":
+            current = entries.accept(self, scope, current, before, candidate, False)
+            status = "accepted"
         elif action in ("accept", "auto"):
             next_fields = {**before, field["id"]: (candidate["edited_value"] or candidate["suggested_value"], current + 1)}
             current = self.write_version(scope, current, next_fields, action, candidate=candidate_id)
@@ -520,7 +555,7 @@ class Persona:
     def candidates_page(self, character, after, limit, *, pending_only=True):
         scope, _ = self.access(character)
         rows = self.db.execute(f"""
-            SELECT id FROM evolution_candidates WHERE {SCOPE} AND id>? AND (?=0 OR status='pending')
+            SELECT id FROM evolution_candidates WHERE {SCOPE} AND extractor NOT IN ('experience_v1','chapters_v1','chapters_v2') AND id>? AND (?=0 OR status='pending')
             ORDER BY id LIMIT ?
         """, (*scope, after or "", pending_only, limit + 1)).fetchall()
         items = []

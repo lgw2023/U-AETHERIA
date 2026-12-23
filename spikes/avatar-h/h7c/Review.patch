@@ -1,0 +1,286 @@
+--- Review.swift
++++ Review.swift
+@@ -5,7 +5,7 @@
+ // Only numerical probes cross queues. A stalled sink never owns a drawable,
+ // a command, or a lock needed by the display link.
+ private final class Trace: @unchecked Sendable {
+-  private let writer = DispatchQueue(label: "h8a.trace", qos: .utility)
++  private let writer = DispatchQueue(label: "h7c.trace", qos: .utility)
+   private typealias Row = (String, Int, Double, Double, Double)
+   private let slots = DispatchSemaphore(value: 16)
+   private let lock = NSLock()
+@@ -16,7 +16,7 @@
+
+   init(_ enabled: Bool) throws {
+     if enabled {
+-      let url = URL(fileURLWithPath: "h8a-events.bin")
++      let url = URL(fileURLWithPath: "h7c-events.bin")
+       try Data().write(to: url, options: .withoutOverwriting)
+       file = try FileHandle(forWritingTo: url)
+     } else {
+@@ -71,13 +71,14 @@
+
+ private struct Input {
+   var held = false, reduced = false, automatic = false, full = true
++  var commands = [Int]()
+   var point: SIMD2<Double>?
+   var locked = false, expression = 1, voice = -1
+ }
+
+ private final class Playback: @unchecked Sendable {
+   let work = DispatchQueue(
+-    label: "h8a.render", qos: .userInteractive, autoreleaseFrequency: .workItem)
++    label: "h7c.render", qos: .userInteractive, autoreleaseFrequency: .workItem)
+   let renderer: StageH6
+   let trace: Trace
+   let surface: CAMetalLayer
+@@ -161,24 +162,32 @@
+     let age = driveFrom.map { t - $0 } ?? 0
+     let testing = driveFrom != nil
+     let force = testing && !companion
+-    if swap && age >= 0 { input.full = min(Int(age),60) % 2 == 0 }
+-    if (input.full != body.full || !body.ready) && (last == nil || last?.status == .completed) {
+-      last = nil
+-      let before = (acting.pose,acting.affect,track.head,acting.reader.ticks,driverTick)
+-      do {
+-        guard try body.select(input.full,fenced:true) else { trace.event("busy",id,t); return }
+-        try require(before == (acting.pose,acting.affect,track.head,acting.reader.ticks,driverTick),"swap phase")
+-      } catch {
+-        if testing { throw error }
+-        input.full = false
+-      }
+-    }
++    if swap {
++      let n = min(60,Int(max(0,age)/2)*2 + (max(0,age).truncatingRemainder(dividingBy:2) >= 0.50 ? 1 : 0))
++      let dest: Destination = n%2 == 0 ? .stand : [.sit,.read,.rest][(n/2)%3]
++      if body.motion.goal != dest { body.motion.sample(dest,&acting.reader) }
++    } else if testing && age >= -3 && body.motion.goal != .read {
++      body.motion.sample(.read,&acting.reader)
++    }
++    for tag in input.commands {
++      if tag == 19 { driverTick = 0; body.motion.command(10,&acting.reader) }
++      else { body.motion.command(tag,&acting.reader) }
++    }
++    input.commands.removeAll(keepingCapacity:true)
+     while phase >= 0.49999 {
+       if !input.held {
+-        if force || input.automatic {
++        if !input.automatic && !testing { driverTick = 0 }
++        if input.automatic {
++          body.motion.demo(driverTick,&acting.reader)
++          driverTick = (driverTick+1)%Movement.length
++        } else if force {
+           input.expression = 1 + (driverTick / 144) % 12
+           input.voice = (driverTick / 48) % 10 - 1
+           driverTick += 1
++        }
++        if !swap { body.motion.advance(&acting.reader) }
++        if force && !swap && !companion && driverTick % 1680 == 385 {
++          acting.reader.receive(.turn)
+         }
+         if expression != input.expression {
+           expression = input.expression
+@@ -188,19 +197,37 @@
+         }
+         mix.advance(1/120)
+         acting.step(reduced:input.reduced)
+-        acting.affect = mix.current
++        let reading = acting.affect
++        if force || input.expression != 1 || !input.automatic && !acting.reader.interaction {
++          acting.affect = mix.current
++          acting.affect.trackedGaze = reading.trackedGaze
++          acting.affect.lids = max(acting.affect.lids,reading.lids)
++        }
+         if input.voice >= 0 { phone = input.voice }
+         energy += ((input.voice >= 0 ? 1.0 : 0.0)-energy)*0.21
+-        acting.pose.mouth = energy < 0.003 ? 0 : energy
+-        acting.affect.phoneme = phone
++        if !input.automatic {
++          acting.pose.mouth = energy < 0.003 ? 0 : energy
++          acting.affect.phoneme = phone
++        }
++        if input.point != nil || force { acting.cue.lift = 0 }
+         track.step(&acting,pointer:input.point,demo:force || input.automatic,reduced:input.reduced)
+         body.drape.step(acting,track.head,reduced:input.reduced)
++        body.motion.resolve(&acting,track.head)
++        if swap { body.motion.previewPose() }
+       }
+       phase -= 0.5
+     }
+-    renderer.head = track.head
++    input.full = body.motion.standing
++    if (input.full != body.full || !body.ready) && (last == nil || last?.status == .completed) {
++      last = nil
++      let before = (acting.pose,acting.affect,track.head,acting.reader.ticks,driverTick)
++      guard try body.select(input.full,fenced:true) else { trace.event("busy",id,t); return }
++      try require(before == (acting.pose,acting.affect,track.head,acting.reader.ticks,driverTick),"swap phase")
++    }
++    renderer.head = body.motion.head
+     let wanted = !force && !input.automatic && input.point == nil && input.voice < 0
+       && abs(track.head.yaw)<0.01 && (!testing || age >= 0)
++      && (companion || (body.motion.quiet && !acting.reader.active))
+     if testing && (meterTime == 0 || t - meterTime >= 1 || wanted != eco) {
+       var usage = rusage()
+       if getrusage(RUSAGE_SELF, &usage) == 0 {
+@@ -208,7 +235,8 @@
+         let b = usage.ru_stime
+         let user = Double(a.tv_sec) + Double(a.tv_usec) / 1e6
+         let system = Double(b.tv_sec) + Double(b.tv_usec) / 1e6
+-        trace.event("head", id, track.head.yaw, track.head.pitch, track.head.swing)
++        trace.event("head", id, renderer.head.yaw, renderer.head.pitch, renderer.head.swing)
++        trace.event("reader",id,Double(acting.reader.ticks),body.motion.book,body.motion.page)
+         trace.event("cpu", id, CACurrentMediaTime(), user, system)
+       }
+       meterTime = t
+@@ -218,7 +246,8 @@
+       trace.event("cadence", id, t, eco ? 12 : 60)
+     }
+     if let title {
+-      let text = (body.full ? "全身" : "半身") + "   ·   E" + String(expression)
++      let name = ["站立","落座","端坐","坐读","托腮"][body.motion.goal.rawValue]
++      let text = name + "   ·   P" + String(acting.reader.cursor.page) + "   ·   E" + String(expression)
+         + (input.held ? "   Ⅱ" : "")
+       if text != label { label = text; title(text) }
+     }
+@@ -266,6 +295,7 @@
+     trace.event("commit", id, committed, Double(g), Double(body.generation))
+     trace.event("stages", id, acquire, acquired, encoded)
+     if previousBody != body.generation {
++      trace.event("heap",id,Double(body.occupied),Double(body.drains),body.retired ? 1 : 0)
+       trace.event("body",id,Double(body.generation),Double(body.live),Double(body.drains))
+       trace.event("size",id,Double(drawable.texture.width),Double(drawable.texture.height),body.full ? 1:0)
+       previousBody = body.generation
+@@ -297,6 +327,7 @@
+ // serialized there. No view or window access from this thread.
+ private final class DisplayClock: NSObject, CAMetalDisplayLinkDelegate, @unchecked Sendable {
+   private let playback: Playback
++  private var ramp = QuietRamp()
+   private let ready = DispatchSemaphore(value: 0)
+   private var loop: CFRunLoop!
+   private var link: CAMetalDisplayLink?
+@@ -305,7 +336,7 @@
+     self.playback = playback
+     super.init()
+     let thread = Thread { [self] in run() }
+-    thread.name = "h8a.display"
++    thread.name = "h7c.display"
+     thread.qualityOfService = .userInteractive
+     thread.start()
+     ready.wait()
+@@ -351,7 +382,7 @@
+   func metalDisplayLink(_ link: CAMetalDisplayLink, needsUpdate update: CAMetalDisplayLink.Update) {
+     let arrived = CACurrentMediaTime()
+     playback.pulse(update.targetTimestamp, update.drawable, arrived)
+-    let rate: Float = playback.quiet ? 12 : 60
++    let rate = ramp.next(quiet:playback.quiet)
+     if link.preferredFrameRateRange.preferred != rate {
+       link.preferredFrameRateRange = CAFrameRateRange(minimum: rate, maximum: rate, preferred: rate)
+     }
+@@ -391,7 +422,7 @@
+     if seconds == nil {
+       setFrameSize(NSSize(width: 300, height: 520))
+       playback.title = { [weak self] name in
+-        DispatchQueue.main.async { self?.window?.title = "栖光   ·   H8A.2 R3     " + name }
++        DispatchQueue.main.async { self?.window?.title = "栖光   ·   H7C     " + name }
+       }
+     }
+     playback.failed = { [weak self] in
+@@ -412,6 +443,7 @@
+       contentRect: bounds, styleMask: style,
+       backing: .buffered, defer: false)
+     panel.isReleasedWhenClosed = false
++    panel.ignoresMouseEvents = seconds != nil
+     panel.isOpaque = false
+     panel.backgroundColor = .clear
+     panel.contentView = self
+@@ -426,7 +458,7 @@
+     if let seconds, let screen = panel.screen {
+       let from = CACurrentMediaTime() + (seconds > 60 ? 10 : 7)
+       playback.work.async { [playback] in playback.driveFrom = from }
+-      playback.trace.event("motion", 0, from, from + (seconds > 1000 ? 1800 : seconds > 200 ? 240 : 60))
++      playback.trace.event("motion", 0, from, from + (seconds > 1000 ? 1800 : seconds > 200 ? 241 : 60))
+       if seconds >= 60 {
+         DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [playback] in
+           playback.work.async { playback.input.held = true }
+@@ -436,7 +468,7 @@
+         }
+       }
+       let area = screen.visibleFrame
+-      let gap: CGFloat = CommandLine.arguments.last == "--pipe" ? 332 : 12
++      let gap: CGFloat = ["--pipe":332,"--quiet":652,"--swap":972,"--window-proof":1292][CommandLine.arguments.last ?? ""] ?? 12
+       panel.setFrameOrigin(NSPoint(x: area.maxX - panel.frame.width - gap, y: area.minY + 12))
+       panel.level = .floating
+       panel.orderFrontRegardless()
+@@ -449,8 +481,8 @@
+     } else {
+       panel.makeKeyAndOrderFront(nil)
+       showControls(panel)
+-      if ProcessInfo.processInfo.environment["H8A_PREVIEW_CHECK"] == "yes" {
+-        for (i, tag) in [0, 27, 41, 60, 1, 8, 62, 50, 6].enumerated() {
++      if ProcessInfo.processInfo.environment["H7C_PREVIEW_CHECK"] == "yes" {
++        for (i, tag) in [13, 27, 41, 60, 15, 16, 17, 50, 14].enumerated() {
+           DispatchQueue.main.asyncAfter(deadline: .now() + 1 + Double(i) * 1.1) { [weak self] in
+             self?.selectAction(tag)
+           }
+@@ -541,11 +573,11 @@
+
+   private func showControls(_ panel: NSWindow) {
+     let width: CGFloat = 276
+-    let height: CGFloat = 582
++    let height: CGFloat = 646
+     let tools = NSPanel(
+       contentRect: NSRect(x: 0, y: 0, width: width, height: height),
+       styleMask: [.titled, .nonactivatingPanel], backing: .buffered, defer: false)
+-    tools.title = "栖光   /   H8A   ·   正面站姿"
++    tools.title = "栖光   /   H7C   ·   坐读"
+     tools.isReleasedWhenClosed = false
+     controls = tools
+     func heading(_ text: String, _ y: CGFloat) {
+@@ -567,21 +599,22 @@
+         tools.contentView?.addSubview(b)
+       }
+     }
+-    heading("身形与窗口", 10)
+-    buttons(["半身", "全身", "缩放  S", "自动演示", "暂停 / 继续", "跟随"], 0, 34, 3)
+-    heading("表情    /    H6", 135)
++    heading("坐站与阅读", 8)
++    buttons(["站立","落座","端坐","坐读","托腮","翻页","撤页","呼唤","静默"],10,32,3)
++    buttons(["缩放","演示","暂停","跟随"],2,129,4)
++    heading("表情    /    H6", 183)
+     buttons(
+       [
+         "01 中性", "02 微笑", "03 开心", "04 闭眼", "05 倾听", "06 思考",
+         "07 疑惑", "08 惊喜", "09 害羞", "10 关切", "11 守望", "12 困倦",
+-      ], 20, 157, 3)
+-    heading("口型    /    数字 1 至 9", 296)
+-    buttons(["闭口", "微开", "A", "I", "U", "E", "O", "E03", "E08"], 40, 319, 3)
+-    buttons(["停止发声  0", "中性表情"], 50, 418, 2)
+-    heading("移入角色跟随   ·   点击切换身形", 461)
+-    heading("空格暂停    B 换身    Esc 退出", 486)
+-    heading("300 × 520  /  220 × 380 pt", 510)
+-    buttons(["左转", "回中", "右转", "跟随"], 60, 536, 4)
++      ], 20, 205, 3)
++    heading("口型    /    数字 1 至 9", 344)
++    buttons(["闭口", "微开", "A", "I", "U", "E", "O", "E03", "E08"], 40, 367, 3)
++    buttons(["停止发声  0", "中性表情"], 50, 466, 2)
++    heading("移入角色跟随   ·   点击切换身形", 509)
++    heading("空格暂停    B 换身    Esc 退出", 534)
++    heading("300 × 520  /  220 × 380 pt", 558)
++    buttons(["左转", "回中", "右转", "跟随"], 60, 584, 4)
+     let screen = panel.screen?.visibleFrame ?? panel.frame
+     panel.setFrameOrigin(
+       NSPoint(
+@@ -600,10 +633,10 @@
+     }
+     playback.invalidate(visible) { s in
+       switch tag {
+-      case 0,1: s.full = tag == 1
+-      case 6: s.full.toggle()
++      case 10...18: s.automatic = false; s.commands.append(tag)
++      case 6: s.automatic = false; s.commands.append(s.full ? 13 : 10)
+       case 3:
+-        s.automatic = true; s.held = false; s.locked = false; s.point = nil
++        s.commands.append(19); s.expression = 1; s.voice = -1; s.automatic = true; s.held = false; s.locked = false; s.point = nil
+       case 4: s.held.toggle()
+       case 5,60...63:
+         s.automatic = false; s.locked = (60...62).contains(tag)

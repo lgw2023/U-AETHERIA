@@ -1,0 +1,97 @@
+--- Review.swift
++++ Review.swift
+@@ -116 +116 @@
+-    if CommandLine.arguments.last == "--window-proof" {
++    if ["--window-proof","--audit-window"].contains(CommandLine.arguments.last ?? "") {
+@@ -178 +178,2 @@
+-      let text = status+"   ·   P"+String(h.actor.reader.cursor.page)+(input.held ? "   Ⅱ" : "")
++      let role = h.edge>0 || h.mode=="full" ? status : ["H01":"半身日常","H7":"半身阅读","H9":"工作装"][h.mode]!
++      let text = role+(h.journey.moving ? "  ·  横移" : "  ·  原地")+"  ·  P"+String(h.actor.reader.cursor.page)+(input.held ? "   Ⅱ" : "")
+@@ -180,0 +182,2 @@
++      let inspect = probe != nil && h.mode=="H9" && h.edge==0 && h.age>=100
++      if inspect { try probe?.copy(cmd,drawable.texture,peak:h.charged) }
+@@ -184,0 +188,5 @@
++      if inspect {
++        try probe?.check(cmd,drawable.texture,1,id)
++        probe = nil
++        DispatchQueue.main.async { NSApp.windows.first(where: { $0.isKeyWindow })?.close() }
++      }
+@@ -466 +474 @@
+-        DispatchQueue.main.async { self?.window?.title = "栖光   ·   H8B     " + name }
++        DispatchQueue.main.async { self?.window?.title = "栖光    /    " + name }
+@@ -555,0 +564 @@
++    if CommandLine.arguments.last == "--audit-window" { selectAction(80); selectAction(77) }
+@@ -618,2 +627,2 @@
+-    let width: CGFloat = 276
+-    let height: CGFloat = 646
++    let width: CGFloat = 356
++    let height: CGFloat = 676
+@@ -623 +632 @@
+-    tools.title = "栖光   /   H8B   ·   漫步"
++    tools.title = "剧场控制    /    Metal"
+@@ -629 +638 @@
+-      label.frame = NSRect(x: 15, y: height - y - 21, width: 249, height: 21)
++      label.frame = NSRect(x: 15, y: height - y - 21, width: 330, height: 21)
+@@ -639 +648 @@
+-          x: 12 + CGFloat(i % cols) * w, y: height - y - 30 - CGFloat(i / cols) * 31, width: w,
++          x: 12 + CGFloat(base==2 ? 2 : i % cols) * w, y: height - y - 30 - CGFloat(i / cols) * 31, width: w,
+@@ -645,15 +654,17 @@
+-    heading("坐站与阅读   ·   A 一键演示", 8)
+-    buttons(["站立","落座","端坐","坐读","托腮","翻页","撤页","呼唤","静默"],10,32,3)
+-    buttons(["缩放","演示","暂停","跟随"],2,129,4)
+-    heading("表情    /    H6", 183)
+-    buttons(
+-      [
+-        "01 中性", "02 微笑", "03 开心", "04 闭眼", "05 倾听", "06 思考",
+-        "07 疑惑", "08 惊喜", "09 害羞", "10 关切", "11 守望", "12 困倦",
+-      ], 20, 205, 3)
+-    heading("口型    /    数字 1 至 9", 344)
+-    buttons(["闭口", "微开", "A", "I", "U", "E", "O", "E03", "E08"], 40, 367, 3)
+-    buttons(["停止发声  0", "中性表情"], 50, 466, 2)
+-    buttons(["伸展","左行","右行","移位开关","停步"],70,510,5)
+-    buttons(["站姿圆凳  ·  开 / 关"],64,552,1)
+-    buttons(["左转", "回中", "右转", "跟随"], 60, 584, 4)
++    heading("栖光   /   全形态剧场                         A 巡演", 9)
++    buttons(["自动巡演","暂停","跟随"],3,33,3)
++    buttons(["半身日常","半身阅读","换工作装","换日常装","整理领口"],75,65,3)
++    buttons(["缩放"],2,96,3)
++    heading("坐站与阅读    /    点击角色呼唤", 130)
++    buttons(["站立","半坐","端坐","坐读","托腮","翻页","撤页","呼唤","接读"],10,153,3)
++    buttons(["圆凳"],64,251,3)
++    heading("漫步与伸展    /    默认原地", 287)
++    buttons(["伸展","向左","向右","横移开关","停步"],70,309,5)
++    heading("实时表情    /    H6", 347)
++    buttons(["01 中性","02 微笑","03 开心","04 闭眼","05 倾听","06 思考",
++             "07 疑惑","08 惊喜","09 害羞","10 关切","11 守望","12 困倦"],20,368,4)
++    buttons(["左转", "回中", "右转", "跟随"],60,465,4)
++    heading("口型    /    1 – 9 发声   ·   0 停止",502)
++    buttons(["闭口","微开","A","I","U","E","O","E03","E08"],40,524,5)
++    buttons(["停止发声","中性表情"],50,587,2)
++    buttons(["白底","黑底","代码","透明"],80,630,4)
+@@ -666 +677 @@
+-      NSPoint(x: panel.frame.maxX + 16, y: panel.frame.maxY - tools.frame.height))
++      NSPoint(x: panel.frame.maxX + 16, y: max(screen.minY,screen.midY-tools.frame.height/2)))
+@@ -683,0 +695,15 @@
++  private static func editor() -> NSColor {
++    let tile = NSImage(size:NSSize(width:320,height:152))
++    tile.lockFocus()
++    NSColor(srgbRed:0.07,green:0.09,blue:0.14,alpha:1).setFill()
++    NSRect(x:0,y:0,width:320,height:152).fill()
++    let lines = ["func draw(_ pose: Pose) {","    let frame = clock.tick()","    guard frame.ready else { return }",
++                 "    let gaze = head.tracking","    stage.draw(pose, gaze)","    frame.present()","}"]
++    for (i,line) in lines.enumerated() {
++      (line as NSString).draw(at:NSPoint(x:8,y:130-i*20),withAttributes:[
++        .font:NSFont.monospacedSystemFont(ofSize:11,weight:.regular),
++        .foregroundColor:i%2==0 ? NSColor.systemTeal : NSColor.lightGray])
++    }
++    tile.unlockFocus()
++    return NSColor(patternImage:tile)
++  }
+@@ -685,0 +712,4 @@
++    if (80...83).contains(tag) {
++      window?.backgroundColor = [.white,.black,Self.editor(),.clear][tag-80]
++      return
++    }
+@@ -692 +722 @@
+-      case 70...74: s.commands.append(tag)
++      case 70...79: s.commands.append(tag)

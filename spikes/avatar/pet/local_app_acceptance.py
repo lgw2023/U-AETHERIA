@@ -16,6 +16,7 @@ import time
 from types import SimpleNamespace
 from uuid import uuid4
 
+from evidence import FULL_RESIDENCY_SECONDS
 from character_lifecycle_acceptance import create_source
 from context_preview_acceptance import save
 from context_preview_residency import visible
@@ -243,7 +244,7 @@ def run(opts):
             assert opened_service["status"]["state"] == "unconfigured"
             if opts.mode == "A":
                 settings(pet,"fill",fields=dict(service="本机文字服务", endpoint=f"http://127.0.0.1:{endpoint.server_port}",
-                         model="fixture",credential_ref=REF,max_calls=2,max_output_tokens=128))
+                         model="deepseek-flash",credential_ref=REF,max_calls=2,max_output_tokens=128))
                 checked = settings(pet,"review")["checked"]["review"]
                 assert not checked["credential_available"]
                 save(opts.output/"offline-review.json",dict(credential_available=False,
@@ -340,5 +341,5 @@ if __name__ == "__main__":
     for name in ("app","output","core"):
         p.add_argument("--"+name,type=Path,required=True)
     p.add_argument("--mode",choices=("A","B","C","resident"),required=True)
-    p.add_argument("--seconds",default=1800,type=int)
+    p.add_argument("--seconds",default=FULL_RESIDENCY_SECONDS,type=int)
     run(p.parse_args())

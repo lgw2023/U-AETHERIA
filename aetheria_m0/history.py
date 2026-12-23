@@ -4,6 +4,7 @@ import json
 
 from .identity import LEGACY
 from .memory import digest
+from .turn_privacy import private
 
 VERSION = 1
 ESTIMATOR_VERSION = "ascii-json-bytes-v1"
@@ -36,11 +37,11 @@ def project(store, row, *, include_reply=True):
     return {"seq": row["seq"], "state": row["state"], "entries": entries}
 
 
-def experience_refs(store, row, *, include_reply=True):
-    kinds = {"tool_result"}
+def experience_refs(store, row, *, include_reply=True, user_only=False):
+    kinds = set() if user_only else {"tool_result"}
     if row["state"] != "unknown":
         kinds.add("user")
-    if row["state"] == "completed" and include_reply:
+    if row["state"] == "completed" and include_reply and not user_only:
         kinds.add("assistant")
     return [source["source_event_id"] for source in store.db.execute("""
         SELECT e.source_event_id,h.kind FROM experience_sources e
@@ -78,7 +79,9 @@ def turn_snapshot_live(store, scope, metadata, *, dispatch=False, recipient=None
 
 def snapshot_live(store, scope, metadata, *, dispatch=False, recipient=None):
     if manifest := metadata.get("cognitive_manifest"):
-        return store.cognitive.check(scope, manifest, recipient, dispatch=dispatch).allows(dispatch=dispatch)
+        from .continuity import live
+        return (live(store, scope, manifest)
+                and store.cognitive.check(scope, manifest, recipient, dispatch=dispatch).allows(dispatch=dispatch))
     route = metadata.get("route") or {}
     if recipient is not None and route.get("grant") and any(
         route.get(k) != getattr(recipient, k) for k in ("mode", "endpoint", "provider", "model", "grant")
@@ -88,13 +91,17 @@ def snapshot_live(store, scope, metadata, *, dispatch=False, recipient=None):
             and store.social_projection.live(scope, metadata, dispatch=dispatch))
 
 
-def build(store, scope=LEGACY, *, include_persona=False, include_social=False, recipient=None, live=None):
+def build(store, scope=LEGACY, *, include_persona=False, include_social=False, recipient=None, live=None, restricted=False, adjacent=False):
     # Each ASCII byte counts as one estimated token. Reserve room for DSH framing;
     # this estimates the history contribution only, independent of model tokenizers.
     scoped = scope != LEGACY
     identity = store.conversations.identity_projection(scope) if scoped else {}
     persona, social, social_metadata = None, {}, {}
-    if scoped:
+    if restricted:
+        identity = {**identity, "description": ""}
+        include_persona = include_social = False
+        total, high, candidates = 0, 0, ()
+    elif scoped:
         if include_persona:
             persona = store.persona.projection(scope, identity["permission_version"])
         if include_social:
@@ -122,16 +129,23 @@ def build(store, scope=LEGACY, *, include_persona=False, include_social=False, r
         overhead += len(encode({"social": social}))
     result = []
     for candidate in candidates:
-        if live and (candidate["state"] != "completed" or store.live_route(candidate["operation"]) != live.snapshot()):
+        failed = live is not None and candidate["state"] == "failed"
+        if live and (candidate["state"] not in ("completed", "failed")
+                     or store.live_route(candidate["operation"]) != live.snapshot()):
+            continue
+        if failed and (private(candidate["content"]) or
+                       (scoped and store.memory_projection.superseded_turn(scope, candidate["operation"]))):
             continue
         snapshot = store.context_for_turn(candidate["operation"]) if scoped else None
-        include_reply = not snapshot or snapshot_live(store, *snapshot, recipient=recipient)
+        include_reply = not failed and (not snapshot or snapshot_live(store, *snapshot, recipient=recipient))
         group = project(store, candidate, include_reply=include_reply)
         if scoped:
-            group["experience_refs"] = experience_refs(store, candidate, include_reply=include_reply)
+            group["experience_refs"] = experience_refs(store, candidate, include_reply=include_reply, user_only=failed)
         if len(encode([group, *result])) + overhead > TOKEN_BUDGET:
             break
         result.insert(0, group)
+    if adjacent and result and result[-1]["seq"] != last_user_seq(store, scope):
+        result.clear()
     document = {"version": VERSION, "as_of_seq": high,
                 "first_seq": result[0]["seq"] if result else None,
                 "last_seq": result[-1]["seq"] if result else None,
@@ -163,11 +177,17 @@ def build(store, scope=LEGACY, *, include_persona=False, include_social=False, r
                     "identity": {k: identity[k] for k in ("display_name", "description", "language")} if scoped else {},
                     "turns": [{"entries": [e for e in turn["entries"] if e["role"] in ("user", "assistant")]}
                               for turn in result]}
+        if live.public.get("reply_schema") == "natural_chat_v1":
+            from .identity import now_ms
+            from .plan_calendar import local_clock
+            document["local_date"] = local_clock(now_ms())
     return document, {**metadata, "hash": sha256(encode(document)).hexdigest()}
 
 
 def scoped_history(store, scope):
     eligible = """(q.owner_id,q.character_id,q.conversation_id)=(?,?,?)
+        AND t.session IS NOT 'local-control'
+        AND (t.state IS NOT 'failed' OR q.withdrawn_at IS NULL)
         AND (t.state IN (?,?,?,?) OR q.withdrawn_at IS NOT NULL)
         AND NOT EXISTS (SELECT 1 FROM memory_suppressed_turns s
                        WHERE (s.owner_id,s.character_id,s.operation)=(q.owner_id,q.character_id,q.operation))"""
@@ -191,4 +211,16 @@ def scoped_history(store, scope):
         WHERE {eligible} AND h.kind='user'
         ORDER BY h.seq DESC LIMIT ?
     """, (*scope, *TERMINAL, MAX_TURNS)).fetchall()
-    return total, high, candidates
+    return total, high, [row for row in candidates if not private(row["content"])]
+
+
+def last_user_seq(store, scope):
+    """Check adjacency by sequence alone, even if the last exchange was private."""
+    return store.db.execute("""
+        SELECT max(h.seq) FROM conversation_turns q
+        JOIN conversation_history h USING(operation)
+        LEFT JOIN turns t USING(operation)
+        WHERE (q.owner_id,q.character_id,q.conversation_id)=(?,?,?) AND h.kind='user'
+        AND q.context_generation=(SELECT context_generation FROM conversations WHERE id=q.conversation_id)
+        AND (t.state IN (?,?,?,?) OR q.withdrawn_at IS NOT NULL)
+    """, (*scope, *TERMINAL)).fetchone()[0]

@@ -1,6 +1,7 @@
 """Read-only, explicitly enabled composition for synthetic preview and approved live Memory."""
 from dataclasses import asdict, dataclass
 from hashlib import sha256
+import os
 import re
 from typing import Protocol
 from urllib.parse import urlsplit
@@ -8,9 +9,11 @@ from urllib.parse import urlsplit
 from . import history
 from .adapters import DSH_MODEL, DSH_PROVIDER
 from .identity import Rejected, Scope, now_ms
-from .live import MEMORY_CATEGORY, PERSONA_CATEGORY, route_memory_enabled, route_persona_enabled
+from .live import MEMORY_CATEGORY, PERSONA_CATEGORY, STYLE_CATEGORY, route_memory_enabled, route_persona_enabled, style_grant
 from .memory import VISIBILITY, digest
-from .memory_relevance import LocalKeywordQuery, RecallQuery
+from .social_signals import emotion_style
+from .schema_v2 import NATURAL_CHAT
+from .memory_relevance import LocalKeywordQuery, RecallQuery, current_only
 
 VERSION = 1
 PREVIEW_STRATEGY = "cognitive_preview_v1"
@@ -70,14 +73,14 @@ class ContextBudgetProfile:
 
 @dataclass(frozen=True)
 class LiveMemoryBudgetProfile:
-    name: str = "a9-live-memory-baseline"
+    name: str = "m2-live-memory"
     version: int = 1
-    maximum: int = history.TOKEN_BUDGET
+    maximum: int = 24_576
     max_turns: int = history.MAX_TURNS
     order: tuple[str, ...] = LIVE_MEMORY_BLOCKS
 
     def __post_init__(self):
-        if (not 0 < self.maximum <= history.TOKEN_BUDGET or not 0 <= self.max_turns <= history.MAX_TURNS
+        if (not 0 < self.maximum <= 24_576 or not 0 <= self.max_turns <= history.MAX_TURNS
                 or len(self.order) != len(LIVE_MEMORY_BLOCKS) or set(self.order) != set(LIVE_MEMORY_BLOCKS)):
             raise ValueError("invalid_live_memory_budget_profile")
 
@@ -118,6 +121,8 @@ class CognitiveContextSnapshot:
     document: dict
     manifest: dict
     metadata: dict
+    # Never part of the outbound document, saved metadata or history hash.
+    local_style: ContextUnit | None = None
 
 
 @dataclass(frozen=True)
@@ -247,16 +252,23 @@ class CognitiveContextOrchestrator:
         timestamp = self.clock()
         scope, budget = request.scope, request.budget
         identity, policy = self.permission(scope, request.recipient)
-        persona, persona_version = self.persona_block(scope, policy["permission_version"])
-        relation, emotion, rel_version, emo_version = self.social_blocks(scope, policy["subject_actor_id"])
-        conversation, cutoff, corrected = self.history_block(scope, request.recipient, budget.max_turns)
-        optional = {
-            item.name: item for item in (
-                block("identity_profile", (ContextUnit(identity["description"], {"version": identity["profile_version"]}),)
-                      if identity["description"] else ()),
-                conversation, self.memory_block(request, policy, timestamp), persona, relation, emotion,
-            )
-        }
+        if current_only(request.user_input):
+            optional = {name: block(name, (), reason="current_input_only") for name in BLOCKS}
+            conversation = optional["conversation"]
+            cutoff = corrected = 0
+            persona_version = self.store.persona.current(scope[:2])
+            rel_version = emo_version = None
+        else:
+            persona, persona_version = self.persona_block(scope, policy["permission_version"])
+            relation, emotion, rel_version, emo_version = self.social_blocks(scope, policy["subject_actor_id"])
+            conversation, cutoff, corrected = self.history_block(scope, request.recipient, budget.max_turns)
+            optional = {
+                item.name: item for item in (
+                    block("identity_profile", (ContextUnit(identity["description"], {"version": identity["profile_version"]}),)
+                          if identity["description"] else ()),
+                    conversation, self.memory_block(request, policy, timestamp), persona, relation, emotion,
+                )
+            }
         selected = {name: [] for name in BLOCKS}
         header = {key: val for key, val in identity.items() if key != "description"}
 
@@ -390,7 +402,7 @@ class CognitiveContextOrchestrator:
         reply_stripped = 0
         for row in candidates:
             operation = row["operation"]
-            if row["state"] != "completed":
+            if row["state"] not in ("completed", "failed"):
                 skipped["non_completed"] += 1
                 continue
             if self.store.live_route(operation) != route_snapshot:
@@ -401,13 +413,16 @@ class CognitiveContextOrchestrator:
                 continue
             if len(units) >= max_turns:
                 continue
-            snapshot = self.store.context_for_turn(operation)
-            include_reply = not snapshot or history.snapshot_live(self.store, *snapshot, recipient=recipient)
-            if not include_reply:
+            # A failed turn contributes only its admitted input, never the
+            # aborted reply's memory links, tools or scheduling metadata.
+            failed = row["state"] == "failed"
+            snapshot = None if failed else self.store.context_for_turn(operation)
+            include_reply = not failed and (not snapshot or history.snapshot_live(self.store, *snapshot, recipient=recipient))
+            if not failed and not include_reply:
                 reply_stripped += 1
             projected = history.project(self.store, row, include_reply=include_reply)
             entries = [e for e in projected["entries"] if e["role"] in ("user", "assistant")]
-            sources = history.experience_refs(self.store, row, include_reply=include_reply)
+            sources = history.experience_refs(self.store, row, include_reply=include_reply, user_only=failed)
             units.append(ContextUnit(
                 {"entries": entries},
                 {"turn_id": row["turn_id"], "history_seq": row["seq"],
@@ -425,195 +440,32 @@ class CognitiveContextOrchestrator:
                 pass
         return None
 
-    def live_memory_block(self, request, policy, timestamp):
-        terms = self.memory_query(request.user_input)
-        scope, permission, subject = request.scope, policy["permission_version"], policy["subject_actor_id"]
-        binding = self.recall_binding(scope)
-        recipient = digest(asdict(request.recipient))
-        memories = self.store.memory_projection.relevant(scope, permission, subject, terms, timestamp,
-                                                        recipient=recipient, recall_binding=binding)
-        units = []
-        for row in memories:
-            evidence = self.store.memory.evidence(scope[:2], memory=row["id"], version=row["version"], limit=9)
-            reference = {
-                "memory_id": row["id"], "version": row["version"], "type": row["memory_type"],
-                "content_sha256": sha256(row["content"].encode("utf-8")).hexdigest(),
-                "subject_actor_id": subject, "evidence": refs(evidence[:8]),
-                "more_evidence": len(evidence) > 8, "valid_until": row["valid_until"],
-            }
-            if self.store.memory.assisted_version(row["id"], row["version"]):
-                consent = self.store.db.execute("""SELECT receipt FROM eligible_assisted_recall WHERE memory_id=? AND version=?
-                    AND enabled=1 AND binding_hash=? AND recipient=?""", (row["id"],row["version"],binding,recipient)).fetchone()
-                if not consent:
-                    continue
-                reference["recall_receipt"] = consent[0]
-            # Outbound payload carries only the minimal approved item content, never local IDs or source chains.
-            units.append(ContextUnit({"type": row["memory_type"], "content": row["content"]}, reference))
-        return block("memory", units, reason="no_reliable_query" if not terms else "no_relevant_approved_item")
+    def local_emotion_style(self, scope):
+        if os.getenv("AETHERIA_EMOTION_PROJECTION") != "1":
+            return None
+        if scope.owner_id != self.store.identity.owner_id or not self.store.conversations.active(scope):
+            return None
+        permission = self.store.identity.get(scope.character_id)["permission_version"]
+        use = self.store.social_companion.settings(scope[:2], permission)["expression"]
+        if not use["enabled"]:
+            return None
+        row = self.store.emotion.project(scope.character_id, read_only=True)
+        if row["validity"] != "current" or row["permission_version"] != permission:
+            return None
+        style = emotion_style(row["state"], row["precision"])
+        if not style:
+            return None
+        ref = {k: row[k] for k in ("candidate_id", "version", "permission_version", "valid_until",
+                                   "subject_actor_id", "scope_id", "precision", "policy")}
+        ref.update(evidence=refs(row["evidence_refs"]), style_sha256=digest({k: style[k] for k in ("state", "intensity")}))
+        return ContextUnit({"CURRENT_EMOTION_STYLE": style}, dict(ref, use_version=use["version"]))
 
-    def build_live_memory(self, request: LiveMemoryContextRequest):
+    def build_live_memory(self, request: LiveMemoryContextRequest, *, schema_query=None, prepared=None):
         """Compose the independently authorized live blocks and same-grant conversation."""
-        timestamp = self.clock()
-        scope, budget = request.scope, request.budget
-        identity, policy = self.live_permission(scope, request.recipient, request.route)
-        conversation, cutoff, skipped, reply_stripped = self.live_conversation_block(
-            scope, request.recipient, request.route, budget.max_turns,
-        )
-        persona_on = route_persona_enabled(request.route)
-        strategy = LIVE_PERSONA_STRATEGY if persona_on else LIVE_MEMORY_STRATEGY
-        optional = {
-            "identity_profile": block("identity_profile", (
-                ContextUnit(identity["description"], {"version": identity["profile_version"]}),
-            ) if identity["description"] else ()),
-            "conversation": conversation,
-        }
-        if route_memory_enabled(request.route):
-            optional["memory"] = self.live_memory_block(request, policy, timestamp)
-        order = budget.order
-        persona_version = None
-        if persona_on:
-            persona_version = self.store.persona.current(scope[:2])
-            excluded_fields = {}
-            fields = self.store.persona.live_fields(scope, policy["permission_version"], persona_version,
-                                                   excluded=excluded_fields, recipient=request.recipient)
-            optional["persona"] = block("persona", (
-                ContextUnit(payload, {**ref, "content_sha256": sha256(history.encode(payload)).hexdigest()})
-                for payload, ref in fields.values()
-            ), reason="no_eligible_field")
-            order = tuple(name for name in ("identity_profile", "persona", "memory", "conversation") if name in optional)
-        selected = {name: [] for name in order}
-        base_identity = {"display_name": identity["display_name"], "description": "", "language": identity["language"]}
-
-        def render():
-            ident = dict(base_identity)
-            if selected["identity_profile"]:
-                ident["description"] = selected["identity_profile"][0].value
-            doc = {
-                "version": history.VERSION,
-                "identity": ident,
-                "turns": [unit.value for unit in reversed(selected["conversation"])],
-            }
-            for name in ("persona", "memory"):
-                if selected.get(name):
-                    doc[name] = [unit.value for unit in selected[name]]
-            return doc
-
-        def size(document):
-            return len(history.encode(document)) + history.FRAME_OVERHEAD
-
-        document = render()
-        if size(document) > budget.maximum:
-            raise Rejected("context_budget_exceeded")
-        diagnostics = {}
-        included = {
-            "identity": [{"character_id": scope.character_id, "version": identity["profile_version"]}],
-            "policy": [{"version": policy["policy_version"], "permission_version": policy["permission_version"],
-                        "route_grant": policy["route_grant"]}],
-        }
-        diagnostics["identity"] = {"estimated_size": len(history.encode(document["identity"])), "included": 1,
-                                   "trimmed": 0, "included_reason": "required", "excluded_reasons": {}}
-        diagnostics["policy"] = {"estimated_size": 0, "included": 1, "trimmed": 0,
-                                 "included_reason": "local_gate", "excluded_reasons": {}}
-        omitted = []
-        for name in order:
-            section = optional[name]
-            initial = size(document)
-            budget_trimmed = 0
-            for unit in section.units:
-                selected[name].append(unit)
-                proposed = render()
-                if size(proposed) <= budget.maximum:
-                    document = proposed
-                else:
-                    selected[name].pop()
-                    budget_trimmed += 1
-                    if name == "conversation":
-                        budget_trimmed = len(section.units) - len(selected[name])
-                        break
-            counts = {}
-            if budget_trimmed:
-                counts["byte_budget"] = budget_trimmed
-            if name == "conversation":
-                for reason_key, reason_count in skipped.items():
-                    if reason_count:
-                        counts[reason_key] = reason_count
-                boundary = section.available - len(section.units) - sum(skipped.values())
-                if boundary > 0:
-                    counts["turn_limit"] = boundary
-                if reply_stripped:
-                    counts["assistant_reply_invalidated"] = reply_stripped
-            count = len(selected[name])
-            if count:
-                ordered = list(reversed(selected[name])) if name == "conversation" else list(selected[name])
-                included[name] = (
-                    [{"slot": idx, **unit.reference} for idx, unit in enumerate(ordered)]
-                    if name in ("persona", "memory", "conversation") else [unit.reference for unit in ordered]
-                )
-            else:
-                omitted.append(name)
-                if not counts:
-                    counts[section.empty_reason] = 1
-            diagnostics[name] = {"estimated_size": size(document) - initial, "included": count,
-                                 "trimmed": section.available - count, "included_reason": "eligible" if count else None,
-                                 "excluded_reasons": counts}
-
-        expires = [ref["valid_until"] for group in included.values() for ref in group
-                   if ref.get("valid_until") is not None]
-        budget_record = asdict(budget) | {"estimator": history.ESTIMATOR_VERSION, "tokenizer": None,
-                                         "frame_reserve": history.FRAME_OVERHEAD}
-        if persona_on:
-            budget_record.update(name="a12-live-persona-baseline", order=order)
-        semantic = {"strategy": strategy, "document": document, "references": included,
-                    "policy": policy, "budget": budget_record, "orchestrator": VERSION}
-        if persona_on:
-            semantic["persona_version"] = persona_version
-        context_hash = sha256(history.encode(semantic)).hexdigest()
-        outbound_mapping = {
-            "identity": "identity.{display_name,description,language}",
-            "memory": [
-                {"outbound_path": f"memory[{ref['slot']}]", "memory_id": ref["memory_id"],
-                 "version": ref["version"], "content_sha256": ref["content_sha256"]}
-                for ref in included.get("memory", ())
-            ],
-            "conversation": [
-                {"outbound_path": f"turns[{ref['slot']}]", "turn_id": ref["turn_id"],
-                 "history_seq": ref["history_seq"], "assistant_included": ref["assistant_included"]}
-                for ref in included.get("conversation", ())
-            ],
-        }
-        if persona_on:
-            outbound_mapping["persona"] = [
-                {"outbound_path": f"persona[{ref['slot']}]", "field_id": ref["field_id"],
-                 "content_sha256": ref["content_sha256"]} for ref in included.get("persona", ())
-            ]
-        manifest = {
-            **policy,
-            **self.store.conversations.context_stamp(scope),
-            "composition_strategy": strategy,
-            "context_id": context_hash, "context_hash": context_hash, "orchestrator_version": VERSION,
-            "generated_at": timestamp, "expires_at": min(expires, default=None),
-            "identity_version": identity["profile_version"], "conversation_version": identity["conversation_version"],
-            "memory_versions": [{"memory_id": ref["memory_id"], "version": ref["version"]}
-                                for ref in included.get("memory", ())],
-            "included_blocks": list(included), "included_refs": included, "omitted_blocks": omitted,
-            "outbound_mapping": outbound_mapping,
-            "excluded_reasons": {name: row["excluded_reasons"] for name, row in diagnostics.items()
-                                 if row["excluded_reasons"]},
-            "budget_profile": budget_record, "estimated_size": size(document), "blocks": diagnostics,
-            "history_as_of_seq": cutoff, "query_version": getattr(self.query, "version", "custom"),
-            "memory_review_revision": self.store.memory_projection.revision(scope[:2]),
-        }
-        if persona_on:
-            manifest["persona_version"] = persona_version
-            manifest["excluded_persona_fields"] = excluded_fields
-            manifest["trimmed_persona_fields"] = [unit.reference["field_id"] for unit in optional["persona"].units
-                                                 if unit not in selected["persona"]]
-        scope_meta = {key: val for key, val in identity.items() if key not in {"display_name", "description", "language"}}
-        metadata = {"context_generation": manifest["context_generation"], "hash": context_hash, "cognitive_manifest": manifest, "scope": scope_meta,
-                    "token_budget": budget.maximum, "estimated_tokens": size(document),
-                    "included_turns": len(document["turns"]),
-                    "omitted_turns": conversation.available - len(document["turns"])}
-        return CognitiveContextSnapshot(document, manifest, metadata)
+        from .natural_context import natural_context
+        if request.route.get("reply_schema") != NATURAL_CHAT:
+            raise Rejected("natural_chat_required")
+        return natural_context(self, request, schema_query, prepared)
 
     def turn_memory(self, scope, operation, recipient):
         """Read the bridge-accepted session bound to this turn, without building another projection."""
@@ -643,6 +495,13 @@ class CognitiveContextOrchestrator:
                 continue
             reasons = {i.reason for i in checked.issues if i.block == "memory" and i.source == ref}
             if reasons:
+                # A stale proof blocks disclosure. Local history may still show
+                # why this exact version was retired, without returning its text.
+                if reasons == {"memory_use_revoked"}:
+                    retired = self.store.memory_projection.invalidations(
+                        scope[:2], manifest["permission_version"], ref["subject_actor_id"], memory, version, self.clock())
+                    if retired:
+                        reasons = {"memory_" + reason for reason in retired}
                 if "memory_forgotten" in reasons:
                     entry["status"] = "forgotten"
                 elif reasons <= {"memory_corrected", "memory_superseded"}:
@@ -703,6 +562,12 @@ class CognitiveContextOrchestrator:
 
     def check(self, scope, manifest, recipient=None, *, dispatch=False, include_history=True):
         """Return typed causes. A refresh affects dispatch, while revocation affects output."""
+        try:
+            return self._check(scope, manifest, recipient, dispatch, include_history)
+        except (Rejected, KeyError, TypeError, ValueError, AttributeError, OverflowError):
+            return ContextInvalidationResult((ContextIssue("policy", "invalid_context_reference", {}),))
+
+    def _check(self, scope, manifest, recipient, dispatch, include_history):
         if manifest.get("orchestrator_version") != VERSION:
             return ContextInvalidationResult((ContextIssue("policy", "orchestrator_version_unsupported", {}),))
         strategy = manifest.get("composition_strategy", PREVIEW_STRATEGY)
@@ -733,13 +598,34 @@ class CognitiveContextOrchestrator:
         if live_mode and (not saved_recipient.get("grant") or manifest.get("route_grant") != saved_recipient.get("grant")
                           or not saved_recipient.get("endpoint")):
             issues.append(ContextIssue("policy", "provider_recipient_unapproved", saved_recipient))
-        if strategy == LIVE_PERSONA_STRATEGY:
-            purposes = manifest.get("authorized_purposes", ())
-            if (PERSONA_CATEGORY not in purposes or
-                    (manifest["included_refs"].get("memory") and MEMORY_CATEGORY not in purposes)):
-                issues.append(ContextIssue("policy", "category_unapproved", {}))
         if recipient is not None and asdict(recipient) != saved_recipient:
             issues.append(ContextIssue("policy", "provider_recipient_changed", saved_recipient))
+        if live_mode:
+            purposes = manifest["authorized_purposes"]
+            selected = manifest["included_refs"]
+            if ("conversation" not in purposes or
+                    (strategy == LIVE_MEMORY_STRATEGY and (MEMORY_CATEGORY not in purposes or selected.get("persona"))) or
+                    (strategy == LIVE_PERSONA_STRATEGY and PERSONA_CATEGORY not in purposes) or
+                    (selected.get("memory") and MEMORY_CATEGORY not in purposes)):
+                issues.append(ContextIssue("policy", "category_unapproved", {}))
+            # Neither legacy route authorizes social evidence. Reject even a
+            # current candidate, without opening the corresponding ledger.
+            blocks, mapping = manifest["included_blocks"], manifest["outbound_mapping"]
+            if selected.get("relationship") or "relationship" in blocks or mapping.get("relationship"):
+                issues.append(ContextIssue("relationship", "relationship_use_revoked", {}))
+            if (selected.get("emotion") or "emotion" in blocks or mapping.get("emotion")
+                    or STYLE_CATEGORY in purposes or "style_route" in manifest):
+                if (issues or STYLE_CATEGORY not in purposes or "emotion" not in blocks
+                        or not style_grant(manifest.get("style_route", {}), manifest["route_grant"])):
+                    issues.append(ContextIssue("emotion", "emotion_use_revoked", {}))
+                else:
+                    current = self.local_emotion_style(scope)
+                    if (not current or selected.get("emotion") != [current.reference]
+                            or self.clock() >= current.reference["valid_until"]
+                            or manifest.get("emotion_version") != current.reference["version"]
+                            or mapping.get("emotion") != {"outbound_path": "CURRENT_EMOTION_STYLE",
+                                                         "content_sha256": current.reference["style_sha256"]}):
+                        issues.append(ContextIssue("emotion", "emotion_projection_invalidated", {}))
         if issues:
             return ContextInvalidationResult(tuple(issues))
 
@@ -748,11 +634,33 @@ class CognitiveContextOrchestrator:
             if live_mode and ref["subject_actor_id"] != manifest["subject_actor_id"]:
                 issues.append(ContextIssue("memory", "memory_subject_changed", ref))
                 continue
+            if live_mode and self.store.memory.typed:
+                from .typed_memory import version_kind
+                if "fact_proof" in ref or version_kind(self.store.memory, scope[:2], ref["memory_id"], ref["version"]):
+                    from .hybrid_recall import GateAccess, fact_current, witness_current
+                    access = GateAccess(scope, revision, ref["subject_actor_id"],
+                                        (digest(saved_recipient), self.recall_binding(scope)))
+                    kind, verify = ("fact", fact_current) if "fact_proof" in ref else ("summary", witness_current)
+                    if ref["type"] != kind or not verify(self.store, access, ref, now):
+                        issues.append(ContextIssue("memory", "memory_use_revoked", ref))
+                    continue
+            if (ref.get("progress") and self.store.memory_projection.revision(scope[:2])
+                    != manifest["memory_review_revision"]):
+                issues.append(ContextIssue("memory", "progress_changed", ref))
+            for source in ref.get("progress_sources", ()):
+                valid = self.store.db.execute("""SELECT 1 FROM eligible_assisted_recall WHERE memory_id=? AND version=?
+                    AND receipt=? AND binding_hash=? AND recipient=? AND permission_version=?""",
+                    (source["memory_id"], source["version"], source["recall_receipt"], self.recall_binding(scope),
+                     digest(saved_recipient), revision)).fetchone()
+                if (not live_mode or not valid or self.store.memory_projection.invalidations(
+                        scope[:2], revision, ref["subject_actor_id"], source["memory_id"], source["version"], now)):
+                    issues.append(ContextIssue("memory", "progress_source_invalidated", ref))
+                    break
             reasons = self.store.memory_projection.invalidations(scope[:2], revision, ref["subject_actor_id"],
                                                                   ref["memory_id"], ref["version"], now)
             if reasons:
                 issues.extend(ContextIssue("memory", f"memory_{reason}", ref) for reason in reasons)
-            elif self.store.memory.assisted_version(ref["memory_id"],ref["version"]):
+            elif "recall_receipt" in ref or self.store.memory.assisted_version(ref["memory_id"], ref["version"]):
                 valid = self.store.db.execute("""SELECT 1 FROM eligible_assisted_recall WHERE memory_id=? AND version=?
                     AND receipt=? AND binding_hash=? AND recipient=? AND permission_version=?""",
                     (ref["memory_id"],ref["version"],ref.get("recall_receipt"),self.recall_binding(scope),
@@ -840,12 +748,13 @@ class CognitiveContextOrchestrator:
             if strategy != LIVE_MEMORY_STRATEGY:
                 if self.store.persona.current(scope[:2]) != manifest["persona_version"]:
                     issues.append(ContextIssue("persona", "persona_version_changed", {"version": manifest["persona_version"]}, hard=False))
-            if not live_mode:
+            if not live_mode or "relationship_version" in manifest:
                 relationship = self.store.relationship.project(scope.character_id, manifest["subject_actor_id"])
                 if relationship["version"] != manifest["relationship_version"]:
                     issues.append(ContextIssue("relationship", "relationship_version_changed",
                                                {"version": manifest["relationship_version"]}, hard=False))
-                emotion = self.store.emotion.project(scope.character_id)
+            if not live_mode or "emotion_version" in manifest:
+                emotion = self.store.emotion.project(scope.character_id, read_only=live_mode)
                 expected = tuple((ref["candidate_id"], ref["precision"]) for ref in selected.get("emotion", ()))
                 actual = (emotion.get("candidate_id"), emotion["precision"])
                 if emotion["version"] != manifest["emotion_version"] or expected and expected != (actual,):

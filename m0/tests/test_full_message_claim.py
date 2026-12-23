@@ -16,6 +16,57 @@ def fact(quote, topic="schedule.routine", **fields):
 
 
 class FullMessageClaimTests(unittest.TestCase):
+    def test_named_shared_event_is_a_bounded_summary(self):
+        quote = "我们俩今天把第一次一起等日出这件事叫作「木槿微光」。"
+        source = quote + "以后说到木槿微光就是指今天这个日出。你能保证下次聊天还记得吗？"
+        proposal = parse_result(fact(quote, "interaction.named"), source)
+        self.assertEqual((proposal.quote, proposal.start, proposal.end), (quote, 0, len(quote)))
+        self.assertEqual((proposal.claim.memory_type, proposal.claim.subject_kind), ("summary", "owner"))
+        self.assertEqual(proposal.claim.content, quote)
+        for invalid in ("朋友说：" + quote, "假如" + quote, quote + "其实这只是例句。",
+                        quote + "别记这件事。", quote + "以后说到木槿微光就是指今天这个日落。",
+                        quote + "但名字已经改了。", "只看本条。" + quote):
+            with self.subTest(invalid=invalid), self.assertRaises(Rejected):
+                parse_result(fact(quote, "interaction.named"), invalid)
+        with self.assertRaises(Rejected):
+            parse_result(fact(quote, "interaction.named", value=quote.replace("日出", "日落")), source)
+
+    def test_explicit_title_confirmation_omits_the_plan_and_future_question(self):
+        text = "灯塔晚风，喜欢。记住今天这个小标题吧，明天我来找你接着聊。你明天真的还会记得吗？"
+        quote = text.split("你明天")[0]
+        result = parse_result(fact(quote, "interaction.named"), text)
+        self.assertEqual(result.claim.content, "今天的小标题是「灯塔晚风」。")
+        self.assertEqual(result.quote, quote)
+        with self.assertRaises(Rejected):
+            parse_result(fact(quote, "interaction.named"), text.replace("接着聊", "别记了"))
+        wrong = "今天我和你给这次实验起了个四字标题，叫灯塔晚风。"
+        with self.assertRaises(Rejected):
+            parse_result(fact(wrong, "schedule.routine"), wrong)
+
+    def test_one_off_events_and_mislabelled_preferences(self):
+        topics = ("preference.drink", "preference.food", "interest.reading",
+                  "preference.communication", "schedule.workday", "schedule.routine")
+        for source, expected in (
+            ("这周五我要做青瓷项目的汇报，最担心有人问样本量。", None),
+            ("下周二我要去开会。", None),
+            ("我喜欢喝桂花乌龙茶。", "preference.drink"),
+            ("我每天上班前喝桂花乌龙茶。", "preference.drink"),
+            ("我开会时只喝茶。", "preference.drink"),
+            ("我喜欢吃意面。", "preference.food"),
+            ("我最爱读推理小说。", "interest.reading"),
+            ("我工作时不喜欢被反复追问进度。", "preference.communication"),
+            ("我的工作日是周一到周四。", "schedule.workday"),
+            ("我睡前会去阳台给花浇水。", "schedule.routine"),
+        ):
+            for topic in topics:
+                with self.subTest(source=source, topic=topic):
+                    if topic == expected:
+                        self.assertEqual(parse_result(fact(source, topic), source).claim.topic, topic)
+                    else:
+                        with self.assertRaises(Rejected):
+                            parse_result(fact(source, topic), source)
+                        self.assertFalse(editable(topic, source))
+
     def test_native_range_corpus(self):
         fixtures = Path(__file__).with_name("fixtures") / "manual_selection_mac.json"
         for case in json.loads(fixtures.read_text(encoding="utf-8")):
@@ -123,7 +174,3 @@ class FullMessageClaimTests(unittest.TestCase):
                 parse_result(raw, source)
         for value in ("同事每天喝茶。", "我的账号是abcd。", "我喜欢茶。另一个人也喜欢。"):
             self.assertFalse(editable("preference.drink", value))
-
-
-if __name__ == "__main__":
-    unittest.main()

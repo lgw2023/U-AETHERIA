@@ -10,22 +10,19 @@ import signal
 import subprocess
 import sys
 import tempfile
-from types import SimpleNamespace
-from unittest.mock import patch
 import uuid
 
 from aetheria_m0.__main__ import request
-from aetheria_m0.adapters import DSHAdapter
 from aetheria_m0.live import CATEGORIES, MEMORY_CATEGORIES, read_route, route_persona_enabled
-from m0.tests.cognitive_integration import discarded
+from m0.tests.cognitive_integration import discarded, read_text_terminal
 from m0.tests.identity_integration import create, expect_rejected, history, send, seeing_delta, state
 from m0.tests.integration import eventually, gone, ready
 from m0.tests.provider import provider
 from m0.tests.social_integration import approved_memory, review_fault_environment
 
 
-def configure(root, endpoint, *, calls=16, categories=CATEGORIES, model="a7-text-fixture", tokens=128):
-    data = dict(version=1, service="A7 fixture", endpoint=f"http://127.0.0.1:{endpoint.server_port}",
+def configure(root, endpoint, *, calls=16, categories=CATEGORIES, model="deepseek-flash", tokens=128):
+    data = dict(version=2, reply_schema="natural_chat_v1", role_schema="semantic_roles_v1", service="A7 fixture", endpoint=f"http://127.0.0.1:{endpoint.server_port}",
                 model=model, provider="deepseek-official", credential_ref="AETHERIA_TRIAL_KEY",
                 data_categories=categories, max_calls=calls, max_output_tokens=tokens, enabled=False, approved_scope="")
     path = root / "live-route.json"
@@ -55,6 +52,10 @@ async def run(root, dsh, endpoint, categories=CATEGORIES):
     stored.write_text("version: 1\nrefs:\n  AETHERIA_TRIAL_KEY: shadow-fixture\n")
     stored.chmod(0o600)
     with host(root, dsh, env):
+        pending = await ready(root)
+        assert pending["route_ready"] and not pending["text_worker_ready"]
+        _, scope = await create(root, "A41 credential precedence")
+        await send(root, scope, "shadowed", "shadowed")
         await eventually(lambda: request(root, "status"), lambda r: r["runtime"] == "credential_source_mismatch",
                          "managed store shadow was not refused")
         assert not endpoint.requests
@@ -98,7 +99,7 @@ async def run(root, dsh, endpoint, categories=CATEGORIES):
         await state(root, scope, "cancel", "cancelled")
 
         await ready(root)
-        await cold_recovery(root, scope, endpoint, dsh, cfg, env)
+        await cold_recovery(root, scope, endpoint)
         await send(root, scope, "lost", "a7-fixture-disconnect")
         await failure(root, scope, "lost", "disconnected")
         endpoint.failures.update(limited=(429, "rate_limit_error"), unknown=(418, "unmapped"),
@@ -192,7 +193,7 @@ async def exercise_live_memory(root, dsh):
             await eventually(lambda: request(root, "status"), lambda r: r["runtime"] == "approval_required",
                              "memory category expansion did not require approval")
 
-        mem_cfg = configure(root, endpoint, calls=12, categories=MEMORY_CATEGORIES, model="a9-memory-fixture")
+        mem_cfg = configure(root, endpoint, calls=12, categories=MEMORY_CATEGORIES, model="deepseek-flash")
         fault_env = {**env, **review_fault_environment(root / "a9-fault", "memory_review", "cold-forget-live")}
         with host(root, dsh, fault_env):
             await ready(root)
@@ -257,17 +258,7 @@ async def exercise_live_memory(root, dsh):
 
                 await eventually(core_stopped, lambda s: s.startswith(b"T"), "Core did not pause after forget")
                 cold_gate.set()
-                with patch.dict(os.environ, {mem_cfg["credential_ref"]: endpoint.key}):
-                    runtime = SimpleNamespace(live=read_route(root), state=root, dsh=dsh, node=shutil.which("node"),
-                                              provider_port=None, fixture_faults=False)
-                    target = [{"messageId": old_turn["message"], "turn": old_turn["turn"], "terminal": True}]
-                    async with DSHAdapter.open(runtime, "m0-" + uuid.uuid4().hex) as witness:
-                        async def persisted():
-                            rows = [r async for r in witness.reconcile_session(old_turn["session"], target)]
-                            return rows[0] if rows else {}
-
-                        saved = await eventually(persisted, lambda r: r.get("state") == "known",
-                                                 "DSH did not persist stale live terminal")
+                saved = await read_text_terminal(root, old_turn)
                 assert saved["kind"] == "completed" and [m["text"] for m in saved["messages"]] == ["preview 工作日：周二"]
                 os.kill(core_pid, signal.SIGKILL)
                 killed = True
@@ -299,24 +290,17 @@ async def failure(root, scope, op, reason, *, timeout=22):
     assert causes == [reason], (op, causes)
 
 
-async def cold_recovery(root, scope, endpoint, dsh, cfg, env):
+async def cold_recovery(root, scope, endpoint):
     gate = endpoint.hold("cold")
     await send(root, scope, "cold", "cold")
     await seeing_delta(root, scope, "cold")
     initial = await request(root, "status")
     pid = initial["core_pid"]
     old = await request(root, "get", **scope, operation="cold")
-    target = [{"messageId": old["message"], "turn": old["turn"], "terminal": True}]
     os.kill(pid, signal.SIGSTOP)
     try:
         gate.set()
-        with patch.dict(os.environ, {cfg["credential_ref"]: env[cfg["credential_ref"]]}):
-            runtime = SimpleNamespace(live=read_route(root), state=root, dsh=dsh, node=shutil.which("node"),
-                                      provider_port=None, fixture_faults=False)
-            async with DSHAdapter.open(runtime, "m0-" + uuid.uuid4().hex) as witness:
-                async def saved():
-                    return [r async for r in witness.reconcile_session(old["session"], target)]
-                await eventually(saved, lambda rows: rows and rows[0].get("kind") == "completed", "missing cold proof")
+        await read_text_terminal(root, old)
         os.kill(pid, signal.SIGKILL)
         await ready(root, lambda r: r["core_pid"] != pid)
     finally:
@@ -328,6 +312,7 @@ async def cold_recovery(root, scope, endpoint, dsh, cfg, env):
 
 
 if __name__ == "__main__":
+    os.umask(0o077)
     parser = argparse.ArgumentParser()
     parser.add_argument("--dsh", required=True, type=Path)
     args = parser.parse_args()

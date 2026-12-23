@@ -21,7 +21,7 @@ from m0.tests.social_integration import approved_memory, review_fault_environmen
 
 
 async def exercise(root, dsh, endpoint, categories, mutation, cold):
-    cfg = configure(root, endpoint, calls=20, categories=categories, model="a12-local")
+    cfg = configure(root, endpoint, calls=20, categories=categories, model="deepseek-flash")
     endpoint.key = uuid4().hex
     endpoint.responder = lambda text, archive: "快照答复 迟到终态"
     env = {**os.environ, cfg["credential_ref"]: endpoint.key}
@@ -112,6 +112,7 @@ async def main(dsh):
 
 
 if __name__ == "__main__":
+    os.umask(0o077)
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("--dsh", type=Path, required=True)
     asyncio.run(main(cli.parse_args().dsh.resolve()))

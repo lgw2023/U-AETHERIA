@@ -10,7 +10,7 @@ from .outfits import PACKAGES, PROFILE, package
 from .store import Rejected
 
 
-def intent(store, scope, row, generation, outfit, recipient, streaming, core_epoch):
+def intent(store, scope, row, generation, outfit, recipient, streaming, core_epoch, *, quiet=False):
     if scope == LEGACY or type(generation) is not int or not 0 < generation < 2**53:
         raise Rejected("invalid_request")
     if not store.conversations.active(scope):
@@ -39,6 +39,10 @@ def intent(store, scope, row, generation, outfit, recipient, streaming, core_epo
         "completed": "idle",
         "cancelled": "idle",
     }.get(row["turn_state"], "unavailable")
+    if quiet and row["turn_state"] in ("dispatching", "running", "completed"):
+        # Keep the listener pose through a quiet acknowledgment. No speech or
+        # work animation, and no dialogue content crosses the portrait boundary.
+        state = "attentive"
     identity = "\n".join([core_epoch, row["turn_id"], source[0], state, outfit, str(generation)])
     return {
         "command_id": sha256(identity.encode()).hexdigest(),
@@ -202,7 +206,7 @@ class WorkshopPresentations:
             return slot.receive(core, op, versions, request)
         recipient = getattr(core, "effective_recipient", core.recipient)
         item = intent(core.store, scope, core.store.get(op), generation, active["ticket"]["package_id"] if outfit_scope else "DeepSeek", recipient,
-                      any(d["id"] == op for d in core.deltas), core.generation)
+                      any(d["id"] == op for d in core.deltas), core.generation, quiet=core.proactive.quiet_pose(scope, op))
         identity = f"{surface}/{conversation_version}/{permission_version}/{item['command_id']}"
         if method == "workshop_validate":
             delivery = slot.current

@@ -61,7 +61,7 @@ class ManagedDiscoveryTests(unittest.TestCase):
     def test_pending_incomplete_mismatch_and_foreign_accounts_fail_closed(self):
         legacy = memory_api.binding(self.root)
         self.assertNotIn("managed_revision", legacy)
-        self.assertEqual(legacy["provider"], "dashscope")
+        self.assertEqual(legacy["provider"], "openai")
         pending = self.stage("openai")
         self.assertEqual(memory_api.status(self.root, self.owner)["credential_state"], "pending")
         with self.assertRaisesRegex(Rejected, "memory_api_unconfigured"):
@@ -105,8 +105,10 @@ class ManagedDiscoveryTests(unittest.TestCase):
         self.assertEqual(same, row)
         self.driver.refresh_binding()
         self.assertEqual(self.cmd("status")["full_message_api"]["state"], "authorized")
-        changed = self.stage(model="fixture-model", operation="configure", previous=row["generation"])
-        self.assertEqual(changed["generation"], row["generation"])
+        with self.assertRaises(ValueError):
+            self.stage(model="fixture-model", operation="configure", previous=row["generation"])
+        changed = self.complete(self.stage())
+        self.assertNotEqual(changed["generation"], row["generation"])
         memory_api.configure_handoff(self.owner, self.handoff(changed))
         self.driver.refresh_binding()
         with self.assertRaisesRegex(Rejected, "authorization_changed"):

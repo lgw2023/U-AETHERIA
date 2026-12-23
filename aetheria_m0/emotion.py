@@ -9,6 +9,7 @@ UNKNOWN = {"state": "unknown", "precision": "unknown"}
 
 
 class Emotion:
+    """Legacy evidence reviews only. Natural chat uses layers and guidance below."""
     def __init__(self, evidence, *, adapter=None, clock=now_ms, policies=None):
         self.evidence, self.clock = evidence, clock
         self.db = evidence.db
@@ -25,6 +26,8 @@ class Emotion:
                                key).fetchone()[0]
 
     def evaluate(self, character, subject, memory_id, memory_version, permission, expected, policy, ttl_ms):
+        if getattr(self, "natural_chat", False):
+            return {"candidate_id": None, "status": "no_signal"}
         if (not isinstance(policy, str) or not 1 <= len(policy) <= 64 or policy not in self.policies
                 or (policy == DAILY_POLICY and ttl_ms != DAILY_TTL)
                 or type(ttl_ms) is not int or not 1 <= ttl_ms <= 3_600_000):
@@ -107,7 +110,7 @@ class Emotion:
     def observation_order(row):
         return row["observed_at"], row["received_at"], row["history_seq"]
 
-    def expired(self, key, policy, until, now):
+    def expired(self, key, policy, until, now, *, read_only=False):
         if policy != DAILY_POLICY:
             return now >= until
         floor = self.db.execute("""
@@ -117,6 +120,8 @@ class Emotion:
             return True
         if now < until:
             return False
+        if read_only:
+            return True
         with write_transaction(self.db):
             self.db.execute("""INSERT INTO emotion_expiry_floor VALUES (?,?,?)
                 ON CONFLICT(owner_id,character_id) DO UPDATE SET
@@ -198,7 +203,7 @@ class Emotion:
             self.evidence.review("emotion_reviews", key[:2], request_key, change, result, now)
             return result
 
-    def project(self, character, subject=None):
+    def project(self, character, subject=None, *, read_only=False):
         key, permission = self.access(character)
         if subject is not None and subject != key[2]:
             raise Rejected("subject_unresolved")
@@ -215,8 +220,28 @@ class Emotion:
         if self.invalidations(row, permission, now):
             return {**result, "validity":"invalid"}
         effective_now = max(now, updated)
-        if self.expired(key, row["policy"], row["valid_until"], effective_now):
+        if self.expired(key, row["policy"], row["valid_until"], effective_now, read_only=read_only):
             return {**result, "validity":"expired"}
+        if read_only:
+            # Shadow reads must neither advance the daily expiry ledger nor
+            # extend a shorter source lifetime. Recheck the exact version.
+            if now < max(updated, row["observed_at"], row["received_at"]):
+                return {**result, "validity": "unknown"}
+            source = self.db.execute("""
+                SELECT v.valid_until FROM social_evidence_sets s JOIN memory_versions v
+                  ON (v.owner_id,v.character_id,v.memory_id,v.version)=
+                     (s.owner_id,s.character_id,s.memory_id,s.memory_version)
+                WHERE s.id=? AND s.purpose='emotion'
+                  AND NOT EXISTS (
+                      SELECT 1 FROM social_evidence_links l
+                      JOIN experience_sources x USING(source_event_id)
+                      JOIN conversations c ON c.id=x.conversation_id
+                      WHERE l.evidence_set_id=s.id AND c.state<>'active')
+            """, (row["evidence_set_id"],)).fetchone()
+            if not source:
+                return {**result, "validity": "invalid"}
+            if source[0] is not None:
+                result["valid_until"] = min(source[0], row["valid_until"])
         policy = self.policies.get(row["policy"])
         if policy is None:
             return result
@@ -228,3 +253,49 @@ class Emotion:
     def audit(self, character, after, limit):
         key, _ = self.access(character)
         return self.evidence.audit("emotion_reviews", key[:2], after, limit)
+
+
+def layers(observations, now):
+    """Compute from event time, never from worker completion or a new read."""
+    moment = echo = None
+    for item in observations:
+        start = item["at"]
+        age = now - start
+        if age < 0:
+            continue
+        signal = item.get("signals", {})
+        if moment is None:
+            decay = 2 ** (-age / 1_800_000) if age < 7_200_000 else 0
+            moment = dict(valence=signal.get("valence", 0) * decay,
+                          arousal=signal.get("arousal", 0) * decay,
+                          confidence=signal.get("confidence", 1) * decay,
+                          mood=item["mood"], source=item["source"])
+        event = signal.get("event")
+        if event == "closed" or item["mood"] == "joy" and event in (None, "none"):
+            break
+        if event in ("open", "turn") and signal.get("quote") and signal["confidence"] >= .6:
+            expires = start + 3 * 86_400_000
+            if now < expires:
+                echo = dict(expires=expires, weight=signal["confidence"] * 2 ** (-age / 86_400_000),
+                            valence=signal["valence"], source=item["source"])
+            break
+        if signal and abs(signal["valence"]) >= .35 and signal["confidence"] >= .6:
+            break
+    return moment, echo
+
+
+def guidance(observations, now, opening):
+    from .evolution_contract import MOODS
+    moment, echo = layers(observations, now)
+    if moment and moment["confidence"] >= .12:
+        mood = MOODS[moment["mood"]]
+        if moment["valence"] < -.25:
+            mood = "温柔共情"
+        elif moment["valence"] > .25:
+            mood = "轻松愉快"
+        if mood:
+            strength = "稍带" if moment["confidence"] <= .5 else "自然流露"
+            yield strength + mood + ("，放慢节奏" if moment["arousal"] > .65 else "")
+    if echo and opening:
+        tone = "轻快" if echo["valence"] > 0 else "温和"
+        yield ("略微" if echo["weight"] < .4 else "") + tone + "开场，以本轮为准，不假定今天的情绪"

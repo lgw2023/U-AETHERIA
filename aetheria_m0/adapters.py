@@ -1,20 +1,22 @@
 """The asynchronous Adapter boundary used by Core and its replaceable implementations."""
 import asyncio
 from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, nullcontext
 import json
 import os
 from pathlib import Path
 import socket
+import time
 from typing import Protocol
 import uuid
 
+from .model_policy import FLASH as DSH_MODEL
 from .wire import FRAME, Peer, ProtocolError
 
 DSH_PROVIDER = "deepseek-official"
-DSH_MODEL = "deepseek-v4-flash"
 DSH_VERSION = "0.2.2-rc.5"
 BRIDGE = Path(__file__).with_name("dsh_bridge.mjs")
+TEXT_WORKER = BRIDGE.with_name("text_worker.mjs")
 
 
 class Adapter(Protocol):
@@ -50,12 +52,17 @@ class DSHAdapter:
 
     @classmethod
     @asynccontextmanager
-    async def open(cls, config, session, *, proactive=None, extraction=None, reflection=None, continuous=None):
+    async def open(cls, config, session, *, proactive=None, extraction=None, reflection=None, continuous=None,
+                   text_epoch=None):
+        if os.getenv("AETHERIA_TEXT_RUNTIME_ONLY") == "1" and not text_epoch:
+            raise ProtocolError("sdk_unavailable")
         live = getattr(config, "live", None)
         root = config.state / "runtime"
         if live:
             live.check(config.state)
             root = live.runtime_root(config.state)
+            root.parent.mkdir(mode=0o700, exist_ok=True)
+            root.mkdir(mode=0o700, exist_ok=True)
         if proactive or extraction or reflection or continuous:
             event, root = proactive or extraction or reflection or continuous
             if not live:
@@ -86,6 +93,8 @@ class DSHAdapter:
         env["AETHERIA_CONTEXT_DATABASE"] = str(config.state / "core.sqlite")
         if live:
             route = live.public
+            if route.get("model") != DSH_MODEL:
+                raise ProtocolError("route_disabled_or_changed")
             ref = route["credential_ref"]
             base = route["endpoint"]
             model_options = {"provider": route["provider"], "model": route["model"],
@@ -102,35 +111,45 @@ class DSHAdapter:
             from .credential_binding import BINDING, GENERATION
             if BINDING in os.environ:
                 env[BINDING] = os.environ[BINDING]
-                if proactive or extraction or reflection or continuous:
+                if text_epoch or proactive or extraction or reflection or continuous:
                     env[GENERATION] = os.environ.get(GENERATION, "")
             env.update({ref: os.environ[ref]}, AETHERIA_LIVE_REF=ref, AETHERIA_LIVE_MODEL=route["model"],
                        AETHERIA_LIVE_TOKENS=str(model_options["maxTokens"]), AETHERIA_LIVE_REVISION=live.revision,
                        AETHERIA_LIVE_GRANT=live.grant,
                        AETHERIA_LIVE_CONFIG=str(config.state / "live-route.json"),
                        AETHERIA_LIVE_WITNESS=str(witness / session))
-        patch.write_text(live_patch +
-            "- {id: tool-bash, disabled: true}\n"
-            "- {id: tool-plugin-manager, disabled: true}\n"
-            "- {id: llm-retry, disabled: true}\n"
-            "- insert:\n    - id: aetheria-m0-bridge\n"
-            f"      name: {json.dumps(str(BRIDGE))}\n"
-        )
+        if text_epoch:
+            env["AETHERIA_TEXT_EPOCH"] = text_epoch
+            command = [config.node, TEXT_WORKER, config.dsh]
+        else:
+            patch.write_text(live_patch +
+                "- {id: tool-bash, disabled: true}\n"
+                "- {id: tool-plugin-manager, disabled: true}\n"
+                "- {id: llm-retry, disabled: true}\n"
+                "- insert:\n    - id: aetheria-m0-bridge\n"
+                f"      name: {json.dumps(str(BRIDGE))}\n"
+            )
+            command = [config.node, *preload, config.dsh, "--profile", "sdk", "--patch", patch]
+        observer = getattr(config, "observe_dedicated_write", None)
+        purpose = ("proactive" if proactive else "extraction" if extraction else
+                   "reflection" if reflection else "continuous" if continuous else None)
+        boundary = observer(purpose, session) if observer and purpose else nullcontext()
         parent, child = socket.socketpair()
         events = asyncio.Queue(maxsize=64)
-        with parent, child:
+        with parent, child, boundary:
             env.update(DEEPSEEK_BASE_URL=base, AETHERIA_M0="1",
                        AETHERIA_M0_FAULTS="1" if config.fixture_faults else "0",
                        AETHERIA_SPIKE_FD=str(child.fileno()), AETHERIA_SPIKE_SESSION=session,
                        AETHERIA_SPIKE_EFFECTS=str(root / "effects.txt"))
             proc = await asyncio.create_subprocess_exec(
-                config.node, *preload, config.dsh, "--profile", "sdk", "--patch", patch,
-                cwd=workspace, env=env, pass_fds=(child.fileno(),),
-                stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL,
+                *command, cwd=workspace, env=env, pass_fds=(child.fileno(),),
+                stdin=asyncio.subprocess.DEVNULL if text_epoch else asyncio.subprocess.PIPE,
+                stdout=asyncio.subprocess.DEVNULL if text_epoch else asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.DEVNULL,
                 limit=FRAME,
             )
             child.close()
-            sdk = Peer(proc.stdout, proc.stdin)
+            sdk = None if text_epoch else Peer(proc.stdout, proc.stdin)
             bridge = None
             try:
                 reader, writer = await asyncio.open_connection(sock=parent, limit=FRAME)
@@ -139,14 +158,21 @@ class DSHAdapter:
                 adapter.live = live
                 if live:
                     live.check(config.state)
-                initialized = await sdk.call("initialize", {"cwd": str(workspace), **model_options}, timeout=12, sdk=True)
-                ready = await asyncio.wait_for(adapter.next_event(), 3)
-                if initialized.get("serverInfo", {}).get("name") != "deepseek-harness-sdk-runtime" or ready != {
-                    "event": "ready", "version": 1,
-                }:
-                    raise ProtocolError("dsh_handshake")
-                if live and not (await bridge.call("credentialSource"))["selected"]:
-                    raise ProtocolError("credential_source_mismatch")
+                if text_epoch:
+                    ready = await asyncio.wait_for(adapter.next_event(), 3)
+                    if ready.get("event") != "workerReady" or ready.get("version") != 1:
+                        raise ProtocolError("text_worker_handshake")
+                    if not ready.get("credentialSelected"):
+                        raise ProtocolError("credential_source_mismatch")
+                else:
+                    initialized = await sdk.call("initialize", {"cwd": str(workspace), **model_options}, timeout=12, sdk=True)
+                    ready = await asyncio.wait_for(adapter.next_event(), 3)
+                    if initialized.get("serverInfo", {}).get("name") != "deepseek-harness-sdk-runtime" or ready != {
+                        "event": "ready", "version": 1,
+                    }:
+                        raise ProtocolError("dsh_handshake")
+                    if live and not (await bridge.call("credentialSource"))["selected"]:
+                        raise ProtocolError("credential_source_mismatch")
                 yield adapter
             finally:
                 # Cancellation may arrive while a naturally rotating session is
@@ -160,6 +186,11 @@ class DSHAdapter:
 
     @staticmethod
     async def close_process(proc, sdk, bridge):
+        if sdk is None:
+            await terminate(proc)
+            if bridge:
+                await bridge.close()
+            return
         if proc.returncode is None:
             try:
                 await sdk.call("shutdown", timeout=1.5, sdk=True)
@@ -184,7 +215,10 @@ class DSHAdapter:
         await self.bridge.call("admitProactive", dict(text=text, instruction=instruction, deadline=deadline))
         return await self.prompt(text)
 
-    async def submit(self, text):
+    async def submit(self, text, *, guidance=None):
+        if self.sdk is None:
+            return (await self.bridge.call("submitText", {"sessionId": self.session, "text": text,
+                                                          "guidance": guidance}))["messageId"]
         if self.live:
             await self.bridge.call("admitText", {"text": text})
         return await self.prompt(text)
@@ -198,9 +232,11 @@ class DSHAdapter:
         # A closed transport invalidates live input; buffered authority is still queryable on disk.
         event = asyncio.create_task(self.events.get())
         try:
-            done, _ = await asyncio.wait({event, self.sdk.reader, self.bridge.reader},
-                                         return_when=asyncio.FIRST_COMPLETED)
-            if self.sdk.reader in done or self.bridge.reader in done:
+            readers = {self.bridge.reader}
+            if self.sdk:
+                readers.add(self.sdk.reader)
+            done, _ = await asyncio.wait({event, *readers}, return_when=asyncio.FIRST_COMPLETED)
+            if readers & done:
                 raise EOFError
             return event.result()
         finally:
@@ -244,6 +280,77 @@ class DSHAdapter:
 
     async def configure_fault(self, fault):
         await self.bridge.call("configureFault", fault)
+
+
+async def terminate(proc):
+    if proc.returncode is None:
+        try:
+            proc.kill()
+        except ProcessLookupError:
+            pass
+    await proc.wait()
+
+
+class TextWorker:
+    """One on-demand worker for consecutive sessions under the same Core and route."""
+
+    def __init__(self, config, epoch, *, gateway=None):
+        self.gateway, self.attempt = gateway, None
+        self.config, self.epoch = config, epoch
+        self.session = self.history = self.process = self.manager = None
+        self.available = asyncio.Event()
+        self.used_at = None
+
+    @property
+    def pid(self):
+        return self.process.pid if self.process and self.process.proc.returncode is None else None
+
+    @property
+    def idle_expired(self):
+        return self.used_at is not None and time.monotonic() - self.used_at >= 60
+
+    def seed_history(self, session, history):
+        self.session, self.history = session, history
+
+    async def submit(self, text, *, guidance=None):
+        if self.process is None:
+            manager = DSHAdapter.open(self.config, self.session, text_epoch=self.epoch)
+            self.process = await manager.__aenter__()
+            self.manager = manager
+            self.available.set()
+        elif self.process.session != self.session:
+            result = await self.process.bridge.call("rotateText", {"sessionId": self.session})
+            if result != {"rotated": True}:
+                raise ProtocolError("text_worker_rotation")
+            self.process.session = self.session
+        await self.process.seed_history(self.history)
+        self.history = None
+        return await self.process.submit(text, guidance=guidance)
+
+    async def next_event(self):
+        await self.available.wait()
+        return await self.process.next_event()
+
+    async def read_prefix(self, target):
+        return await self.process.read_prefix(target) if self.process else None
+
+    def bind_attempt(self, attempt, cancel):
+        self.gateway.register(attempt, cancel)
+        self.attempt = attempt
+
+    def release_attempt(self):
+        if self.attempt:
+            self.gateway.release(self.attempt)
+            self.attempt = None
+
+    async def close(self):
+        self.release_attempt()
+        self.available.clear()
+        self.used_at = None
+        if self.manager:
+            manager = self.manager
+            self.manager = self.process = None
+            await manager.__aexit__(None, None, None)
 
 
 class MockAdapter:

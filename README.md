@@ -13,6 +13,16 @@ U-AETHERIA 是一个面向个人 AI 陪伴的开源平台。它以稳定角色�
 - **复用：** Hybrid，按能力决定复用、适配或重写。
 - **人格成长：** 产品方向允许日常习惯、性格和核心人设随经历演化；Core Persona 的默认自动提交范围仍待 Founder 决策，用户可查看、修改和回滚。
 
+## 四线开发
+
+本地 Codex 统一负责 A 系列（macOS 与 Core）、R 系列（AVATAR-STUDIO）、H 系列（栖光类真人角色）和 iOS 系列的开发、联调与验收。各线图稿也由本地 Codex 直接绘制、补绘和返修，并负责验收、归档与接入。详见[项目开发约定](AGENTS.md)与[美术流程](docs/art-direction/README.md)。
+
+## 公开审阅
+
+从 [main 提交记录](https://github.com/lgw2023/U-AETHERIA/commits/main/)、[Issue](https://github.com/lgw2023/U-AETHERIA/issues?q=is%3Aissue)、[PR](https://github.com/lgw2023/U-AETHERIA/pulls?q=is%3Apr) 和 [公开发行记录](https://github.com/lgw2023/U-AETHERIA/releases) 核对开发状态。仓库关闭了 GitHub Actions。复核构建与测试时，请对照 PR 中的受测提交、平台和各组结果，按[本地检查说明](docs/delivery/ci-cd.md)运行[检查脚本](scripts/local_checks.py)。本机验收原件、私有素材与未发布草稿不在公开审阅范围内。
+
+[Apache-2.0](LICENSE) 适用于项目自有软件。文档的单独许可仍[待确认](docs/decisions/0026-open-source-licensing-and-assets.md)。第三方依赖、字体、Live2D SDK、模型和美术资源需分别核对授权，参见 [NOTICE](NOTICE)、[渲染依赖](docs/implementation/m20-live2d-renderer.md)和[素材授权审计](docs/quality/avatar-workshop-asset-rights-audit-2026-11-24.md)。贡献前请阅读[贡献指南](CONTRIBUTING.md)与 [DCO](DCO.txt)。
+
 ## 文档入口
 
 - [文档协同规范](docs/implementation/documentation-coordination.md)：概念边界、权威来源、变更联动和状态语义。

@@ -1,5 +1,19 @@
 # 宠物外观与角色美术
 
+## 绘图与验收
+
+本地 Codex 统一负责四线开发。R 系列维护 AVATAR-STUDIO 的通用建模、渲染和动作能力。H 系列独立推进栖光类真人角色的造型、多视角原画、分层和动态适配。通用工具通过测试后，仍需用 H 系列实际资产验证角色效果。
+
+按[项目开发约定](../../AGENTS.md)，本地 Codex 负责新图绘制、补绘和返修，具体流程如下。
+
+1. 核对参考素材的使用范围，记录每张图的用途和输入顺序。在提示词中写清保留项、改动部位、画幅、背景和输出格式。
+2. 直接绘制候选稿，保存原件、实际提示词和版本信息。核对格式、尺寸与文件摘要，对照参考图检查角色一致性和实际显示效果。
+3. 发现偏差时直接返修，另存新版本并复核。归档后按任务范围接入，分别记录美术验收和工程验收结果。
+
+需要使用 Gemini 时，由本地 Codex 提供提示词、参考素材、附件顺序和输出要求。用户自行出图并回传原件，本地 Codex 从核验步骤接续，不操作 Gemini 绘图。
+
+下方历次制作简报、工具调用和阶段任务词供追溯与复现。复用时按上述分工执行。
+
 **本机 PetWindow 当前能力**　默认卡可从已登记八模型精选 ZIP 安装或修复 24 件 DeepSeek 原件及原始索引。退出并重开后优先载入本机私有安装。默认 DeepSeek 与两套栖光衣装共用[原生管理窗](../../spikes/avatar/pet/README.md#默认-deepseek-外观管理)。栖光基础装 E02 与工作装 W01 均支持静态绑定、首帧确认与重开恢复。各自可安装并显式播放一次完整动作。基础装取书、阅读、放书共 32 相位、8360 ms，工作装合书至空手共 14 相位、2820 ms。已确认基础装可安装全身八表情，工作装可安装三表情。两套衣装手选后均静态保持，可随时恢复平静。绑定会话后可显式启用平静、认真与自然微笑的静态跟随。[会话跟随 R01](../quality/qiguang-pet-state-follow-r01.md) · [八表情实接](../quality/qiguang-pet-base-expressions-r01.md) · [操作入口](../../spikes/avatar/pet/README.md#已绑定基础装的取书阅读放书) · [实窗记录](../quality/qiguang-pet-base-motion-r01.md)
 
 **历史制作记录 · 2026-11-29：C03 基础装 ART-W06/W07、工作装六张静态原画及 #126 网页合书时序均已验收；工作装原生样本 PR #129 已合并、#128 已 Completed；#131 工作室工作装合书 R02 已通过本机原件网页专项，最终提交回执归 PR #133；#150 接入十四姿势完整动作，本机专项与最终门禁归 PR #151；未决制作建议仍为 Proposed · Feature：AVA-001 · Module：MOD-13。**
@@ -147,7 +161,7 @@ W01 启动基线为 `main@08326e5dc72da95d2d9323781e8e83a411b17ffe`（PR #103）
 | [栖光正侧背与匹配半身 brief](qiguang-turnaround-halfbody-production-brief.md) | 正面复用、侧背新画、同视窗半身派生及跨形态审阅要求 |
 | [栖光正侧背与匹配半身 R01 记录](../quality/qiguang-turnaround-halfbody-c03-r01-2026-11-26.md) | 本阶段实际候选、来源、视窗、审阅结果与待完成项 |
 | [栖光正侧背与匹配半身本地任务](prompts/qiguang-turnaround-halfbody-local-codex-2026-11-26.md) | 接收新候选，从本地已验收 R01 包派生半身、实际预览及结果回写；与 [#73](https://github.com/lgw2023/U-AETHERIA/issues/73)同步 |
-| [栖光母版首轮制作 brief](qiguang-master-production-brief.md) | 两图逐项对照、色板取样、交给 ChatGPT 的母版要求与小尺寸审阅方法 |
+| [栖光母版首轮制作 brief](qiguang-master-production-brief.md) | 两图逐项对照、色板取样、首轮母版要求与小尺寸审阅方法 |
 | [栖光母版制作与审阅](../quality/qiguang-master-candidate-2026-11-25.md) | C01–C03 修改链、实际文件/alpha、十组离线校样、十组网页证据与八表情交接 |
 | [栖光八表情制作 brief](qiguang-expression-production-brief.md) | 保留 C03 / E02，同底稿制作另外七种表情、同尺度对照及审阅要求 |
 | [栖光八表情制作与审阅](../quality/qiguang-expressions-c03-r01-2026-11-25.md) | 首轮实际素材、逐件摘要、视觉结论与待修订项；配套[机器记录](../quality/qiguang-expressions-c03-r01-2026-11-25.json) |

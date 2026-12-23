@@ -170,6 +170,15 @@ def run(options, root):
             assert wake["digest"] == serious["digest"] and not wake["player"]["playing"]
             before_text.set()
             visual(pet, "recover-active", "idle")
+            before = len(endpoint.requests)
+            for op, text in (("silent-company", "安静陪我一会儿，不用回复。"), ("quiet-ack", "嗯。")):
+                asyncio.run(send(core, a, op, text))
+                calm, _ = visual(pet, op, "attentive")
+                assert not calm["player"]["playing"]
+                assert asyncio.run(state(core, a, op, "completed"))["response"] == ""
+            assert len(endpoint.requests) == before
+            submit("resume-chat")
+            visual(pet, "resume-chat", "idle")
             pet.quit()
         # With the renderer absent, submit another real text turn; with missing artwork it still finishes.
         submit("without-renderer")

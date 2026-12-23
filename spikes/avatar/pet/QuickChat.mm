@@ -1,4 +1,7 @@
 #import "QuickChat.h"
+#ifdef NATIVE_DESKTOP
+#import <ImageIO/ImageIO.h>
+#endif
 #import "MemoryWindow.h"
 #import "ProfileWindow.h"
 #import "ServiceWindow.h"
@@ -33,8 +36,38 @@ static NSString *failure(NSString *code) {
     return messages[code] ?: @"连接或请求失败，请确认 Host 已启动后重试";
 }
 
+// Keep Return for multiline drafts. A window-wide key equivalent could send
+// a draft while the user is selecting a different character or reading history.
+@interface ChatComposer : NSTextView
+@property(nonatomic,weak) NSButton *sendButton;
+@end
+@implementation ChatComposer
+- (BOOL)performKeyEquivalent:(NSEvent *)event {
+    NSEventModifierFlags flags = event.modifierFlags & NSEventModifierFlagDeviceIndependentFlagsMask;
+    if (event.type == NSEventTypeKeyDown && self.window.firstResponder == self && flags == NSEventModifierFlagCommand &&
+        [event.charactersIgnoringModifiers isEqual:@"\r"]) {
+        if (self.hasMarkedText) return NO;
+        if (!event.isARepeat && self.editable && self.sendButton.enabled)
+            [self.sendButton performClick:nil];
+        return YES;
+    }
+    return [super performKeyEquivalent:event];
+}
+@end
+
+@interface QuickChat () <NSTextViewDelegate>
+@end
+
 @implementation QuickChat {
     NSWindow *_window;
+#ifdef NATIVE_DESKTOP
+    NSDictionary *_inboxScope;
+    NSStackView *_preview;
+    NSImageView *_thumbnail;
+    NSTextField *_fileLabel;
+    NSButton *_insertFile;
+    NSString *_fileText;
+#endif
     MemoryWindow *_memory;
     ProfileWindow *_profile;
     ServiceWindow *_service;
@@ -79,12 +112,15 @@ static NSString *failure(NSString *code) {
     NSNumber *_overviewCapability, *_companionCapability;
     NSUInteger _basisRevision, _sourceRevision;
     NSPopUpButton *_characters, *_conversations;
-    NSButton *_bindButton, *_create, *_retry, *_send, *_cancel;
+    NSButton *_bindButton, *_create, *_retry, *_send, *_onlyCurrent, *_cancel;
     NSTextField *_heading, *_status, *_notice;
     NSTextView *_history, *_input;
     NSMutableArray<NSDictionary *> *_pages;
     NSDictionary<NSNumber *, NSValue *> *_ranges;
-    NSDictionary *_focus;
+    NSDictionary *_focus, *_memoryReceipts;
+    NSString *_pendingReceipt;
+    NSDictionary<NSValue *, NSDictionary *> *_receiptLinks;
+    BOOL _separatedPages;
     NSNumber *_readingRecord;
     NSUInteger _recordOffset;
     CGFloat _restoredY;
@@ -107,7 +143,9 @@ static NSString *failure(NSString *code) {
     NSURL *_draftFile;
     NSMutableString *_delta;
     NSUInteger _committedLength;
+    NSString *_replyToRead;
     NSString *_operation, *_epoch, *_turnState, *_sendID, *_sendText;
+    NSString *_acceptedID, *_verifyID;
     id _attempt;
     NSNumber *_seq, *_offset;
     NSUInteger _revision;
@@ -172,7 +210,7 @@ static NSString *failure(NSString *code) {
 - (NSScrollView *)editor:(BOOL)editable {
     NSScrollView *scroll = [NSScrollView new];
     scroll.hasVerticalScroller = YES;
-    NSTextView *view = [[NSTextView alloc] initWithFrame:NSMakeRect(0, 0, 480, 80)];
+    NSTextView *view = [[(editable ? ChatComposer.class : NSTextView.class) alloc] initWithFrame:NSMakeRect(0, 0, 480, 80)];
     view.editable = editable;
     view.richText = NO;
     view.font = [NSFont systemFontOfSize:14];
@@ -182,10 +220,17 @@ static NSString *failure(NSString *code) {
     scroll.documentView = view;
     if (editable) {
         _input = view;
+        ((ChatComposer *)view).sendButton = _send;
+        view.toolTip = @"回车换行，⌘ 回车发送";
+        view.enclosingScrollView.borderType = NSBezelBorder;
         [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(inputChanged:)
             name:NSTextDidChangeNotification object:view];
     }
-    else _history = view;
+    else {
+        _history = view;
+        view.richText = YES;
+        view.delegate = self;
+    }
     [view setAccessibilityLabel:editable ? @"消息输入" : @"聊天历史"];
     return scroll;
 }
@@ -205,8 +250,13 @@ static NSString *failure(NSString *code) {
     _mode.stringValue = [mode isEqual:@"cognitive_preview"] ? @"当前连接 · 本机认知预览" :
         [mode isEqual:@"live_persona"] ? @"当前连接 · 角色人格路由" :
         [mode isEqual:@"live_memory"] ? @"当前连接 · 角色记忆路由" :
-        [mode isEqual:@"live"] ? @"当前连接 · 文字路由" :
+        [mode isEqual:@"live"] ? @"在线聊天" :
         [mode isEqual:@"ordinary"] ? @"当前连接 · 普通模式" : @"当前连接 · 模式待确认";
+}
+
+- (BOOL)quotaExhausted {
+    NSNumber *remaining = _route[@"remaining_calls"];
+    return _route[@"model"] && [remaining isKindOfClass:NSNumber.class] && remaining.integerValue == 0;
 }
 
 - (void)showRoute:(NSDictionary *)reply {
@@ -223,11 +273,11 @@ static NSString *failure(NSString *code) {
     NSDictionary *states = @{@"disabled":@"已配置，未启用", @"unconfigured":@"未配置",
         @"invalid_configuration":@"配置无效", @"approval_required":@"需重新确认接收范围",
         @"credential_missing":@"缺少凭据", @"credential_source_mismatch":@"凭据来源不匹配",
-        @"configuration_changed":@"配置已变更，需重新核对", @"enabled":@"正在连接", @"sdk_ready":@"可发送，服务待验证", @"authenticating":@"正在连接或鉴权",
-        @"streaming":@"服务已连接，正在回复", @"completed":@"已完成文字回合",
+        @"configuration_changed":@"配置已变更，需重新核对", @"enabled":@"正在连接", @"route_ready":@"可发送，首次发送时验证服务", @"sdk_ready":@"可发送，首次发送时验证服务", @"authenticating":@"正在连接服务",
+        @"streaming":@"服务已连接，正在回复", @"completed":@"上次回复完成",
         @"context_invalidated":personaConfigured ? @"上下文依据已变更，原回复已撤回" : @"记忆已变更，原回复已撤回",
-        @"authentication":@"鉴权失败", @"model_unavailable":@"模型不可用",
-        @"rate_limit":@"服务限流", @"timeout":@"超时", @"disconnected":@"连接中断",
+        @"authentication":@"密钥未通过验证，请在「状态与设置」清除后重新输入", @"model_unavailable":@"模型不可用",
+        @"rate_limit":@"服务限流", @"timeout":@"超时", @"disconnected":@"连接中断，请检查网络后重试",
         @"route_disabled_or_changed":@"路由已停用或更改", @"user":@"已取消"};
     NSString *status = route[@"status"];
     NSArray *categories = [route[@"data_categories"] isKindOfClass:NSArray.class] ? route[@"data_categories"] : @[];
@@ -236,16 +286,19 @@ static NSString *failure(NSString *code) {
         ([route[@"persona_available"] boolValue] ? @"角色人格已启用" : @"角色人格待启用");
     NSString *memoryStatus = !memoryConfigured ? @"角色记忆未启用" :
         ([route[@"memory_available"] boolValue] ? @"角色记忆已启用" : @"角色记忆待启用");
+    if (!memoryConfigured && !personaConfigured && [reply[@"context_mode"] isEqual:@"live"])
+        memoryStatus = @"角色记忆未启用 · 新会话不带入旧对话";
+    NSString *serviceStatus = states[status] ?: @"连接失败或结果未知";
+    if ([self quotaExhausted] && [@[@"route_ready", @"sdk_ready", @"completed", @"enabled", @"authenticating", @"streaming"] containsObject:status])
+        serviceStatus = @"本次额度已用完";
     _mode.stringValue = [NSString stringWithFormat:@"%@ · %@ · %@ / %@ · %@ · %@ · %@",
         _mode.stringValue,
-        [route[@"mode"] isEqual:@"local_fixture"] ? @"本机合成服务" : @"真实文字",
+        [route[@"mode"] isEqual:@"local_fixture"] ? @"本机合成服务" : @"文字服务",
         route[@"service"] ?: @"待选服务", route[@"model"] ?: @"待选模型",
-        memoryStatus, personaStatus, states[status] ?: @"连接失败或结果未知"];
-    if (route[@"remaining_calls"] && [route[@"remaining_calls"] integerValue] == 0 && route[@"model"])
-        _mode.stringValue = [_mode.stringValue stringByAppendingString:@" · 本次额度已用完"];
+        memoryStatus, personaStatus, serviceStatus];
     NSString *disclosure = memoryConfigured
-        ? @"发送当前输入、角色名称/描述/语言、本会话同授权近期问答及最多五条相关已审核角色记忆；接受记忆为本机审核，外发由当前路由显式授权控制。将本机配置 enabled 改为 false 可停用。"
-        : @"发送当前输入、角色名称/描述/语言及本会话近期问答；本机已接受记忆不会外发。将本机配置 enabled 改为 false 可停用。";
+        ? @"发送当前输入、角色名称/描述/语言、本会话同授权近期问答及最多五条相关已审核角色记忆；接受记忆为本机审核，外发由当前路由显式授权控制。可在「文字服务」中停用。"
+        : @"发送当前输入、角色名称/描述/语言及本会话近期问答；本机已接受记忆不会外发。可在「文字服务」中停用。";
     if (personaConfigured) disclosure = [disclosure stringByAppendingString:@" 人格范围包含最多八个有效字段的值和场景。"];
     _mode.toolTip = [NSString stringWithFormat:@"%@ · %@", route[@"endpoint"] ?: @"", disclosure];
     if ([status isEqual:@"disabled"] || [status isEqual:@"approval_required"])
@@ -345,7 +398,8 @@ static NSString *failure(NSString *code) {
         heading = [heading stringByAppendingFormat:@"本回合接收方 %@ · %@\n%@\n",
                    route[@"service"], route[@"model"], route[@"endpoint"]];
         if (!liveMemory)
-            return [heading stringByAppendingString:@"本回合未启用角色记忆，未纳入长期记忆"];
+            return [heading stringByAppendingString:@"本回合未启用角色记忆，未纳入长期记忆。\n"
+                @"在原会话里接得上话，可能是因为用了近期聊天记录。要核对保存了什么，请打开「角色记忆」里的「有效记忆」。"];
         if (![r[@"bound"] boolValue])
             return [heading stringByAppendingString:@"本回合已启用角色记忆，尚无已绑定的上下文"];
         if (![r[@"items"] count])
@@ -394,7 +448,10 @@ static NSString *failure(NSString *code) {
     _bindButton = [self button:@"绑定" action:@selector(selectBinding:)];
     _create = [self button:@"新建会话" action:@selector(selectBinding:)];
     _retry = [self button:@"重新连接" action:@selector(reload:)];
-    _send = [self button:@"发送" action:@selector(send:)];
+    _send = [self button:@"发送 ⌘↩" action:@selector(send:)];
+    _send.toolTip = @"回车换行，⌘ 回车发送";
+    _onlyCurrent = [self button:@"只看本条" action:@selector(onlyCurrent:)];
+    _onlyCurrent.toolTip = @"「只看本条。」本轮不附历史、记忆或人格，也不自动提取记忆。若也不希望本轮问答进入后续聊天，在正文前写「只聊一次。」。若只留本机，请写「这条别上云。」。三种方式均保留本机聊天记录。";
     _cancel = [self button:@"取消回复" action:@selector(cancel:)];
     _heading = [NSTextField labelWithString:@"尚未绑定会话"];
     _heading.font = [NSFont boldSystemFontOfSize:16];
@@ -418,7 +475,7 @@ static NSString *failure(NSString *code) {
     _memoryButton = [self button:@"角色记忆" action:@selector(openMemory:)];
     _serviceButton = [self button:@"文字服务…" action:@selector(openService:)];
     _resetContext = [self button:@"重新开始上下文…" action:@selector(resetContext:)];
-    NSStackView *buttons = [NSStackView stackViewWithViews:@[_send,_cancel,_retry,_memoryButton,_serviceButton,_resetContext]];
+    NSStackView *buttons = [NSStackView stackViewWithViews:@[_send,_onlyCurrent,_cancel,_retry,_memoryButton,_serviceButton,_resetContext]];
     _mode = [NSTextField wrappingLabelWithString:@"当前连接 · 模式待确认"];
     _turns = [NSPopUpButton new];
     _turns.target = self;
@@ -436,6 +493,21 @@ static NSString *failure(NSString *code) {
     _pageStatus = [NSTextField wrappingLabelWithString:@""];
     NSStackView *navigation = [NSStackView stackViewWithViews:@[_older,_newer,_latest,_retryPage,_pageStatus]];
     NSStackView *stack = [NSStackView stackViewWithViews:@[_heading,_guide,choices,profiles,_mode,_status,navigation,history,basisRow,input,buttons,_notice]];
+#ifdef NATIVE_DESKTOP
+    _thumbnail = [NSImageView new];
+    _thumbnail.imageScaling = NSImageScaleProportionallyUpOrDown;
+    [_thumbnail.widthAnchor constraintEqualToConstant:52].active = YES;
+    [_thumbnail.heightAnchor constraintEqualToConstant:48].active = YES;
+    _fileLabel = [NSTextField labelWithString:@""];
+    _fileLabel.maximumNumberOfLines = 2;
+    _fileLabel.lineBreakMode = NSLineBreakByTruncatingTail;
+    [_fileLabel.widthAnchor constraintEqualToConstant:320].active = YES;
+    _insertFile = [self button:@"加入草稿" action:@selector(insertFile:)];
+    _preview = [NSStackView stackViewWithViews:@[_thumbnail,_fileLabel,_insertFile,
+        [self button:@"移除" action:@selector(clearPreview:)]]];
+    [stack insertArrangedSubview:_preview atIndex:[stack.arrangedSubviews indexOfObject:input]];
+    _preview.hidden = YES;
+#endif
     stack.orientation = NSUserInterfaceLayoutOrientationVertical;
     stack.alignment = NSLayoutAttributeLeading;
     stack.spacing = 8;
@@ -455,6 +527,68 @@ static NSString *failure(NSString *code) {
     ]];
 }
 
+#ifdef NATIVE_DESKTOP
+- (void)openInbox:(NSDictionary *)scope {
+    [self open];
+    _inboxScope = scope.count ? [scope copy] : nil;
+    if (!_inboxScope) _notice.stringValue = @"请先绑定角色和会话，再查看反思待审。";
+    else [self refresh];
+}
+- (void)clearPreview:(id)sender {
+    _preview.hidden = YES;
+    _fileText = nil;
+    _fileLabel.stringValue = @"";
+    _thumbnail.image = nil;
+}
+- (void)insertFile:(id)sender {
+    if (!_fileText || !_input.editable || _input.hasMarkedText || _busy || !_online) return;
+    NSString *text = _input.string.length ? [@"\n" stringByAppendingString:_fileText] : _fileText;
+    if (text.length + _input.string.length > 4000) {
+        _notice.stringValue = @"加入后超过 4000 字，请精简草稿或文件后重试。";
+        return;
+    }
+    [_window makeFirstResponder:_input];
+    [_input insertText:text replacementRange:NSMakeRange(_input.string.length,0)];
+    [self clearPreview:nil];
+}
+// Preview stays out of drafts and RPCs until the user explicitly inserts text.
+- (BOOL)previewFile:(NSString *)name bytes:(NSData *)bytes image:(BOOL)image {
+    NSImage *thumb = nil;
+    NSString *text = nil;
+    if (image) {
+        CGImageSourceRef source = CGImageSourceCreateWithData((__bridge CFDataRef)bytes,nil);
+        if (!source) return NO;
+        NSDictionary *properties = CFBridgingRelease(CGImageSourceCopyPropertiesAtIndex(source,0,nil));
+        double pixels = [properties[(__bridge id)kCGImagePropertyPixelWidth] doubleValue] *
+                        [properties[(__bridge id)kCGImagePropertyPixelHeight] doubleValue];
+        NSDictionary *options = @{(__bridge id)kCGImageSourceCreateThumbnailFromImageAlways:@YES,
+            (__bridge id)kCGImageSourceCreateThumbnailWithTransform:@YES,
+            (__bridge id)kCGImageSourceThumbnailMaxPixelSize:@160};
+        CGImageRef small = pixels > 0 && pixels <= 40000000 ?
+            CGImageSourceCreateThumbnailAtIndex(source,0,(__bridge CFDictionaryRef)options) : nullptr;
+        CFRelease(source);
+        if (!small) return NO;
+        thumb = [[NSImage alloc] initWithCGImage:small size:NSZeroSize];
+        CGImageRelease(small);
+    } else {
+        if (memchr(bytes.bytes,0,bytes.length)) return NO;
+        text = [[NSString alloc] initWithData:bytes encoding:NSUTF8StringEncoding];
+        if (!text.length) return NO;
+    }
+    [self open];
+    _fileText = text;
+    _thumbnail.image = thumb;
+    _thumbnail.hidden = !thumb;
+    _insertFile.hidden = !text;
+    NSString *summary = text ? [[text substringWithRange:[text rangeOfComposedCharacterSequencesForRange:
+        NSMakeRange(0,MIN(96,text.length))]] componentsSeparatedByCharactersInSet:NSCharacterSet.newlineCharacterSet].firstObject :
+        @"这里只能发送文字，图片不会加入消息";
+    _fileLabel.stringValue = [NSString stringWithFormat:@"仅本机预览，未发送 · %@\n%@",name,summary];
+    _preview.hidden = NO;
+    [self controls];
+    return YES;
+}
+#endif
 - (NSNumber *)cognitionIdle {
     if (![_cognitionCapability boolValue]) return nil;
     return @(_online && !_archived && !_busy && !_operation.length && !_resetBusy && !_input.hasMarkedText && !_input.string.length);
@@ -564,9 +698,77 @@ static NSString *failure(NSString *code) {
 - (void)openProfile:(id)sender {
     [_profile openForOwner:_ownerID character:sender == _editProfile ? _characters.selectedItem.representedObject : nil];
 }
+- (void)retryUnknown:(NSString *)original {
+    if (_busy || !_online || _archived || !_boundOwner || !_contextGeneration || !_bindingGeneration ||
+        _sendID || _verifyID || _operation || [self quotaExhausted]) {
+        _notice.stringValue = @"请先核对连接、当前发送和可用额度，尚未重发。";
+        return;
+    }
+    NSMutableDictionary *body = [_scope mutableCopy];
+    [body addEntriesFromDictionary:@{@"retry_of":original, @"owner_id":_boundOwner,
+        @"binding_generation":_bindingGeneration, @"context_generation":_contextGeneration}];
+    _busy = YES;
+    NSUInteger revision = ++_revision;
+    [self controls];
+    [self rpc:@"chat_submit" body:body done:^(NSDictionary *r) {
+        self->_busy = NO;
+        if (revision != self->_revision || !self->_window.visible) { [self controls]; return; }
+        self->_verifyID = r[@"verify"] ?: r[@"submitted"];
+        self->_notice.stringValue = self->_verifyID ? @"正在核对重发结果…" :
+            ([r[@"settled"] isEqual:@"completed"] ? @"原回复已送达，无需重发。" : @"未能确认可以重发，请重新连接核对。");
+        [self controls];
+        [self refresh];
+    }];
+}
+
+- (BOOL)textView:(NSTextView *)view clickedOnLink:(id)link atIndex:(NSUInteger)index {
+    // Only links installed on a local receipt are actionable. Never open chat text as a URL.
+    if (view != _history || index >= view.string.length) return YES;
+    NSRange range;
+    id token = [view.textStorage attribute:NSLinkAttributeName atIndex:index effectiveRange:&range];
+    NSDictionary *action = _receiptLinks[[NSValue valueWithRange:range]];
+    if (!action || ![token isEqual:link] || !_memoryButton.enabled) return YES;
+    if (action[@"retry"]) {
+        [self retryUnknown:action[@"operation"]];
+        return YES;
+    }
+    id current = _memoryReceipts[action[@"operation"]];
+    NSDictionary *receipt = action[@"receipt"];
+    if ([current isKindOfClass:NSArray.class] ? ![current containsObject:receipt] : ![current isEqual:receipt]) return YES;
+    [self clearBasis];
+    if ([receipt[@"status"] isEqual:@"conflict"] || [receipt[@"status"] isEqual:@"plan_updated"]) {
+        NSMutableDictionary *body = [_scope mutableCopy];
+        body[@"binding_generation"] = _bindingGeneration;
+        body[@"operation"] = action[@"operation"];
+        body[@"candidate_id"] = receipt[@"candidate_id"];
+        body[@"token"] = receipt[@"token"];
+        body[@"choice"] = action[@"choice"];
+        NSUInteger revision = _revision;
+        [self rpc:@"cognition_resolve" body:body done:^(NSDictionary *r) {
+            if (revision != self->_revision) return;
+            self->_notice.stringValue = r[@"error"] ? @"更新已变化，请在角色记忆中核对。" :
+                ([action[@"choice"] isEqual:@"restore"] ? @"已还原原日程。" : [action[@"choice"] isEqual:@"ignore"] ? @"已忽略这次更新。" : @"已确认更新。");
+        }];
+        return YES;
+    }
+    if (![_memory openReceipt:receipt withdraw:[action[@"withdraw"] boolValue]])
+        _notice.stringValue = @"请先完成角色记忆窗口中的操作。";
+    return YES;
+}
+
 - (void)openMemory:(id)sender { [self clearBasis]; [_memory open]; }
-- (void)stop { [_conversationManager close]; [_service close]; [_manager close]; [_persona close]; [_social close]; [_profile close]; [self clearBasis]; [_memory close]; [_timer invalidate]; _timer = nil; }
-- (void)windowWillClose:(NSNotification *)note { ++_revision; ++_resetBindingRevision; [self stop]; }
+- (void)interruptAudio {
+    _replyToRead = nil;
+    if (_stopAudio) _stopAudio();
+}
+- (void)stop { [self interruptAudio]; [_conversationManager close]; [_service close]; [_manager close]; [_persona close]; [_social close]; [_profile close]; [self clearBasis]; [_memory close]; [_timer invalidate]; _timer = nil; }
+- (void)windowWillClose:(NSNotification *)note {
+#ifdef NATIVE_DESKTOP
+    [self clearPreview:nil];
+    _inboxScope = nil;
+#endif
+    ++_revision; ++_resetBindingRevision; [self stop];
+}
 
 - (NSURL *)resetJournal {
     return [_draftFile URLByAppendingPathExtension:@"context-reset"];
@@ -682,30 +884,34 @@ static NSString *failure(NSString *code) {
         text = @"上次新建的结果待核对。";
         target = _create;
     } else if (_route && !character && _ownerID) {
-        text = @"先创建一个角色，再开始聊天。";
+        text = @"桌宠外观和聊天角色分开设置。先给聊天角色取个名字。";
         target = _newCharacter;
     } else if (_route && character && _conversationOwner &&
                (![_scope[@"character_id"] isEqual:character] || _archived ||
                 ![_scope[@"conversation_id"] isEqual:_conversations.selectedItem.representedObject])) {
         BOOL existing = _conversations.selectedItem.representedObject &&
             ![_choiceStates[_conversations.selectedItem.representedObject] isEqual:@"archived"];
-        text = existing ? @"选择要聊天的会话并绑定，也可以新建。" : @"为所选角色新建并绑定会话。文字服务可稍后设置。";
+        text = existing ? @"选择要聊天的会话并绑定，也可以新建。" : @"点「新建会话」选定聊天对象。文字服务可以稍后设置。";
         target = existing ? _bindButton : _create;
     } else if ([@[@"credential_missing",@"credential_source_mismatch"] containsObject:state ?: @""]) {
-        text = @"请打开启动器的「本机连接…」，核对凭据来源并重新连接。";
+        text = @"本机连接缺少可用密钥，请核对文字服务设置后重新打开应用。";
     } else if ([@[@"unconfigured",@"disabled",@"configuration_changed",@"invalid_configuration",
                   @"approval_required",@"route_disabled_or_changed",@"model_unavailable"] containsObject:state ?: @""]) {
         text = [state isEqual:@"unconfigured"] ? @"发送前请设置文字服务。也可稍后设置，继续管理角色和会话。" :
             [state isEqual:@"disabled"] ? @"文字服务已停用，可核对后启用。" : @"请重新核对文字服务并应用配置。";
         target = _serviceButton;
-    } else if (_route[@"model"] && _route[@"remaining_calls"] && [_route[@"remaining_calls"] integerValue] == 0) {
-        text = @"本次额度已用完，可在文字服务中调整。";
+    } else if ([self quotaExhausted]) {
+        text = @"可在文字服务中调整额度。";
         target = _serviceButton;
     }
     _guideTarget = target;
     _guide.hidden = !text;
     _guideText.stringValue = text ?: @"";
     _guideAction.hidden = !target;
+    // Show each action only once while the guide provides the same button.
+    _newCharacter.hidden = target == _newCharacter;
+    _create.hidden = target == _create;
+    _bindButton.hidden = target == _bindButton;
     _guideAction.title = target.title ?: @"";
     _guideAction.enabled = !_busy && target.enabled;
 }
@@ -725,7 +931,7 @@ static NSString *failure(NSString *code) {
     _resetContext.enabled = !_busy && !_resetBusy && _scope.count && _boundOwner && _online && !_archived;
     _resetContext.title = _pendingReset ? (_resetConflict ? @"重新核对上下文…" : @"恢复上下文重置") : @"重新开始上下文…";
     _newer.enabled = canRead && [_focus[@"newer"] isKindOfClass:NSDictionary.class];
-    _latest.enabled = canRead && (_browsing || _readError);
+    _latest.enabled = canRead && (_browsing || _readError || _history.string.length);
     _retryPage.hidden = !_readError || [_readError isEqual:@"history_unavailable"];
     _retryPage.enabled = canRead;
     _manage.enabled = !_busy && _managerOwner != nil;
@@ -740,13 +946,33 @@ static NSString *failure(NSString *code) {
     _retry.enabled = _characters.enabled = _conversations.enabled = !_busy;
     _turns.enabled = _personaBasisButton.enabled = _basisButton.enabled = !_busy && _online && _turns.numberOfItems > 0;
     _memoryButton.enabled = !_busy && _online;
-    _send.enabled = !_busy && _online;
+#ifdef NATIVE_DESKTOP
+    _insertFile.enabled = !_busy && _online && _scope.count;
+#endif
+    _send.enabled = !_busy && _online && ![self quotaExhausted];
+    _onlyCurrent.enabled = _send.enabled && _scope.count;
     _input.editable = !_busy && _scope.count;
     _cancel.enabled = !_busy && _online && [_turnState isEqual:@"running"];
     [self updateGuide];
 }
 
+- (BOOL)atHistoryEnd {
+    return NSMaxY(_history.visibleRect) >= NSMaxY(_history.bounds) - 2;
+}
+
+- (void)scrollToLatest {
+    // The quota guide changes the clip height. Finish both layouts before
+    // scrolling, including the trailing inset below the final text glyph.
+    [_window.contentView layoutSubtreeIfNeeded];
+    [_history.layoutManager ensureLayoutForTextContainer:_history.textContainer];
+    [_history scrollPoint:NSMakePoint(0, MAX(0, NSMaxY(_history.bounds) - NSHeight(_history.visibleRect)))];
+}
+
 - (void)navigate:(NSButton *)sender {
+    if (sender == _latest && !_browsing && !_readError) {
+        [self scrollToLatest];
+        return;
+    }
     if (sender != _retryPage) {
         _locateTarget = nil;
         _read = sender == _older ? @"older" : sender == _newer ? @"newer" : @"latest";
@@ -762,6 +988,7 @@ static NSString *failure(NSString *code) {
 }
 
 - (void)resetHistory {
+    [self interruptAudio];
     ++_readingGeneration;
     _read = @"latest";
     _locateTarget = nil;
@@ -773,7 +1000,8 @@ static NSString *failure(NSString *code) {
     [_pages removeAllObjects];
     _ranges = nil;
     _readingRecord = nil;
-    _focus = nil;
+    _pendingReceipt = nil;
+    _focus = _memoryReceipts = _receiptLinks = nil;
     _pageStatus.stringValue = @"正在读取…";
     [self clearBasis];
     [_turns removeAllItems];
@@ -782,6 +1010,7 @@ static NSString *failure(NSString *code) {
     [self setMode:nil];
     [_memory clearSources];
     ++_revision;
+    _acceptedID = _verifyID = nil;
     _operation = _epoch = _turnState = nil;
     _attempt = nil;
     _seq = _offset = @0;
@@ -816,6 +1045,7 @@ static NSString *failure(NSString *code) {
     return NO;
 }
 - (void)inputChanged:(NSNotification *)note {
+    [self interruptAudio];
     if (!_input.hasMarkedText) {
         if (_sendID) _editedSinceSend = YES;
         [self persistInput];
@@ -959,7 +1189,10 @@ static NSString *failure(NSString *code) {
             for (NSDictionary *choice in r[@"conversations"]) states[choice[@"id"]] = choice[@"state"];
             self->_choiceStates = states;
             [self fill:self->_conversations items:r[@"conversations"] selected:binding[@"conversation_id"]];
-            if (!binding.count) self->_heading.stringValue = @"尚未绑定会话";
+            if (!binding.count) {
+                self->_heading.stringValue = @"还没开始聊天";
+                self->_pageStatus.stringValue = @"选好会话后，这里会显示聊天记录";
+            }
             if (binding[@"conversation_id"] && [binding[@"character_id"] isEqual:r[@"character"]]) {
                 NSInteger i = [self->_characters indexOfItemWithRepresentedObject:binding[@"character_id"]];
                 NSString *name = i >= 0 ? [self->_characters itemAtIndex:i].title : @"已失效角色";
@@ -967,7 +1200,7 @@ static NSString *failure(NSString *code) {
                     [self->_conversations.selectedItem.representedObject isEqual:binding[@"conversation_id"]]
                       ? self->_conversations.titleOfSelectedItem : @"已失效会话"];
             }
-            self->_status.stringValue = binding.count ? @"正在校验绑定…" : @"已连接，请选择并绑定会话";
+            self->_status.stringValue = binding.count ? @"正在校验绑定…" : @"本机服务已连接";
         }
         [self controls];
         if (!r[@"error"]) [self refresh];
@@ -1115,6 +1348,9 @@ static NSString *failure(NSString *code) {
     if (_sendID && !_receiptChecked && (_sendOwner || _ownerID)) {
         body[@"pending_operation"] = _sendID;
         body[@"pending_owner"] = _sendOwner ?: _ownerID;
+    } else if (_verifyID && _boundOwner) {
+        body[@"pending_operation"] = _verifyID;
+        body[@"pending_owner"] = _boundOwner;
     }
 #ifdef PET_INSTRUMENTATION
     NSTimeInterval started = NSProcessInfo.processInfo.systemUptime;
@@ -1129,8 +1365,12 @@ static NSString *failure(NSString *code) {
 #endif
             return;
         }
+        BOOL entering = !self->_online && !self->_locateTarget;
         self->_online = r[@"error"] == nil;
         if (!self->_online) {
+            self->_receiptChecked = NO;
+            if (!self->_verifyID) self->_verifyID = self->_acceptedID ?: self->_operation;
+            if (self->_sendID || self->_verifyID) self->_notice.stringValue = @"连接中断，恢复后将核对原发送，不会自动重发。";
             [self clearBasis];
             [self invalidateReplyProjection];
             [self setMode:nil];
@@ -1193,18 +1433,26 @@ static NSString *failure(NSString *code) {
         if (!rotatedWindow && !archived && [receipt isKindOfClass:NSDictionary.class] &&
             [self->_sendID isEqual:receipt[@"operation"]]) {
             NSString *state = receipt[@"state"];
-            self->_receiptChecked = YES;
+            self->_receiptChecked = ![state isEqual:@"pending"];
             if ([state isEqual:@"pending"] || [state isEqual:@"not_found"]) {
-                self->_notice.stringValue = [state isEqual:@"pending"] ? @"发送结果待核对，请重新连接" : @"未找到原发送记录，草稿已保留";
+                self->_notice.stringValue = [state isEqual:@"pending"] ? @"发送结果待核对，连接恢复后自动查询" : @"未找到原发送记录，草稿已保留";
             } else {
                 if (!self->_editedSinceSend && [self->_input.string isEqual:self->_sendText]) self->_input.string = @"";
                 self->_sendID = self->_sendText = self->_sendOwner = nil;
-                self->_notice.stringValue = [@[@"completed",@"cancelled",@"failed",@"unknown"] containsObject:state] ?
-                    [NSString stringWithFormat:@"原发送已结束（%@）",state] : @"Core 已受理原发送";
+                self->_verifyID = receipt[@"operation"];
                 [self persistInput];
             }
         }
-        [self render:r];
+        if (!rotatedWindow && !archived && [receipt isKindOfClass:NSDictionary.class] &&
+            [self->_verifyID isEqual:receipt[@"operation"]]) {
+            NSString *state = receipt[@"state"];
+            NSDictionary *labels = @{@"completed":@"原发送已结束 · 回复已保存", @"failed":@"原发送已结束 · 回复失败",
+                @"cancelled":@"原发送已结束 · 已取消", @"unknown":@"原发送已结束 · 未确认回复，可在记录中手动重发。",
+                @"not_found":@"未找到原发送记录，未自动重发。"};
+            self->_notice.stringValue = labels[state] ?: ([state isEqual:@"pending"] ? @"发送结果待核对…" : @"原消息已受理，正在等待回复。");
+            if (labels[state]) self->_verifyID = nil;
+        }
+        BOOL follow = [self render:r];
 #ifdef PET_INSTRUMENTATION
         if ([r[@"page"] isKindOfClass:NSDictionary.class]) {
             ++self->_pageReads;
@@ -1218,7 +1466,10 @@ static NSString *failure(NSString *code) {
             self->_status.stringValue = @"角色或会话已归档，已保留历史与草稿";
         }
         [self controls];
-
+        if (follow) [self scrollToLatest];
+        if (entering && self->_online && self->_input.editable &&
+            self->_window.firstResponder == self->_history && !self->_history.selectedRange.length)
+            [self->_window makeFirstResponder:self->_input];
     }];
 }
 
@@ -1238,7 +1489,9 @@ static NSString *failure(NSString *code) {
     return [_history characterIndexForInsertionAtPoint:NSMakePoint(_history.textContainerOrigin.x,viewport.origin.y+1)];
 }
 
-- (void)render:(NSDictionary *)r {
+- (BOOL)render:(NSDictionary *)r {
+    BOOL atEnd = [self atHistoryEnd];
+    BOOL exhausted = [self quotaExhausted];
     NSMutableString *added = [NSMutableString new];
     NSMutableDictionary *binding = [_scope mutableCopy];
     if (_personaBasis && _basis.shown && (![_basisEligibility isEqual:r[@"basis_revision"]] ||
@@ -1255,6 +1508,17 @@ static NSString *failure(NSString *code) {
     if ([r[@"owner_id"] isKindOfClass:NSString.class]) binding[@"owner_id"] = r[@"owner_id"];
     binding[@"continuous_memory"] = _cognitionCapability ?: @0;
     [_persona bindReflection:(!_archived && [_observationCapability boolValue]) ? binding : nil];
+#ifdef NATIVE_DESKTOP
+    if (_inboxScope) {
+        BOOL valid = [_scope isEqual:_inboxScope] && !_archived && [_observationCapability boolValue] &&
+            [_cognitionCapability boolValue] && [_personaOwner isEqual:binding[@"owner_id"]] && index >= 0;
+        _inboxScope = nil;
+        if (valid) {
+            [_persona openForOwner:_personaOwner character:_scope[@"character_id"] name:name];
+            [_persona showReflectionInbox];
+        } else _notice.stringValue = @"当前绑定无法查看反思待审，请核对会话与记忆权限。";
+    }
+#endif
     if (!_archived) {
         NSMutableDictionary *memoryBinding = [binding mutableCopy];
         memoryBinding[@"role_observation"] = _observationCapability ?: @0;
@@ -1271,10 +1535,31 @@ static NSString *failure(NSString *code) {
         [_memory observeBasis:r[@"basis_revision"] route:_route];
     }
     NSDictionary *page = [r[@"page"] isKindOfClass:NSDictionary.class] ? r[@"page"] : nil;
+    NSDictionary *receipts = [r[@"memory_receipts"] isKindOfClass:NSDictionary.class] ? r[@"memory_receipts"] : @{};
+    // Only a new committed row for our own send can start narration. Never
+    // replay cached pages, history navigation, streamed deltas or restored drafts.
+    if (_replyToRead && page && !_browsing && !_read && !_archived && _window.visible) {
+        for (NSDictionary *row in page[@"items"]) {
+            if ([_replyToRead isEqual:row[@"operation"]] && [row[@"kind"] isEqual:@"assistant"]) {
+                _replyToRead = nil;
+                if (_readReply && [row[@"content"] isKindOfClass:NSString.class]) _readReply(row[@"content"]);
+                break;
+            }
+        }
+    }
+    BOOL refreshReceipts = !page && !_read && !_readError && (_browsing || [_seq isEqual:r[@"high"]])
+        && ![_memoryReceipts isEqual:receipts];
+    if (refreshReceipts) page = _focus;
+    if (page) {
+        _memoryReceipts = receipts;
+        _pendingReceipt = [r[@"pending_receipt"] isKindOfClass:NSString.class] ? r[@"pending_receipt"] : nil;
+    }
+    CGFloat reserve = 0;
+    NSMutableDictionary<NSValue *, NSDictionary *> *links = [NSMutableDictionary dictionary];
+    NSMutableArray<NSValue *> *tags = [NSMutableArray array];
     NSDictionary *oldRanges = _ranges;
     NSRange selection = _history.selectedRange;
     NSString *selectedText = page && selection.length ? [_history.string substringWithRange:selection] : nil;
-    BOOL atEnd = NSMaxY(_history.visibleRect) >= NSMaxY(_history.bounds) - 2;
     BOOL jumpLatest = page && [_read isEqual:@"latest"];
     NSLayoutManager *layout = _history.layoutManager;
     NSPoint origin = _history.textContainerOrigin;
@@ -1293,11 +1578,11 @@ static NSString *failure(NSString *code) {
     NSRange locatedMatch = NSMakeRange(NSNotFound, 0);
     if (page) {
         BOOL older = [_read isEqual:@"older"], newer = [_read isEqual:@"newer"];
-        _browsing = older || newer || located || [_read isEqual:@"all"];
+        if (!refreshReceipts) _browsing = older || newer || located || [_read isEqual:@"all"];
         NSDictionary *previous = _focus;
         NSSet *nextIDs = [NSSet setWithArray:[page[@"items"] valueForKey:@"seq"]];
-        BOOL separated = NO;
-        if (_browsing) {
+        BOOL separated = refreshReceipts && _separatedPages;
+        if (_browsing && !refreshReceipts) {
             NSNumber *anchor = nil;
             for (NSNumber *key in oldRanges) {
                 if (NSLocationInRange(visibleIndex,[oldRanges[key] rangeValue])) { anchor = key; break; }
@@ -1314,9 +1599,11 @@ static NSString *failure(NSString *code) {
         }
         _readingRecord = nil;
         _focus = page;
-        [_pages removeAllObjects];
-        [_pages addObject:page];
-        if (_browsing && !located && ![_read isEqual:@"all"] && previous && _pages.count < HistoryPageLimit) {
+        if (!refreshReceipts) {
+            [_pages removeAllObjects];
+            [_pages addObject:page];
+        }
+        if (!refreshReceipts && _browsing && !located && ![_read isEqual:@"all"] && previous && _pages.count < HistoryPageLimit) {
             // A byte-limited page traversed in reverse may intersect the preserved
             // page without containing the reader's anchor. Keep its other records.
             NSMutableArray *remaining = [NSMutableArray array];
@@ -1332,6 +1619,7 @@ static NSString *failure(NSString *code) {
         for (NSDictionary *part in _pages) [rows addObjectsFromArray:part[@"items"]];
         [rows sortUsingDescriptors:@[[NSSortDescriptor sortDescriptorWithKey:@"seq" ascending:YES]]];
         NSNumber *divider = nil;
+        _separatedPages = separated;
         if (separated && _pages.count == 2) {
             NSNumber *left = [_pages.firstObject[@"items"] firstObject][@"seq"];
             NSNumber *right = [_pages.lastObject[@"items"] firstObject][@"seq"];
@@ -1354,20 +1642,80 @@ static NSString *failure(NSString *code) {
                 [_turns.menu addItem:item];
             }
             if ([kind isEqual:@"user"] || [kind isEqual:@"assistant"]) {
+                reserve = 0;
                 NSString *speaker = [kind isEqual:@"user"] ? @"我" : @"回复";
                 if ([row[@"message_id"] isEqual:located[@"message_id"]] && [row[@"content"] isKindOfClass:NSString.class]) {
                     locatedMatch = [content rangeOfString:located[@"query"] options:NSLiteralSearch];
                     if (locatedMatch.location != NSNotFound) locatedMatch.location += start + speaker.length + 1;
                 }
-                [added appendFormat:@"%@　%@\n\n", speaker, content];
-            } else if ([kind isEqual:@"terminal"] && ![row[@"state"] isEqual:@"completed"])
+                [added appendFormat:@"%@　%@\n", speaker, content];
+                if ([kind isEqual:@"assistant"] && row[@"operation"]) {
+                    id group = receipts[row[@"operation"]];
+                    // Reserve up to three pairs of lines on the *last* pending reply.
+                    // Exchanging this space for receipts keeps a draft or a
+                    // reading anchor stationary. Never add copyable filler.
+                    if (!_browsing && [_pendingReceipt isEqual:row[@"operation"]]) {
+                        NSUInteger count = [group isKindOfClass:NSArray.class] ? [group count] : (group ? 1 : 0);
+                        reserve = 2 * (3 - MIN(count, 3u)) * [_history.layoutManager defaultLineHeightForFont:[NSFont systemFontOfSize:12]];
+                    }
+                    for (id entry in ([group isKindOfClass:NSArray.class] ? group : (group ? @[group] : @[]))) {
+                        NSDictionary *detail = [entry isKindOfClass:NSDictionary.class] ? entry : nil;
+                        NSString *code = detail ? detail[@"status"] : entry;
+                        NSString *label = @{@"queued":@"等待提取，尚未写入", @"review":@"已进入待审",
+                            @"saved":@"已保存至记忆", @"updated":@"已更新版本",
+                            @"chat_revoked":@"已保存到本机 · 已撤销文字聊天用途",
+                            @"plan_updated":@"日程已自动更新", @"auto_saved":@"已自动保存", @"conflict":@"待确认更新", @"not_saved":@"未写入长期记忆"}[code ?: @""];
+                        if (label) {
+                            NSUInteger at = added.length;
+                            [added appendFormat:@"　　 记忆 · %@", label];
+                            BOOL conflict = [code isEqual:@"conflict"];
+                            BOOL restore = [code isEqual:@"plan_updated"];
+                            if (detail && (restore || conflict || [code isEqual:@"auto_saved"])) {
+                                [added appendFormat:@"　%@", detail[@"summary"]];
+                                NSString *day = detail[@"plan_day"];
+                                if (day.length == 10)
+                                    [added appendFormat:@"（%@/%@）",[day substringWithRange:NSMakeRange(5,2)], [day substringFromIndex:8]];
+                                if ([detail[@"chat_revoked"] boolValue]) [added appendString:@" · 已撤销文字聊天用途"];
+                                if ([detail[@"local_only"] boolValue]) [added appendString:@" · 仅存本机"];
+                                // A separate action row fits the minimum window width,
+                                // regardless of CJK line breaks in the summary.
+                                [added appendString:@"\n　　"];
+                                for (NSString *action in (restore ? @[@"撤销并还原"] : conflict ? @[@"确认更新", @"忽略"] : @[@"查看", @"撤回"])) {
+                                    [added appendString:@"　"];
+                                    NSRange range = NSMakeRange(added.length, action.length);
+                                    [added appendString:action];
+                                    links[[NSValue valueWithRange:range]] = @{@"operation":row[@"operation"],
+                                        @"receipt":detail, @"choice":restore ? @"restore" : [action isEqual:@"忽略"] ? @"ignore" : @"update", @"withdraw":@([action isEqual:@"撤回"])};
+                                }
+                            }
+                            [added appendString:@"\n"];
+                            [tags addObject:[NSValue valueWithRange:NSMakeRange(at, added.length-at)]];
+                        }
+                    }
+                }
+                [added appendString:@"\n"];
+            } else if ([kind isEqual:@"terminal"] && ![row[@"state"] isEqual:@"completed"]) {
                 [added appendFormat:@"〔%@〕\n", [row[@"state"] isEqual:@"cancelled"] ? @"已取消回复" :
-                    [row[@"state"] isEqual:@"unknown"] ? @"回复结果未知" :
-                    (@{@"authentication":@"回复失败 · 鉴权失败", @"model_unavailable":@"回复失败 · 模型不可用",
+                    [row[@"state"] isEqual:@"unknown"] ?
+                    (@{@"response_size_limit":@"回复数据超过限制，未确认送达。如需继续，请手动新发。",
+                       @"raw_input_limit":@"接收数据超过限制，未确认送达。如需继续，请手动新发。",
+                       @"http_error_body_limit":@"服务错误信息超过限制，未确认送达。如需继续，请手动新发。"}[content ?: @""] ?: @"未确认收到回复，不会自动重发。") :
+                    (@{@"authentication":@"回复失败 · 请核对密钥后重试", @"model_unavailable":@"回复失败 · 模型不可用",
                        @"rate_limit":@"回复失败 · 服务限流", @"timeout":@"回复失败 · 超时",
-                       @"disconnected":@"回复失败 · 断连", @"connection_failed":@"回复失败 · 连接失败",
+                       @"disconnected":@"回复失败 · 请检查网络后重试", @"connection_failed":@"回复失败 · 连接失败",
                        @"quota":@"回复失败 · 额度不足", @"server_error":@"回复失败 · 服务错误",
-                       @"unknown_service_error":@"回复失败 · 原因未知"}[content ?: @""] ?: @"回复失败")];
+                       @"grounded_reply_rejected":@"回复未通过核验，可重新发送",
+                       @"empty_reply":@"没有收到回复内容，可重新发送",
+                       @"output_exhausted":@"回复生成达到上限，可重新发送",
+                       @"unknown_service_error":@"回复失败 · 原因未知，可重新发送"}[content ?: @""] ?: @"回复失败")];
+                if ([row[@"state"] isEqual:@"unknown"] && row[@"operation"] && !_archived) {
+                    NSString *title = @"核对并重发原消息";
+                    NSRange range = NSMakeRange(added.length, title.length);
+                    [added appendFormat:@"%@\n", title];
+                    links[[NSValue valueWithRange:range]] = @{@"operation":row[@"operation"], @"retry":@YES};
+                }
+            }
+            if ([kind isEqual:@"terminal"] && [_acceptedID isEqual:row[@"operation"]]) _acceptedID = nil;
             if (added.length > start) ranges[row[@"seq"]] = [NSValue valueWithRange:NSMakeRange(start,added.length-start)];
         }
         _ranges = ranges;
@@ -1385,7 +1733,7 @@ static NSString *failure(NSString *code) {
     else if (_browsing && [r[@"high"] compare:_seq] == NSOrderedDescending) _pageStatus.stringValue = @"有新消息";
     else if (!_focus) _pageStatus.stringValue = @"正在读取…";
     else if (_focus[@"context_generation"] && ![_focus[@"items"] count]) _pageStatus.stringValue = @"新上下文 · 等待下一次发送";
-    else if (![_focus[@"items"] count]) _pageStatus.stringValue = @"暂无已提交记录";
+    else if (![_focus[@"items"] count]) _pageStatus.stringValue = @"还没有消息，试着打个招呼吧";
     else if (!_browsing && _focus[@"context_generation"]) _pageStatus.stringValue =
         [NSString stringWithFormat:@"当前上下文 · 第 %@ 代", _focus[@"context_generation"]];
     else _pageStatus.stringValue = ![_focus[@"older"] isKindOfClass:NSDictionary.class] ?
@@ -1412,7 +1760,8 @@ static NSString *failure(NSString *code) {
     NSDictionary *states = @{@"queued":@"已排队", @"dispatching":@"正在准备回复", @"running":@"正在回复",
                               @"cancelling":@"正在取消回复"};
     _status.stringValue = op ? states[_turnState] ?: @"正在同步" : [r[@"ending_reset_reply"] boolValue] ? @"新边界已生效，正在结束旧回复" : @"已连接";
-    if (!page && (_browsing || (!resetStream && !advances))) return;
+    if (!page && (_browsing || (!resetStream && !advances)))
+        return !_browsing && atEnd && exhausted != [self quotaExhausted];
     NSTextStorage *storage = _history.textStorage;
     NSAssert(!page || [added lengthOfBytesUsingEncoding:NSUTF8StringEncoding] <= HistoryTextBytes,
              @"Two bounded history pages must fit the display budget");
@@ -1422,6 +1771,21 @@ static NSString *failure(NSString *code) {
                             NSForegroundColorAttributeName:NSColor.textColor};
     [storage replaceCharactersInRange:NSMakeRange(_committedLength, storage.length - _committedLength)
                 withAttributedString:[[NSAttributedString alloc] initWithString:added attributes:style]];
+    for (NSValue *tag in tags)
+        [storage addAttributes:@{NSFontAttributeName:[NSFont systemFontOfSize:12],
+            NSForegroundColorAttributeName:NSColor.secondaryLabelColor} range:tag.rangeValue];
+    if (reserve > 0 && storage.length && !op) {
+        NSMutableParagraphStyle *space = [NSMutableParagraphStyle new];
+        space.paragraphSpacing = reserve;
+        [storage addAttribute:NSParagraphStyleAttributeName value:space range:NSMakeRange(storage.length-1,1)];
+    }
+    // Keep local IDs and ledger metadata out of copied rich text.
+    if (page) _receiptLinks = links;
+    for (NSValue *key in links) {
+        [storage addAttribute:NSLinkAttributeName value:NSUUID.UUID.UUIDString range:key.rangeValue];
+        if ([links[key][@"withdraw"] boolValue])
+            [storage addAttribute:NSToolTipAttributeName value:@"停止使用这条记忆，保留原始聊天" range:key.rangeValue];
+    }
     _committedLength = storage.length;
     if (!_browsing && [_seq isEqual:r[@"high"]] && _delta.length)
         [storage replaceCharactersInRange:NSMakeRange(storage.length,0)
@@ -1449,7 +1813,7 @@ static NSString *failure(NSString *code) {
                     [[storage.string substringWithRange:restored] isEqual:selectedText]) [_history setSelectedRange:restored];
             }
             if (NSLocationInRange(visibleIndex,old) && (_browsing || !atEnd)) {
-                NSUInteger position = now.location + visibleIndex - old.location;
+                NSUInteger position = now.location + MIN(visibleIndex - old.location, now.length - 1);
                 NSUInteger target = [layout glyphIndexForCharacterAtIndex:position];
                 CGFloat y = [layout lineFragmentRectForGlyphAtIndex:target effectiveRange:nil].origin.y;
                 CGFloat height = [layout lineFragmentRectForGlyphAtIndex:target effectiveRange:nil].size.height;
@@ -1464,7 +1828,6 @@ static NSString *failure(NSString *code) {
             _restoredY = _history.visibleRect.origin.y;
         }
     }
-    if (jumpLatest || (!_browsing && atEnd)) [_history scrollRangeToVisible:NSMakeRange(storage.length,0)];
     if (located) {
         _locateTarget = nil;
         NSValue *range = _ranges[located[@"seq"]];
@@ -1482,10 +1845,21 @@ static NSString *failure(NSString *code) {
         [self turnChanged:nil];
         [_memory selectSourceAtSequence:located[@"seq"]];
     }
+    return jumpLatest || (!_browsing && atEnd && !located);
+}
+
+- (void)onlyCurrent:(id)sender {
+    if (_busy || !_online || !_scope.count || _input.hasMarkedText) return;
+    [_window makeFirstResponder:_input];
+    NSString *prefix = @"只看本条。";
+    if (![_input.string hasPrefix:prefix])
+        [_input insertText:prefix replacementRange:NSMakeRange(0,0)];
+    [_input setSelectedRange:NSMakeRange(_input.string.length,0)];
+    _notice.stringValue = @"保留「只看本条。」发送，本轮不附历史、记忆或人格。消息仍会保留在会话里。";
 }
 
 - (void)send:(id)sender {
-    if (_busy || !_online || _input.hasMarkedText || !_input.string.length) return;
+    if (_busy || !_online || [self quotaExhausted] || _input.hasMarkedText || !_input.string.length) return;
     if (!_sendID && [_route[@"status"] isEqual:@"unconfigured"]) {
         if ([self persistInput]) _notice.stringValue = @"文字服务未配置，草稿已保留。打开「文字服务…」核对并启用后，再点发送。";
         return;
@@ -1504,16 +1878,20 @@ static NSString *failure(NSString *code) {
     NSMutableDictionary *body = [_scope mutableCopy];
     [body addEntriesFromDictionary:@{@"operation":_sendID, @"text":text}];
     NSUInteger revision = _revision;
+    [self interruptAudio];
+    if (_readReply) _replyToRead = [_sendID copy];
     [self rpc:@"chat_submit" body:body done:^(NSDictionary *r){
         self->_busy = NO;
         if (revision != self->_revision || !self->_window.visible) { [self controls]; return; }
         if ([r[@"submitted"] isEqual:self->_sendID]) {
             if (!self->_editedSinceSend && [self->_input.string isEqual:self->_sendText]) self->_input.string = @"";
+            self->_acceptedID = self->_sendID;
             self->_sendText = self->_sendID = nil;
             self->_notice.stringValue = @"";
             [self persistInput];
         } else {
-            self->_notice.stringValue = [failure(r[@"error"] ?: @"unavailable") stringByAppendingString:@"。草稿已保留，可再次发送。"];
+            self->_replyToRead = nil;
+            self->_notice.stringValue = [failure(r[@"error"] ?: @"unavailable") stringByAppendingString:@"。草稿已保留，正在核对原发送。"];
         }
         [self controls];
         [self refresh];
@@ -1522,6 +1900,7 @@ static NSString *failure(NSString *code) {
 
 - (void)cancel:(id)sender {
     if (!_cancel.enabled || !_operation) return;
+    [self interruptAudio];
     [self clearBasis];
     _busy = YES;
     ++_revision;
@@ -1580,6 +1959,15 @@ static NSString *failure(NSString *code) {
         return;
     }
     if ([action isEqual:@"memory"]) {
+        if ([command[@"memory"] isEqual:@"receipt"]) {
+            [_history.textStorage enumerateAttribute:NSLinkAttributeName inRange:NSMakeRange(0, _history.string.length)
+                options:0 usingBlock:^(id link, NSRange range, BOOL *stop) {
+                if (link && [[self->_history.string substringWithRange:range] isEqual:command[@"label"]]) {
+                    *stop = YES;
+                    [self->_history clickedOnLink:link atIndex:range.location];
+                }
+            }];
+        }
         if ([command[@"memory"] isEqual:@"open"] && _memoryButton.enabled) [_memoryButton performClick:nil];
         evidence(@{@"kind":@"chat_probe", @"action":action, @"memory":[_memory probe:command]});
         return;
@@ -1640,7 +2028,7 @@ static NSString *failure(NSString *code) {
         [_input selectAll:nil];
         [_input insertText:command[@"text"] replacementRange:NSMakeRange(NSNotFound,0)];
     } else {
-        NSDictionary *buttons = @{@"guide":_guideAction, @"reset":_resetContext, @"bind":_bindButton, @"create":_create, @"send":_send,
+        NSDictionary *buttons = @{@"guide":_guideAction, @"reset":_resetContext, @"bind":_bindButton, @"create":_create, @"send":_send, @"onlyCurrent":_onlyCurrent,
                                   @"older":_older, @"newer":_newer, @"latest":_latest, @"retryPage":_retryPage, @"doubleSend":_send, @"cancel":_cancel, @"retry":_retry};
         NSButton *button = buttons[action];
         if (button.enabled) [button performClick:nil];
@@ -1697,7 +2085,7 @@ static NSString *failure(NSString *code) {
         @"committed_bytes":@([[_history.string substringToIndex:_committedLength] lengthOfBytesUsingEncoding:NSUTF8StringEncoding]),
         @"limits":@[@(HistoryPageLimit),@(HistoryRowsPerPage),@(HistoryPageBytes),@(HistoryTextBytes)],
         @"history":probeText, @"draft":_input.string, @"operation":_operation ?: @"",
-        @"scope":_scope ?: @{}, @"seq":_seq ?: @0, @"send_enabled":@(_send.enabled),
+        @"scope":_scope ?: @{}, @"seq":_seq ?: @0, @"send_enabled":@(_send.enabled), @"at_bottom":@([self atHistoryEnd]),
         @"cancel_enabled":@(_cancel.enabled), @"timer":@(_timer.valid),
         @"character_id":_characters.selectedItem.representedObject ?: @"",
         @"character":_characters.titleOfSelectedItem ?: @"", @"conversations":_conversations.itemTitles,

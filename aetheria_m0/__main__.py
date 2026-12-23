@@ -8,6 +8,12 @@ from pathlib import Path
 import sys
 import uuid
 
+if __name__ == "__main__":
+    from .entry import configure, launch
+    if len(sys.argv) == 1 and sys.platform == "darwin":
+        launch()
+    configure()
+
 from . import core
 from .live import read_route
 from .host import Host, SOCKET, secure_root
@@ -19,13 +25,15 @@ from .wire import FRAME, ProtocolError, RequestRejected, receive, send
 TERMINAL = {"completed", "cancelled", "failed", "unknown"}
 
 
-def parser():
+def parser(*, development=False):
     cli = argparse.ArgumentParser(prog="python3 -m aetheria_m0")
     cli.add_argument("--state", type=Path, required=True, help="private directory for a single Host")
     commands = cli.add_subparsers(dest="command", required=True)
     for name in ("start", "_core"):
         start = commands.add_parser(name)
         start.add_argument("--adapter", choices=("mock", "dsh", "live"), required=True)
+        if development:
+            start.add_argument("--metal-preview", type=Path, metavar="PRIVATE_CONFIG")
         start.add_argument("--node", type=Path)
         start.add_argument("--dsh", type=Path)
         start.add_argument("--provider-port", type=int)
@@ -203,10 +211,10 @@ async def main(config):
     print(json.dumps(result, ensure_ascii=False))
 
 
-if __name__ == "__main__":
+def cli(*, development=False):
     os.umask(0o077)
     try:
-        asyncio.run(main(parser().parse_args()))
+        asyncio.run(main(parser(development=development).parse_args()))
     except ProtocolError as exc:
         core.diagnostic(str(exc))
         sys.exit(1)
@@ -216,3 +224,7 @@ if __name__ == "__main__":
     except Exception:
         core.diagnostic("local_runtime_failed")
         sys.exit(1)
+
+
+if __name__ == "__main__":
+    cli()

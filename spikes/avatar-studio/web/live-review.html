@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src data:; connect-src data:; img-src data:; style-src 'unsafe-inline'; base-uri 'none'">
+<title>实时互动 · Avatar Studio</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#10171e;color:#f2f4ef;font:15px/1.6 system-ui,sans-serif}
+main{margin:auto;max-width:1160px;padding:3vh 22px;display:grid;grid-template-columns:1fr 350px;gap:32px}
+canvas{display:block;width:100%;height:93vh;object-fit:contain;background:#161e24;touch-action:none;border-radius:16px;cursor:crosshair}
+aside{align-self:center}small{color:#92edc5;letter-spacing:.14em;font-weight:650}h1{font-size:32px;margin:5px 0 18px}
+button,select{font:inherit;color:inherit;background:#253440;border:1px solid #50616d;border-radius:8px;padding:8px 12px;cursor:pointer}
+select{width:100%;margin:4px 0 12px}button:hover{border-color:#92edc5}button:disabled{opacity:.5}
+section{padding:16px;background:#19242d;border-radius:12px;margin:16px 0;font-variant-numeric:tabular-nums}
+#status{color:#92edc5}#status.warn{color:#ffc087}p,label,#bindings{color:#c2cdd7}nav{display:flex;gap:10px;flex-wrap:wrap}
+@media(max-width:780px){main{display:block;padding:12px}canvas{height:51vh}aside{margin:16px auto;max-width:500px}h1{font-size:24px}}
+</style>
+<main>
+<canvas id="stage" aria-label="移动指针注视，按住角色拖动"></canvas>
+<aside>
+<small>AVATAR STUDIO　 /　 LIVE</small>
+<h1>实时注视与触碰</h1>
+<label>角色与夹具<select id="model"></select></label>
+<label><input type="checkbox" id="research"> 实验范围</label>　　
+<label><input type="checkbox" id="dark" checked> 深色背景</label>
+<section><strong id="status" role="status">载入中…</strong><div id="binding"></div><div id="bindings"></div></section>
+<p>在画布内左右移动。按住角色拖动，松开后观察恢复。连续点按可重新接管。短按会保留一次回应。</p>
+<nav><button id="left">看左</button><button id="touch">轻触</button><button id="right">看右</button><button id="cancel">释放</button></nav>
+<p>只响应本页输入。实验范围使用已有绑定。安全检查失败时停止显示新帧。</p>
+<nav><button id="reset">重新开始</button><button id="save">导出记录</button></nav>
+</aside></main>
+<script type="application/json" id="items">@items@</script>
+<script type="module" src="@code@"></script>
+</html>

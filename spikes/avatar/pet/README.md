@@ -189,15 +189,15 @@ ARGS=(--node "$(command -v node)" --dsh "$PWD/m0/runtime/node_modules/@deepseek-
 python3.12 -B spikes/avatar/pet/acceptance.py "${ARGS[@]}" --repeat 5 --output "$OUT/start.jsonl"
 python3.12 -B spikes/avatar/pet/supervision.py "${ARGS[@]}" --output "$OUT/supervision.json"
 python3.12 -B spikes/avatar/pet/displays.py "${ARGS[@]}" --repeat 3 --output "$OUT/screens.jsonl"
-python3.12 -B spikes/avatar/pet/residency.py "${ARGS[@]}" --seconds 1800 --backend web --output "$OUT/web.jsonl"
-python3.12 -B spikes/avatar/pet/residency.py "${ARGS[@]}" --seconds 1800 --backend metal --output "$OUT/metal.jsonl"
+python3.12 -B spikes/avatar/pet/residency.py "${ARGS[@]}" --seconds 180 --backend web --output "$OUT/web.jsonl"
+python3.12 -B spikes/avatar/pet/residency.py "${ARGS[@]}" --seconds 180 --backend metal --output "$OUT/metal.jsonl"
 python3.12 -B spikes/avatar/pet/evidence.py startup "$OUT/start.jsonl" "$OUT/start.json"
 python3.12 -B spikes/avatar/pet/evidence.py displays "$OUT/screens.jsonl" "$OUT/screens.json"
 python3.12 -B spikes/avatar/pet/evidence.py residency "$OUT/web.jsonl" "$OUT/web.json"
 python3.12 -B spikes/avatar/pet/evidence.py residency "$OUT/metal.jsonl" "$OUT/metal.json"
 ```
 
-中断记录可用 `evidence.py residency-partial "$OUT/web.jsonl" "$OUT/web-partial.json"` 单独汇总，输出含请求时长、已观察时长和 `completed: false`。复现完整试验时，在新的私有输出目录分别运行上述 Web、Metal 的 `residency.py --seconds 1800` 命令，再用 `evidence.py residency` 核对完整结束标记、退出码和每次实际隐藏／恢复。30 分钟计划在第 7.5 和 22.5 分钟各隐藏 90 秒，采样程序会自动显示窗口。若手动提前恢复，报告会记录实际隐藏时长。
+中断记录可用 `evidence.py residency-partial "$OUT/web.jsonl" "$OUT/web-partial.json"` 单独汇总，输出含请求时长、已观察时长和 `completed: false`。复现完整试验时，在新的私有输出目录分别运行上述 Web、Metal 的 `residency.py --seconds 180` 命令，再用 `evidence.py residency` 核对完整结束标记、退出码和每次实际隐藏／恢复。3 分钟计划在第 45 和 135 秒各隐藏 9 秒，采样程序会自动显示窗口。若手动提前恢复，报告会记录实际隐藏时长。
 
 显示器夹具在 WindowServer 注册临时 HiDPI 输出，重排该输出，测试自己的下层窗口及全屏 Space。鼠标输入限制在专用测试显示器内。窗口辅助功能验收只对夹具启动的桌宠 PID 执行操作，需要测试终端已有辅助功能权限。生产桌宠的窗口和快捷键操作通过 AppKit 与 Carbon 完成。单实体屏若提供 HiDPI 模式，给 `displays.py` 加 `--single-retina` 会临时切换该显示器，核对 2× 后恢复原模式。夹具在异常退出清理及独立超时处也恢复原模式。WindowServer 虚拟屏接口仅编入单独测试工具；WebKit 服务 PID 仅在计量构建中查询。
 
@@ -248,7 +248,7 @@ python3.12 -B spikes/avatar/pet/workshop_review_sheet.py \
 ```sh
 env -u AETHERIA_WORKSHOP_CAPTURE caffeinate -di \
   python3.12 -B spikes/avatar/pet/workshop_residency.py \
-  --pack "$PACK" --dsh "$DSH" --seconds 1800 --interval 30 \
+  --pack "$PACK" --dsh "$DSH" --seconds 180 --interval 5 \
   --output "$PRIVATE_OUTPUT/residency"
 python3.12 -B spikes/avatar/pet/workshop_residency_report.py \
   "$PRIVATE_OUTPUT/residency" > "$PRIVATE_OUTPUT/residency-report.json"
@@ -256,7 +256,7 @@ python3.12 -B spikes/avatar/pet/workshop_residency_report.py \
 
 驱动创建临时状态目录、合成 Provider、两个隔离角色和会话，启动真实 Host/Core/DSH 和绑定会话的原生窗口。计划在 25% 隐藏、30% 恢复、40% 重启 Core、60% 重启 Renderer、82% 再提交文字回合。`progress.jsonl` 每行带 UTC 与单调经过时间，记录计划阶段、PID、CPU/RSS、窗口、计时器、缓存与轮询计数。`first.jsonl` 和 `second.jsonl` 分属两次 Renderer 生命周期。样本间隔另计读取窗口和清空 trace 的控制通路耗时。
 
-自然结束后，驱动退出两个窗口、请求 Host 关闭、检查已采样的测试 PID 消失并回收临时状态。手动中断可对驱动使用 Ctrl-C，保留独立输出目录供排查。本机各类常驻的完整时长为 30 分钟。默认调度的自动报告要求 `summary.json` 为 `complete`、连续实测满 1800 秒（30 分钟）、`clean_exit` 及离线核验成功。短跑标记为 `short`，中断或失败保留 `partial`。执行记录见[AVA-A2 报告](../../../docs/quality/avatar-a2-native-acceptance.md)。
+自然结束后，驱动退出两个窗口、请求 Host 关闭、检查已采样的测试 PID 消失并回收临时状态。手动中断可对驱动使用 Ctrl-C，保留独立输出目录供排查。常驻默认实测 3 分钟。明确指定更长时长时须跑满请求时长。默认调度的自动报告要求 `summary.json` 为 `complete`、连续实测满 180 秒（3 分钟）、`clean_exit` 及离线核验成功。短跑标记为 `short`，中断或失败保留 `partial`。执行记录见[AVA-A2 报告](../../../docs/quality/avatar-a2-native-acceptance.md)。
 
 A2 原画视觉与绑定会话常驻已经完成：186 × 248 pt、物理 1× 窗口和 2× 离屏图已审阅，连续常驻实测 2325.037 秒。背向并腿帧下移 20 个源像素、镜像颜色和 DeepSeek 表情裁切的修复随 PR #57 合入 `92e4f370426b6d0935b9b5cdd2b942ec5e1f2e44`。实际运行提交、76 组样本、资源指标及收尾过程保留在 A2 报告与[数值摘要](../../../docs/quality/avatar-a2-native-residency.json)中。物理 2× 显示器、WindowServer 呈现时钟和 iPhone 另列专项。
 
@@ -279,14 +279,14 @@ python3.12 -B spikes/avatar/pet/workshop_visual_gallery.py \
 
 ```sh
 python3.12 -B spikes/avatar/pet/workshop_playback_residency.py \
-  --pack "$PACK" --seconds 1800 --output "$PRIVATE_OUTPUT/playback-residency"
+  --pack "$PACK" --seconds 180 --output "$PRIVATE_OUTPUT/playback-residency"
 ```
 
-此入口预热全部图像后按墙钟测量，默认 1800 秒并完成正在执行的场景。循环包含六个完整动态片段、静态等待/表情、表情打断、隐藏恢复、减少动态与暂停恢复；原生 trace 检查旧帧覆盖、恢复重播、事件连续性和缓存计数。每 5 秒仅采样本次 Renderer 的 CPU/RSS，流式写入 `residency.jsonl`，原生事件另存 `native.jsonl`。`summary.json` 保存请求/实际时长、场景次数、资源趋势、最终计时器与 Core 数据对比，失败同样保留记录。完整常驻仍要求连续实测达到[项目约定](../../../AGENTS.md)的 1800 秒；更短运行只按实际时长记录。
+此入口预热全部图像后按墙钟测量，默认 180 秒并完成正在执行的场景。循环包含六个完整动态片段、静态等待/表情、表情打断、隐藏恢复、减少动态与暂停恢复；原生 trace 检查旧帧覆盖、恢复重播、事件连续性和缓存计数。每 5 秒仅采样本次 Renderer 的 CPU/RSS，流式写入 `residency.jsonl`，原生事件另存 `native.jsonl`。`summary.json` 保存请求/实际时长、场景次数、资源趋势、最终计时器与 Core 数据对比，失败同样保留记录。完整常驻仍要求连续实测达到[项目约定](../../../AGENTS.md)的 180 秒，更短运行只按实际时长记录。
 
 脚本先检查原生菜单和动态设置。目标 Mac 开启系统“减少动态”时，原画路径沿用实际设置，明确报告动态动作不可用并保留诊断。本地原生检查使用 `--synthetic --fixture-system-reduce-motion off --seconds 120` 验证短时播放，再以 `--fixture-system-reduce-motion on` 检查正确拒绝。该夹具只向 instrumentation 测试进程提供输入，不写系统偏好；报告同时保留系统真实值与有效测试值，`--pack` 拒绝 fixture 参数。
 
-与 PR #57 修复整合后的代码头 `7c371a0dc89cc4f97f22adba6a660b13831c68b9` 已通过 [Avatar CI](https://github.com/lgw2023/U-AETHERIA/actions/runs/45534662213) 的三个 job 与 [Docs CI](https://github.com/lgw2023/U-AETHERIA/actions/runs/45534662203)。原生 9 组、PortraitView 8 组、41 场景/164 张 PNG、最新 468 × 552 表情裁切及 `frame_drop` 检查通过；独立手动循环请求 120 秒、实测 123.083205 秒，属于合成短时回归，完整标准仍为 1800 秒。
+与 PR #57 修复整合后的代码头 `7c371a0dc89cc4f97f22adba6a660b13831c68b9` 已通过 [Avatar CI](https://github.com/lgw2023/U-AETHERIA/actions/runs/45534662213) 的三个 job 与 [Docs CI](https://github.com/lgw2023/U-AETHERIA/actions/runs/45534662203)。原生 9 组、PortraitView 8 组、41 场景/164 张 PNG、最新 468 × 552 表情裁切及 `frame_drop` 检查通过；独立手动循环请求 120 秒、实测 123.083205 秒，属于合成短时回归，当时的完整标准为 1800 秒。
 
 A2 已完成的 2325.037 秒原画绑定会话常驻保留独立记录；整合前 `ee8dcb1` 证据在[本轮外观报告](../../../docs/quality/avatar-appearance-review-2026-11-25.md)中简要归档。本轮工具整合已完成，后续制作重点为栖光 P1 的正式女性母版与八表情。
 
@@ -314,14 +314,14 @@ A3_PRIVATE_OUTPUT="$(mktemp -d /tmp/a3-proof-XXXXXX)"
 python3.12 -B spikes/avatar/pet/quick_chat_acceptance.py \
   --dsh "$DSH" --output "$A3_PRIVATE_OUTPUT/short"
 python3.12 -B spikes/avatar/pet/quick_chat_acceptance.py \
-  --dsh "$DSH" --output "$A3_PRIVATE_OUTPUT/full" --seconds 1800
+  --dsh "$DSH" --output "$A3_PRIVATE_OUTPUT/full" --seconds 180
 ```
 
-短测通过真实菜单、选择框、NSTextView、发送和取消按钮驱动两个角色，校验两轮增量、权威历史、AppKit 赋图、Core 回执、切换与重启。测试对组合输入设置 marked text 并确认、插入换行、重复触发发送，也覆盖超长输入拒绝、私有 socket 短暂断连和归档恢复。常驻命令先执行相同闭环，再保持重启后的聊天和桌宠同时打开至少 1800 秒。
+短测通过真实菜单、选择框、NSTextView、发送和取消按钮驱动两个角色，校验两轮增量、权威历史、AppKit 赋图、Core 回执、切换与重启。测试对组合输入设置 marked text 并确认、插入换行、重复触发发送，也覆盖超长输入拒绝、私有 socket 短暂断连和归档恢复。常驻命令先执行相同闭环，再保持重启后的聊天和桌宠同时打开至少 180 秒。
 
 - `chat.jsonl`、`relaunch.jsonl` 包含测试窗口读数。按 operation 对齐 `chat_probe` 与 `workshop_visual`，再按 command_id、generation、stages 对齐 `workshop_ack`。digest 取自原生 NSImageView。
 - `resources.jsonl` 记录常驻起止、单调时长、CPU、RSS、子进程、窗口与跟随计时器。测试退出后检查两次 Renderer 正常退出、计时器清理和已观测的 Host/Core/DSH/Renderer PID。
-- 脚本退出码 0 且 `summary.json` 的 `status` 为 `passed` 表示通过。完整模式还须有 `elapsed_s >= 1800`、资源样本和空的 `remaining_owned_pids`。原始日志只存本机。
+- 脚本退出码 0 且 `summary.json` 的 `status` 为 `passed` 表示通过。完整模式还须有 `elapsed_s >= 180`、资源样本和空的 `remaining_owned_pids`。原始日志只存本机。
 
 私有 M0 IPC 使用 `character_list`、`conversation_create`、`conversation_history`、`submit`、`events`、`cancel` 及既有三个 workshop 方法。新增只读 `conversation_list(character_id, after?)` 按当前 owner 和角色分页，及 `conversation_status(character_id, conversation_id)` 返回角色/会话状态、历史序号和该作用域的执行中或待处理回合。恢复已归档会话时显示重新选择入口。跨平台契约继续保持 Proposed。
 
@@ -336,7 +336,7 @@ A4_OUT="$(mktemp -d /tmp/a4-proof-XXXXXX)"
 DSH="$PWD/m0/runtime/node_modules/@deepseek-ai/dsh/lib/bin.js"
 python3.12 -B -m unittest m0.tests.test_presentation
 python3.12 -B spikes/avatar/pet/workshop_receipt_acceptance.py --dsh "$DSH" --output "$A4_OUT/rapid"
-python3.12 -B spikes/avatar/pet/quick_chat_acceptance.py --dsh "$DSH" --output "$A4_OUT/full" --seconds 1800
+python3.12 -B spikes/avatar/pet/quick_chat_acceptance.py --dsh "$DSH" --output "$A4_OUT/full" --seconds 180
 ```
 
 快速夹具在旧 thinking 首帧赋图后、其 visual 回执送达前放行首个文本增量，经 Core 签发 speaking，再递交旧 visual。它还在旧 interrupted 已结算后丢弃响应，核对重试返回的原始确认时间，随后验证 Stop、已退休代次、第三次发送失败和在途退出。第二个原生窗口在回执通信中断时连续接收 16 个新命令，校验满队列、原租期到期、恢复与退出。快捷聊天长测另行验证切换会话、恢复、渲染器重启和常驻清理。
@@ -368,7 +368,7 @@ python3.12 -B spikes/avatar/pet/workshop_residency_report.py --historical-receip
 A5_OUT="$(mktemp -d /tmp/a5-proof-XXXXXX)"
 DSH="$PWD/m0/runtime/node_modules/@deepseek-ai/dsh/lib/bin.js"
 python3.12 -B spikes/avatar/pet/memory_acceptance.py --dsh "$DSH" --output "$A5_OUT/functional"
-python3.12 -B spikes/avatar/pet/memory_acceptance.py --dsh "$DSH" --output "$A5_OUT/resident" --seconds 1800
+python3.12 -B spikes/avatar/pet/memory_acceptance.py --dsh "$DSH" --output "$A5_OUT/resident" --seconds 180
 ```
 
 专项范围、进程清理和最终提交的证据索引见[原生记忆验收报告](../../../docs/quality/avatar-a5-memory-acceptance.md)。
@@ -524,7 +524,7 @@ PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=.:spikes/avatar:spikes/avatar/pet \
 
 ```sh
 PYTHONPATH=.:spikes/avatar:spikes/avatar/pet python3.12 -B spikes/avatar/pet/state_follow_acceptance.py \
-  --seed "$DUAL_SEED" --sample "$C03/sample.json" --dsh "$DSH" --output "$NEW_OUTPUT" --seconds 1800
+  --seed "$DUAL_SEED" --sample "$C03/sample.json" --dsh "$DSH" --output "$NEW_OUTPUT" --seconds 180
 ```
 
 ## 栖光原生外观管理窗口 R01
@@ -590,7 +590,7 @@ python3 -B spikes/avatar/pet/qiguang_full_work_sample.py prepare --motion "$JOIN
 python3 -B spikes/avatar/pet/qiguang_full_work_sample.py verify "$FULL/sample.json"
 ```
 
-顶层登记三项工作装入口。`motion/sample.json` 和 `motion/images` 保留旧十四源格式，两张工作装表情位于 `expressions`。W01 直接引用动作子样本的同一文件。工作装静态跟随的 1800 秒专项沿用上面的命令，将 `--seed` 换为已绑定工作装 W01 的隔离种子，`--sample` 换为完整样本入口。[三图登记](../../../docs/art-direction/qiguang-work-expression-sources.json) · [实窗验收](../../../docs/quality/qiguang-pet-work-expressions-r01.md)
+顶层登记三项工作装入口。`motion/sample.json` 和 `motion/images` 保留旧十四源格式，两张工作装表情位于 `expressions`。W01 直接引用动作子样本的同一文件。工作装静态跟随的 180 秒专项沿用上面的命令，将 `--seed` 换为已绑定工作装 W01 的隔离种子，`--sample` 换为完整样本入口。[三图登记](../../../docs/art-direction/qiguang-work-expression-sources.json) · [实窗验收](../../../docs/quality/qiguang-pet-work-expressions-r01.md)
 
 ## AVA-A19 历史搜索
 

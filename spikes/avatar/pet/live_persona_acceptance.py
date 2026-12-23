@@ -14,6 +14,7 @@ import time
 from unittest.mock import patch
 from uuid import uuid4
 
+from evidence import FULL_RESIDENCY_SECONDS
 from aetheria_m0.live import PERSONA_CATEGORIES, read_route
 from context_preview_acceptance import save, select_turn, user_turn
 from context_preview_residency import audit, visible
@@ -65,7 +66,7 @@ def native(opts, core, out, *, synthetic=False, endpoint=None, categories=None, 
         if synthetic:
             args.provider_port = endpoint.server_port
         elif categories is not None:
-            cfg = configure(core, endpoint, calls=24, categories=categories, model="a12-fixture")
+            cfg = configure(core, endpoint, calls=24, categories=categories, model="deepseek-flash")
             stack.enter_context(patch.dict(os.environ, {cfg["credential_ref"]: endpoint.key}))
         credentials = {}
         if host_credentials is not None:
@@ -174,7 +175,7 @@ def residency(opts, core, out, endpoint):
                 time.sleep(min(remaining, 30))
             rec.log("measurement_end", elapsed_s=time.monotonic()-rec.started,
                     persona_basis_reads=baseline["turn_persona_context"], idle_basis_reads=0, basis_traffic=traffic)
-    result = audit(out) if opts.seconds >= 1800 else {}
+    result = audit(out) if opts.seconds >= FULL_RESIDENCY_SECONDS else {}
     samples = [r for r in map(json.loads, (out/"resources.jsonl").read_text().splitlines()) if r["kind"] == "sample"]
     cache = {(r["cached_images"], r["expression_images"]) for r in samples}
     assert len(cache) == 1
@@ -204,5 +205,5 @@ if __name__ == "__main__":
     cli.add_argument("--core", required=True, type=Path)
     cli.add_argument("--output", required=True, type=Path)
     cli.add_argument("--dsh", required=True, type=Path)
-    cli.add_argument("--seconds", type=int, default=1800)
+    cli.add_argument("--seconds", type=int, default=FULL_RESIDENCY_SECONDS)
     run(cli.parse_args())

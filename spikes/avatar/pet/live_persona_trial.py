@@ -152,7 +152,7 @@ def matrix(opts, core, out, endpoint):
                 evidence = ipc(core, "turn_persona_context", **old_scope, operation=turn["operation"], turn_id=turn["turn_id"])
                 assert evidence["route"]["grant"] == old_grant and evidence["persona_enabled"] == was_on
                 assert all(row == {"field": row["field"], "status": "unavailable"} for row in evidence["items"])
-            enabled = inspect(pet, lambda r: "可发送" in r["mode"] or "已完成文字回合" in r["mode"])["mode"]
+            enabled = inspect(pet, lambda r: "可发送" in r["mode"] or "回复完成" in r["mode"])["mode"]
             assert ("角色记忆已启用" in enabled) == route.memory_enabled
             assert ("角色人格已启用" in enabled) == route.persona_enabled
             expected = [dict(field="habit", **MANUAL), GROWTH] if route.persona_enabled else []

@@ -9,7 +9,9 @@ import re
 import ssl
 from urllib.parse import urlsplit
 
+from .model_policy import permitted
 from .identity import Rejected
+from .gateway_transport import current_transport
 
 from .discovery_credentials import CONFIG, PROVIDERS, managed_mode, managed_record, model_for, read_config
 from .discovery_credentials import target, valid_key
@@ -96,10 +98,18 @@ def binding(state):
         raise Rejected("memory_api_unconfigured") from None
 
 
+REVIEW_EFFORT = "low"
+
+
 def payload(plan, instruction, source):
+    # V3 requires Messages streaming through ModelGateway, never this JSON transport.
+    from .memory_extraction_v3 import SCHEMA
+    if not permitted(plan) or plan.get("discovery_rules") == SCHEMA:
+        raise Rejected("authorization_changed")
     messages = [{"role": "system", "content": instruction}, {"role": "user", "content": source}]
     if plan["provider"] == "openai":
-        return dict(model=plan["model"], input=messages, store=False, reasoning={"effort": "high"},
+        return dict(model=plan["model"], input=messages, store=False,
+                    reasoning={"effort": REVIEW_EFFORT},
                     text={"format": {"type": "json_object"}}, max_output_tokens=plan["max_tokens"])
     return dict(model=plan["model"], messages=messages, stream=False, temperature=0,
                 max_tokens=plan["max_tokens"], enable_thinking=True, response_format={"type": "json_object"})
@@ -136,6 +146,7 @@ class BufferedReply:
 
 
 async def infer(plan, instruction, source, before_send):
+    transport = current_transport.get()
     key = key_for(plan)
     if not re.fullmatch(r"[!-~]+", key):
         raise Rejected("memory_api_unconfigured")
@@ -143,29 +154,45 @@ async def infer(plan, instruction, source, before_send):
     body = json.dumps(payload(plan, instruction, source), ensure_ascii=False).encode()
     try:
         async with asyncio.timeout(120):
-            reader, writer = await asyncio.open_connection(url.hostname, 443, ssl=ssl.create_default_context())
-            try:
-                headers = (f"POST {url.path} HTTP/1.1\r\nHost: {url.hostname}\r\nAuthorization: Bearer {key}\r\n"
-                           f"Content-Type: application/json\r\nContent-Length: {len(body)}\r\nConnection: close\r\n\r\n")
-                # No await between the final SQLite permission check and the write.
-                before_send()
-                writer.write(headers.encode("ascii") + body)
-                await writer.drain()
-                raw = bytearray()
-                while chunk := await reader.read(16384):
-                    raw.extend(chunk)
-                    if len(raw) > REPLY_LIMIT:
-                        raise ValueError
-                with http.client.HTTPResponse(BufferedReply(raw)) as reply:
-                    reply.begin()
-                    if reply.status != 200:
-                        raise Rejected("memory_api_unavailable")
-                    return result_text(plan["provider"], json.loads(reply.read()))
-            finally:
-                writer.close()
+            if transport:
+                def admit():
+                    if key_for(plan) != key:
+                        raise Rejected("authorization_changed")
+                    before_send()
+                raw = await transport.post(plan["messages_url"], plan, {"Authorization": f"Bearer {key}"},
+                                           body, admit, REPLY_LIMIT)
+            else:
+                reader, writer = await asyncio.open_connection(url.hostname, 443, ssl=ssl.create_default_context())
+                try:
+                    headers = (f"POST {url.path} HTTP/1.1\r\nHost: {url.hostname}\r\nAuthorization: Bearer {key}\r\n"
+                               f"Content-Type: application/json\r\nContent-Length: {len(body)}\r\nConnection: close\r\n\r\n")
+                    # No await between the final SQLite permission check and the write.
+                    before_send()
+                    writer.write(headers.encode("ascii") + body)
+                    await writer.drain()
+                    raw = bytearray()
+                    while chunk := await reader.read(16384):
+                        raw.extend(chunk)
+                        if len(raw) > REPLY_LIMIT:
+                            raise ValueError
+                    with http.client.HTTPResponse(BufferedReply(raw)) as reply:
+                        reply.begin()
+                        if reply.status != 200:
+                            raise Rejected("memory_api_unavailable")
+                        raw = reply.read()
+                finally:
+                    writer.close()
+            data = json.loads(raw)
+            if data.get("model") != plan["model"]:
+                raise ValueError
+            if plan["provider"] == "openai":
+                if (data.get("store") is not False
+                        or data.get("reasoning", {}).get("effort") != REVIEW_EFFORT):
+                    raise ValueError
+            return result_text(plan["provider"], data)
     except TimeoutError:
         raise Rejected("memory_api_timeout") from None
     except OSError:
         raise Rejected("memory_api_unavailable") from None
-    except (http.client.HTTPException, UnicodeError, ValueError, TypeError, KeyError, AttributeError, RecursionError):
+    except (EOFError, asyncio.LimitOverrunError, http.client.HTTPException, UnicodeError, ValueError, TypeError, KeyError, AttributeError, RecursionError):
         raise Rejected("memory_api_invalid_output") from None

@@ -1,0 +1,96 @@
+--- StageH6.swift
++++ StageH6.swift
+@@ -24 +24 @@
+-    private let stream: MTLBuffer
++    private var skin: [SIMD2<Float>]
+@@ -26 +26 @@
+-    private var meshKey, faceKey: Pose?
++    private var faceKey: Pose?
+@@ -31 +30,0 @@
+-        meshKey = nil
+@@ -51,4 +50,8 @@
+-        guard let vertices = gpu.makeBuffer(length:rig.bind.count*16,options:.storageModeShared)
+-            else { throw Failure("vertex pool") }
+-        stream = vertices
+-        let file = dir.appendingPathComponent("H6.metal")
++        let pins = ["neck","head","starL","crown","dropL","root","chest",
++                    "shoulderL","lockL","browL","eyeL","shoulderR","lockR","browR","eyeR","ribbonL"]
++        try require(Rig.columns == 144 && Rig.rows == 192 && rig.size == SIMD2(1152,1536),"lattice")
++        skin = try pins.map { key in
++            guard let p = package.stage.anchors[key], p.count == 2 else { throw Failure("skin pin") }
++            return SIMD2(Float(p[0]),Float(p[1]))
++        } + Array(repeating:.zero,count:6)
++        let file = (Bundle.main.resourceURL ?? dir).appendingPathComponent("H6.metal")
+@@ -64 +67 @@
+-            d.vertexFunction = lib.makeFunction(name:"skinVertex")
++            d.vertexFunction = lib.makeFunction(name:"welded7")
+@@ -72 +75 @@
+-        var total = rig.index.allocatedSize + vertices.allocatedSize
++        var total = rig.index.allocatedSize
+@@ -189,30 +192,2 @@
+-    // E05/E11 move only vertically. With shoulders and all rotations at
+-    // zero, Rig.vertices reduces to these two signed binding coefficients.
+-    // Write directly to the fenced stream without a temporary vertex array.
+-    private func updateMesh(_ pose: Pose) {
+-        if pose == Pose(breath:pose.breath,nod:pose.nod) {
+-            let out = stream.contents().assumingMemoryBound(to:Rig.Vertex.self)
+-            let lift = -6 * Float(pose.breath), nod = 4 * Float(pose.nod)
+-            for (i,v) in rig.bind.enumerated() {
+-                let dy = v.body.y*lift + v.body.w*nod
+-                out[i] = Rig.Vertex(v.p.x,v.p.y+dy,v.p.x,v.p.y)
+-            }
+-        } else {
+-            rig.vertices(pose).withUnsafeBytes { bytes in
+-                stream.contents().copyMemory(from:bytes.baseAddress!,byteCount:bytes.count)
+-            }
+-        }
+-    }
+-
+-    func checkVerticalMesh() throws {
+-        defer { discard() }
+-        for pose in [Pose(),Pose(breath:0.16),Pose(nod:-0.045),Pose(breath:-0.1,nod:0.03)] {
+-            updateMesh(pose)
+-            let expected = rig.vertices(pose)
+-            let actual = stream.contents().assumingMemoryBound(to:Rig.Vertex.self)
+-            try require(expected.indices.allSatisfy { actual[$0] == expected[$0] },"vertical mesh")
+-        }
+-    }
+-
+-    // Exactly one writer. The caller fences against completion before reusing
+-    // the stream or the single composition surface.
++    // Each command owns a snapshot of its pose. Composition is ordered on
++    // one tracked queue, so no CPU stream or spare is needed.
+@@ -220 +195 @@
+-                _ affect: Affect, audit: Bool) throws {
++                _ affect: Affect, audit: Bool, extra: ((MTLRenderCommandEncoder)->Void)? = nil) throws {
+@@ -222,7 +197,6 @@
+-        var geometry = pose
+-        geometry.x = 0; geometry.y = 0; geometry.blink = 0; geometry.mouth = 0; geometry.smile = 0
+-        if meshKey != geometry {
+-            updateMesh(geometry)
+-            meshKey = geometry
+-            meshWrites += 1
+-        }
++        skin[16] = SIMD2(Float(pose.breath),Float(pose.shoulders))
++        skin[17] = SIMD2(Float(pose.nod),Float(pose.brow))
++        skin[18] = SIMD2(Float(pose.head),Float(pose.hair))
++        skin[19] = SIMD2(Float(pose.locks),Float(pose.rear))
++        skin[20] = SIMD2(Float(pose.pendant),Float(pose.ribbon))
++        skin[21] = skin[15]
+@@ -238,0 +213 @@
++        pass.colorAttachments[0].clearColor = MTLClearColorMake(0,0,0,0)
+@@ -246 +221 @@
+-        draw.setVertexBuffer(stream,offset:0,index:1)
++        skin.withUnsafeBytes { draw.setVertexBytes($0.baseAddress!,length:$0.count,index:1) }
+@@ -250,0 +226 @@
++        extra?(draw)
+@@ -277 +253 @@
+-        let cache = painted && (affect.plate > 0 || affect == Affect())
++        let cache = painted && (affect.plate > 0 || affect == Affect() || pose.mouth > 0)
+@@ -344 +320 @@
+-                paint("s"+Painted.speech[slot],1,"mouth")
++                paint("s"+Painted.speech[slot],pose.mouth,"mouth")
+@@ -349 +325,2 @@
+-        if !cache && affect != Affect() {
++        if affect.plate == 0 && (affect.squeeze != 0 || affect.crescent != 0 || affect.left != 0 ||
++            affect.right != 0 || affect.inner != 0 || affect.corners != 0 || affect.blush != 0) {

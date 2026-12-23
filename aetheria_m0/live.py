@@ -8,8 +8,10 @@ import re
 import sqlite3
 from urllib.parse import urlsplit
 
+from .model_policy import FLASH
 from .credential_binding import BINDING, available, database_scope
 from .wire import ProtocolError
+from .schema_v2 import NATURAL_CHAT
 
 BASE_CATEGORIES = ["current_input", "character_identity", "recent_conversation_text"]
 CATEGORIES = BASE_CATEGORIES
@@ -18,17 +20,28 @@ MEMORY_CATEGORIES = [*BASE_CATEGORIES, MEMORY_CATEGORY]
 PERSONA_CATEGORY = "approved_character_persona"
 PERSONA_CATEGORIES = [*BASE_CATEGORIES, PERSONA_CATEGORY]
 COMBINED_CATEGORIES = [*MEMORY_CATEGORIES, PERSONA_CATEGORY]
-VALID_CATEGORIES = (BASE_CATEGORIES, MEMORY_CATEGORIES, PERSONA_CATEGORIES, COMBINED_CATEGORIES)
+STYLE_CATEGORY = "current_emotion_style"
+COGNITIVE_CATEGORIES = (MEMORY_CATEGORIES, PERSONA_CATEGORIES, COMBINED_CATEGORIES)
+STYLE_ROUTES = tuple([*categories, STYLE_CATEGORY] for categories in COGNITIVE_CATEGORIES)
+VALID_CATEGORIES = (BASE_CATEGORIES, *COGNITIVE_CATEGORIES, *STYLE_ROUTES)
 FIELDS = {"version", "service", "endpoint", "provider", "model", "credential_ref",
           "data_categories", "max_calls", "max_output_tokens", "enabled", "approved_scope"}
 
 
 def route_memory_enabled(route):
-    return bool(isinstance(route, dict) and route.get("data_categories") in (MEMORY_CATEGORIES, COMBINED_CATEGORIES))
+    return (isinstance(route, dict) and route.get("data_categories") in VALID_CATEGORIES
+            and MEMORY_CATEGORY in route["data_categories"])
 
 
 def route_persona_enabled(route):
-    return isinstance(route, dict) and route.get("data_categories") in (PERSONA_CATEGORIES, COMBINED_CATEGORIES)
+    return (isinstance(route, dict) and route.get("data_categories") in VALID_CATEGORIES
+            and PERSONA_CATEGORY in route["data_categories"])
+
+
+def style_grant(public, grant):
+    return (public.get("data_categories") in STYLE_ROUTES and public.get("version") == 2
+            and public.get("reply_schema") == NATURAL_CHAT
+            and sha256(json.dumps(public, sort_keys=True).encode()).hexdigest() == grant)
 
 
 @dataclass(frozen=True)
@@ -97,14 +110,51 @@ def read_route(directory):
             scope = database_scope(directory)
         except (OSError, sqlite3.Error):
             pass  # Missing or replaced identity cannot use a loaded item.
-    return parse_route(raw, scope)
+    route = parse_route(raw, scope)
+    # Older unnamed grants selected the reply protocol via a process flag.
+    if route.public and route.public.get("reply_schema") != NATURAL_CHAT and route.state != "disabled":
+        return LiveRoute(route.public, route.grant, route.revision, "natural_chat_required")
+    return route
+
+
+# A new grant binds the effective token ceiling and generation controls.
+# V1 approvals and their 2048-token limit never inherit these defaults.
+FLASH_MAX_OUTPUT = 384 * 1024
 
 
 def parse_route(raw, scope=None):
     revision = sha256(raw).hexdigest()
     try:
         data = json.loads(raw)
-        if not isinstance(data, dict) or set(data) != FIELDS or type(data["version"]) is not int or data["version"] != 1:
+        if type(data) is not dict or type(data.get("version")) is not int or data["version"] not in (1, 2):
+            raise ValueError
+        if str(data.get("reply_schema", "")).startswith("grounded_reply_"):
+            return LiveRoute({}, "", revision, "natural_chat_required")
+        fields, ceiling = FIELDS, 2048
+        if data["version"] == 2:
+            fields = FIELDS | {"thinking", "thinking_effort", "public_chars"}
+            if "reply_schema" in data:
+                if data["reply_schema"] != NATURAL_CHAT:
+                    raise ValueError
+                fields |= {"reply_schema"}
+                if "role_schema" in data:
+                    if data["role_schema"] != "semantic_roles_v1":
+                        raise ValueError
+                    fields |= {"role_schema"}
+            ceiling = FLASH_MAX_OUTPUT
+            data.setdefault("max_output_tokens", ceiling)
+            data.setdefault("thinking", "enabled")
+            data.setdefault("thinking_effort", "max")
+            data.setdefault("public_chars", 0)
+            # Streaming never cuts or rewrites speech to meet a local character cap.
+            if data.get("reply_schema") == NATURAL_CHAT and (
+                    data.get("role_schema") != "semantic_roles_v1" or data["public_chars"] != 0):
+                raise ValueError
+            if (data["thinking"] not in ("enabled", "disabled")
+                    or data["thinking_effort"] not in ("low", "high", "max")
+                    or type(data["public_chars"]) is not int or not 0 <= data["public_chars"] <= 8000):
+                raise ValueError
+        if set(data) != fields:
             raise ValueError
         endpoint = urlsplit(data["endpoint"])
         fixture = endpoint.scheme == "http" and endpoint.hostname == "127.0.0.1" and endpoint.port
@@ -112,21 +162,25 @@ def parse_route(raw, scope=None):
                 or endpoint.port == 0 or not (fixture or endpoint.scheme == "https")
                 or data["provider"] != "deepseek-official"
                 or not re.fullmatch(r"[\w .-]{1,60}", data["service"])
-                or not re.fullmatch(r"[\w.-]{1,100}", data["model"], re.ASCII)
+                or data["model"] != FLASH
                 or not re.fullmatch(r"AETHERIA_[A-Z0-9_]{1,60}_KEY", data["credential_ref"])
                 or data["data_categories"] not in VALID_CATEGORIES or type(data["enabled"]) is not bool
                 or not isinstance(data["approved_scope"], str)
                 or type(data["max_calls"]) is not int or not 1 <= data["max_calls"] <= 64
-                or type(data["max_output_tokens"]) is not int or not 1 <= data["max_output_tokens"] <= 2048):
+                or type(data["max_output_tokens"]) is not int or not 1 <= data["max_output_tokens"] <= ceiling):
             raise ValueError
     except (TypeError, AttributeError, KeyError, ValueError, RecursionError):
         return LiveRoute({}, "", revision, "invalid_configuration")
     enabled, approved = data.pop("enabled"), data.pop("approved_scope")
     data["mode"] = "local_fixture" if fixture else "live"
     grant = sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()
+    if data["data_categories"] in STYLE_ROUTES and not style_grant(data, grant):
+        return LiveRoute({}, "", revision, "invalid_configuration")
     state = "disabled"
     if enabled:
-        if approved != grant:
+        if data.get("reply_schema") != NATURAL_CHAT and approved == grant:
+            state = "natural_chat_required"
+        elif approved != grant:
             state = "approval_required"
         elif not available(data, scope):
             state = "credential_missing"

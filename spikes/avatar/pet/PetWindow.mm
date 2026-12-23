@@ -11,6 +11,7 @@
 #import "WorkshopFollower.h"
 #import "QuickChat.h"
 #import <Carbon/Carbon.h>
+#import <notify.h>
 #import <CoreGraphics/CoreGraphics.h>
 #ifdef PET_INSTRUMENTATION
 #import <objc/message.h>
@@ -141,6 +142,10 @@ static NSString *json(id value) {
     BOOL _sleeping, _hidden, _ready, _showing, _timedOut, _polling, _sampling, _relocating;
     EventHotKeyRef _hotkey;
     id _restoreKeyMonitor;
+    NSString *_desktop;
+    BOOL _desktopConfirmed;
+    double _desktopUntil;
+    int _desktopAlive, _desktopMenu, _desktopLost;
 }
 static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *context) {
     [(__bridge PetController *)context restoreInteraction:nil];
@@ -148,6 +153,72 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
 }
 - (void)stage:(NSString *)name {
     evidence(@{@"kind" : @"stage", @"stage" : name, @"generation" : @(_generation)});
+}
+// Paired developer launcher only. Keep the actual panel out of the window list
+// while Metal is live. The companion serializes the lease transfer.
+- (BOOL)pairDesktop {
+    NSString *token = NSProcessInfo.processInfo.environment[@"AETHERIA_DEV_METAL_DESKTOP"];
+    if (!_companion || [NSUserDefaults.standardUserDefaults boolForKey:@"parentPipe"] ||
+        token.length != 32 || [token rangeOfCharacterFromSet:
+            [NSCharacterSet characterSetWithCharactersInString:@"0123456789abcdef"].invertedSet].location != NSNotFound)
+        return NO;
+    NSString *name = [@"org.uaetheria.dev." stringByAppendingString:token];
+    __weak PetController *weak = self;
+    if (notify_register_dispatch([name stringByAppendingString:@".alive"].UTF8String,
+                                 &_desktopAlive, dispatch_get_main_queue(), ^(int unused) {
+        PetController *s = weak;
+        if (!s || s->_finishing || ![s->_desktop isEqual:name] || unused != s->_desktopAlive) return;
+        s->_desktopUntil = NSProcessInfo.processInfo.systemUptime + 6;
+        if (!s->_hidden) [s action:@"hide"];
+        if (!s->_desktopConfirmed) {
+            s->_desktopConfirmed = YES;
+            s->_companion.desktop = YES;
+            [s reportWindow:@"metal_paired"];
+        }
+    }) != NOTIFY_STATUS_OK) return NO;
+    if (notify_register_dispatch([name stringByAppendingString:@".menu"].UTF8String,
+                                 &_desktopMenu, dispatch_get_main_queue(), ^(int unused) {
+        PetController *s = weak;
+        if (!s || s->_finishing || !s->_desktopConfirmed || unused != s->_desktopMenu) return;
+        // Leave the dispatch callback before entering AppKit's menu tracking loop.
+        [s performSelector:@selector(showDesktopMenu) withObject:nil afterDelay:0];
+    }) != NOTIFY_STATUS_OK) {
+        notify_cancel(_desktopAlive);
+        return NO;
+    }
+    if (notify_register_dispatch([name stringByAppendingString:@".lost"].UTF8String,
+                                 &_desktopLost, dispatch_get_main_queue(), ^(int token) {
+        PetController *s = weak;
+        if (s && s->_desktopConfirmed && token == s->_desktopLost)
+            [s->_companion desktopLost];
+    }) != NOTIFY_STATUS_OK) {
+        notify_cancel(_desktopAlive);
+        notify_cancel(_desktopMenu);
+        return NO;
+    }
+    _desktop = name;
+    _desktopUntil = NSProcessInfo.processInfo.systemUptime + 12;
+    _hidden = YES;
+    return YES;
+}
+- (void)showDesktopMenu {
+    if (!_desktopUntil || _finishing) return;
+    [_menu popUpMenuPositioningItem:nil atLocation:NSEvent.mouseLocation inView:nil];
+}
+- (void)lostDesktop {
+    // Keep the subscriptions on transient loss so a rebound child can pair.
+    _desktopUntil = 0;
+    _desktopConfirmed = NO;
+    _companion.desktop = NO;
+}
+- (void)unpairDesktop {
+    if (!_desktop) return;
+    notify_cancel(_desktopAlive);
+    notify_cancel(_desktopMenu);
+    notify_cancel(_desktopLost);
+    _desktopAlive = _desktopMenu = _desktopLost = 0;
+    _desktop = nil;
+    [self lostDesktop];
 }
 - (void)applicationDidFinishLaunching:(NSNotification *)note {
     _avatar = @"loading";
@@ -276,7 +347,7 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
             NSNumber *idle = s ? s->_chat.cognitionIdle : nil;
             if (!idle) return nil;
             return @(idle.boolValue && !s->_finishing && !s->_sleeping && !s->_bindingArchived &&
-                     !NSApp.hidden && [s->_health[@"core"] isEqual:@"online"] && s->_panel.isOnActiveSpace);
+                     !NSApp.hidden && [s->_health[@"core"] isEqual:@"online"] && (s->_desktopConfirmed || s->_panel.isOnActiveSpace));
         };
         _companion.openChat = ^{ [weak action:@"chat"]; };
     }
@@ -315,7 +386,7 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
     };
     _outfits.openManager = ^{ [weak openAppearance]; };
     [self installMenus];
-    [_panel orderFrontRegardless];
+    if (![self pairDesktop]) [_panel orderFrontRegardless];
     [_outfits bindCharacter:config[@"character_id"]];
     NSNotificationCenter *ws = NSWorkspace.sharedWorkspace.notificationCenter;
     [ws addObserver:self selector:@selector(sleep:) name:NSWorkspaceWillSleepNotification object:nil];
@@ -615,6 +686,10 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
         @[ @"隐藏角色", @"hide" ], @[ @"关闭角色窗口", @"close" ], @[ @"状态与设置…", @"settings" ],
         @[ @"退出应用", @"quit" ]
     ];
+    if (_desktopUntil) {
+        rows = @[@[@"快捷聊天…", @"chat"], @[@"状态与设置…", @"settings"],
+                 @[@"关闭 Metal 预览并恢复原桌宠", @"end_preview"], @[@"退出应用", @"quit"]];
+    }
     if (_companion) rows = [rows arrayByAddingObject:@[@"主动陪伴…", @"proactive"]];
     if ([config[@"perception_preview"] boolValue])
         rows = [rows arrayByAddingObjectsFromArray:@[@[@"本机感知设置…",@"perception_settings"],@[@"暂停全部感知",@"perception_pause"]]];
@@ -880,8 +955,13 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
 - (NSDictionary *)companionScope {
     if (!_companion || _finishing || _touch.active || _touch.loading ||
         _chat.occupiesPresentation || _bindingArchived || ![self flag:@"expressions"] || [self flag:@"still"] ||
-        ![self canShow] || !_panel.isOnActiveSpace || _panel.hasDisplacedGesture ||
-        ![_health[@"core"] isEqual:@"online"]) return nil;
+        _panel.hasDisplacedGesture || ![_health[@"core"] isEqual:@"online"]) return nil;
+    if (_desktopConfirmed) {
+        if (_sleeping || NSApp.hidden || _follower.switching || _manualWorkshop ||
+            NSProcessInfo.processInfo.systemUptime >= _desktopUntil) return nil;
+        return _binding;
+    }
+    if (![self canShow] || !_panel.isOnActiveSpace) return nil;
     PortraitView *source = [self companionPortrait];
     if (!source.image || source.window != _panel || source.isHiddenOrHasHiddenAncestor) return nil;
     NSDictionary *idle = _follower.companionIdle;
@@ -1130,6 +1210,12 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
         dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED,0), ^{post(name,@{});});
         return;
     }
+    if ([name isEqual:@"end_preview"] && _desktop) {
+        notify_post([_desktop stringByAppendingString:@".close"].UTF8String);
+        [self unpairDesktop];
+        [self restoreInteraction:nil];
+        return;
+    }
     if ([name isEqual:@"restore"]) {
         [self restoreInteraction:nil];
         return;
@@ -1222,6 +1308,7 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
         [_panel close];
 }
 - (void)restoreInteraction:(id)sender {
+    if (_desktopUntil) return;
     _hidden = NO;
     [self setPreference:@"pass" enabled:NO];
     if (_panel.miniaturized)
@@ -1425,6 +1512,7 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
     [NSApp terminate:nil];
 }
 - (void)applicationWillTerminate:(NSNotification *)n {
+    [self unpairDesktop];
     _finishing = YES;
     [self retireAmbient:@"exit"];
     [_settings close];
@@ -1522,6 +1610,14 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
                     motion:motion status:status saveFailed:_saveFailed];
 }
 - (void)poll:(NSTimer *)timer {
+    // Failure, lost binding or child exit must leave the old pet usable.
+    if (_desktopUntil && NSProcessInfo.processInfo.systemUptime > _desktopUntil) {
+        [self lostDesktop];
+        _hidden = NO;
+        [_panel orderFrontRegardless];
+        [self updateVisibility];
+        [self reportWindow:@"metal_fallback"];
+    }
     if (_polling)
         return;
     _polling = YES;

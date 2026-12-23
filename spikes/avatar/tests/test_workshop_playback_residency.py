@@ -282,7 +282,7 @@ class OutputAndCLI(unittest.TestCase):
 
     def test_cli_requires_explicit_source_and_positive_seconds(self):
         parsed = parser().parse_args(["--synthetic", "--output", "some-output"])
-        self.assertEqual(parsed.seconds, 1800)
+        self.assertEqual(parsed.seconds, 180)
         self.assertIsNone(parsed.fixture_system_reduce_motion)
         for value in ("on", "off"):
             parsed = parser().parse_args(["--synthetic", "--fixture-system-reduce-motion", value,

@@ -1,6 +1,8 @@
 """A14 native settings and visible residency with an unconfigured live Host."""
 import argparse
 import asyncio
+from datetime import datetime, timedelta
+import json
 from contextlib import contextmanager
 import os
 from pathlib import Path
@@ -9,6 +11,7 @@ import time
 from uuid import uuid4
 from unittest.mock import patch
 
+from evidence import FULL_RESIDENCY_SECONDS
 from aetheria_m0.live import BASE_CATEGORIES
 from character_lifecycle_acceptance import create_source
 from context_preview_acceptance import basis, save
@@ -52,15 +55,17 @@ def traffic():
         yield counts
 
 
-def apply(pet, endpoint, *, memory=False, persona=False, calls=3, ref=REF, failed=None):
+def apply(pet, endpoint, *, memory=False, persona=False, calls=3, ref=REF, failed=None, model="deepseek-flash"):
     fields = dict(service="本机文字服务", endpoint=f"http://127.0.0.1:{endpoint.server_port}",
-                  model="a14-fixture", credential_ref=ref, max_calls=calls, max_output_tokens=180,
+                  model=model, credential_ref=ref, max_calls=calls, max_output_tokens=180,
                   memory=memory, persona=persona)
     count = len(endpoint.requests)
     settings(pet, "fill", fields=fields)
     assert "已保存" in settings(pet, "save")["notice"]
     checked = settings(pet, "review")
     review = checked["checked"]["review"]
+    if model == "deepseek-flash":
+        assert "自然流式（只读）" in checked["review_text"] and checked["apply_enabled"]
     assert review["messages_url"] == fields["endpoint"] + "/v1/messages"
     assert ("approved_character_memory" in review["data_categories"]) == memory
     assert ("approved_character_persona" in review["data_categories"]) == persona
@@ -196,11 +201,118 @@ def run(opts):
             opened = settings(pet, "open")
             assert opened["status"]["state"] == "unconfigured" and opened["draft"]["data_categories"] == BASE_CATEGORIES
             assert settings(pet, "open")["window"] == opened["window"]
-            receipt = apply(pet, a)
+            daily = opts.mode == "natural" and os.getenv("AETHERIA_DEV_CONTINUOUS") == "1"
+            receipt = apply(pet, a, memory=daily, calls=12 if daily and os.getenv("AETHERIA_MEMORY_ONNX_DIR") else 4 if daily else 3, model="deepseek-flash")
             save(out/"first-settings.json", receipt)
             create_source(pet, core)
             scope = new_conversation(pet)
-            if opts.mode == "resident":
+            if opts.mode == "natural":
+                route = receipt["status"]["applied"]
+                assert route["reply_schema"] == "natural_chat_v1"
+                prompt = "你叫什么？"
+                prefix = "我叫" + ROLE + "。"
+                a.responder = lambda *_: prefix + " 很高兴见到你。"
+                gate = a.hold(prompt)
+                try:
+                    send_from_field(pet, prompt)
+                    partial = inspect(pet, lambda r: r["operation"] and "回复　" + prefix in r["history"])
+                    assert "很高兴见到你" not in partial["history"]
+                    assert ipc(core, "get", operation=partial["operation"], **scope)["turn_state"] == "running"
+                finally:
+                    gate.set()
+                final = inspect(pet, lambda r: not r["operation"] and "很高兴见到你。" in r["history"])
+                assert final["history"].count(prefix) == 1 and a.requested[prompt] == 1
+                assert a.archives[prompt]["identity"]["display_name"] == ROLE
+                assert "grounding" not in a.archives[prompt]
+                a.responder = lambda *_: "紧张很正常。 要不要一起试试开头？"
+                send_from_field(pet, "帮我记住下周汇报我好紧张")
+                receipt = inspect(pet, lambda r: not r["operation"] and "记忆 · 未保存" in r["history"])
+                assert "回复　紧张很正常。 要不要一起试试开头？" in receipt["history"]
+                assert receipt["history"].count("记忆 · 未保存") == 1
+                send_from_field(pet, "记住这次教训！")
+                final = inspect(pet, lambda r: not r["operation"] and r["history"].count("试试开头") == 2)
+                assert final["history"].count("记忆 · 未保存") == 1
+                assert "记忆 · 未保存" not in str(a.archives["记住这次教训！"])
+                result = dict(protocol=route["reply_schema"], prefix_visible_while_running=True, separate_receipt=True)
+                if daily:
+                    from continuous_acceptance import manager, choose, memory, settled, back
+                    settings(pet, "close")
+                    manager(pet)
+                    choose(pet, "local", "本机来源登记：已开启")
+                    consent = choose(pet, "daily_review", "开启日常自动保存")
+                    assert "不限次数" in consent["cognition_state"] and "单独撤销" in consent["cognition_state"]
+                    memory(pet, "cognition_confirm")
+                    settled(pet, lambda r: "已开启日常自动保存" in r["cognition_state"])
+                    back(pet)
+                    from m0.tests.daily_memory_integration import plan
+                    text = "我明天打算去旅游。"
+                    a.responder = lambda _, archive: "去哪里呀？" if archive else json.dumps(plan(text, "去旅游"))
+                    day = (datetime.now() + timedelta(days=1)).strftime("%m/%d")
+                    send_from_field(pet, text)
+                    line = f"已自动保存　{text}（{day}）"
+                    inspect(pet, lambda r: line + "　查看　撤回" in r["history"])
+                    memory(pet, "receipt", label="查看")
+                    row = settled(pet, lambda r: "〔自动〕" in r["summary"])
+                    assert row["items"] == ["〔自动〕" + text] and text in row["evidence"]
+                    memory(pet, "recall")
+                    settled(pet, lambda r: r["use_preview"])
+                    memory(pet, "recall")
+                    settled(pet, lambda r: "已撤销" in r["notice"])
+                    inspect(pet, lambda r: line + " · 已撤销文字聊天用途" in r["history"])
+                    memory(pet, "close")
+                    memory(pet, "receipt", label="撤回")
+                    settled(pet, lambda r: "已在本机停止使用" in r["notice"] and not r["items"])
+                    inspect(pet, lambda r: line not in r["history"] and text in r["history"])
+                    result.update(receipt_links=True, version_revoked=True, source_retained=True)
+                    manager(pet)
+                    choose(pet, "revoke", "尚未授权")
+                    back(pet)
+                    result.update(daily_consent_and_revoke=True)
+                    manager(pet)
+                    preview = choose(pet, "batch_review", "开启批次提取")
+                    assert "45 秒" in preview["cognition_state"] and "逐项审核" in preview["cognition_state"]
+                    memory(pet, "cognition_confirm")
+                    settled(pet, lambda r: "已授权同角色跨会话批次提取" in r["cognition_state"])
+                    choose(pet, "revoke", "尚未授权")
+                    back(pet)
+                    result.update(batch_consent_and_revoke=True)
+                    if os.getenv("AETHERIA_MEMORY_ONNX_DIR"):
+                        manager(pet)
+                        choose(pet, "policy", "记忆与文字聊天")
+                        memory(pet, "cognition_confirm")
+                        settled(pet, lambda r: "确认此角色" in r["cognition_sheet"])
+                        memory(pet, "cognition_confirm")
+                        settled(pet, lambda r: "偏好习惯" in r["cognition_state"] and "0/60" in r["cognition_state"])
+                        back(pet)
+                        habit = dict(source=1, stance="like", basis="explicit", actor="owner",
+                                     phase="in_progress", action="喜欢", object="口琴", content="我喜欢口琴")
+                        outing = dict(source=1, stance="event", basis="explicit", actor="owner",
+                                      phase="planned", action="去", object="外滩", content="我明天去外滩", time_quote="明天")
+
+                        def four(first, items):
+                            a.responder = lambda _, archive: "好啊。" if archive else json.dumps(
+                                dict(schema="memory_batch_v1", items=items), ensure_ascii=False)
+                            for msg in (first, "呜哇", "嘿嘿", "哇塞"):
+                                send_from_field(pet, msg)
+                                inspect(pet, lambda r: not r["operation"] and msg in r["history"])
+
+                        four("我喜欢口琴，明天去外滩。", [habit, outing])
+                        pair = inspect(pet, lambda r: "已自动保存　我明天去外滩" in r["history"])
+                        assert pair["history"].count("查看　撤回") == 2
+                        four("我现在不喜欢口琴了", [dict(habit, stance="dislike", content="我现在不喜欢口琴了")])
+                        inspect(pet, lambda r: "确认更新　忽略" in r["history"])
+                        memory(pet, "receipt", label="确认更新")
+                        updated = inspect(pet, lambda r: "确认更新　忽略" not in r["history"])
+                        if "我喜欢口琴，明天去外滩。" not in updated["history"]:
+                            control(pet, "older")
+                            updated = inspect(pet, lambda r: "我喜欢口琴，明天去外滩。" in r["history"])
+                        assert "已自动保存　我喜欢口琴" not in updated["history"]
+                        assert "已自动保存　我明天去外滩" in updated["history"]
+                        memory(pet, "receipt", label="撤回")
+                        settled(pet, lambda r: "已在本机停止使用" in r["notice"])
+                        inspect(pet, lambda r: "已自动保存　我明天去外滩" not in r["history"])
+                        result.update(policy_receipts=True, conflict_confirmed=True, sibling_withdrawn=True)
+            elif opts.mode == "resident":
                 result = measured(opts, out, pet, core, a, scope, counts)
             elif opts.mode == "races":
                 result = receipts_and_stream(out,pet,core,a,scope)
@@ -239,15 +351,15 @@ def run(opts):
                 result = dict(matrix=snapshots, source_mismatch=mismatch["status"]["state"])
             result["requests"] = [len(a.requests),len(b.requests)]
             assert not a.discovery_requests and not b.discovery_requests
-    if opts.mode == "resident" and opts.seconds >= 1800:
+    if opts.mode == "resident" and opts.seconds >= FULL_RESIDENCY_SECONDS:
         result.update(audit(out))
     save(out/"summary.json", dict(provenance(), **result, external_requests=0))
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--mode", choices=["resident","functional","races"], required=True)
-    parser.add_argument("--seconds", type=int, default=1800)
+    parser.add_argument("--mode", choices=["resident","functional","races","natural"], required=True)
+    parser.add_argument("--seconds", type=int, default=FULL_RESIDENCY_SECONDS)
     for key in ("core","output","dsh"):
         parser.add_argument("--"+key,type=Path,required=True)
     os.umask(0o077)

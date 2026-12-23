@@ -12,6 +12,7 @@ from aetheria_m0.memory_overview import METHOD as OVERVIEW, FIELDS as OVERVIEW_F
 from aetheria_m0.conversation import CONVERSATION_FIELDS, RESET, RESET_PREVIEW
 from aetheria_m0.social_companion import METHODS as COMPANION_METHODS
 from aetheria_m0.core import valid_id
+from aetheria_m0.store import retry_key
 from aetheria_m0.service_settings import METHODS as SERVICE_METHODS, INPUTS as SERVICE_INPUTS, document as service_document
 from aetheria_m0.identity import Rejected, profile_fields
 from aetheria_m0.wire import ProtocolError, RequestRejected
@@ -266,16 +267,28 @@ class QuickChat:
                 if checked.get("error"):
                     return checked
                 self.require_active(checked)
+            switched = False
             if self.scope and self.scope!=scope:
                 owner = await request(self.state, "owner")
-                if owner.get("continuous_memory")==1:
+                if owner.get("cognition_follow") == 1 and self.scope["character_id"] == scope["character_id"]:
+                    # Drain old surface pulses before the new scope becomes active.
+                    await asyncio.to_thread(self.binding_changed, scope)
+                    try:
+                        await request(self.state, "cognition_switch", owner_id=owner["owner_id"], **self.scope,
+                                      next_conversation_id=scope["conversation_id"])
+                    except Exception:
+                        await asyncio.to_thread(self.binding_changed, self.scope)
+                        raise
+                    switched = True
+                elif owner.get("continuous_memory")==1:
                     await request(self.state, "cognition_depart", owner_id=owner["owner_id"], **self.scope)
             saved = dict(core=str(self.state.resolve()), **scope)
             temp = self.path.with_suffix(".tmp")
             temp.write_text(json.dumps(saved))
             temp.replace(self.path)
             await asyncio.to_thread(self.retire_extraction, scope)
-            await asyncio.to_thread(self.binding_changed, scope)
+            if not switched:
+                await asyncio.to_thread(self.binding_changed, scope)
             return {"binding": scope}
         if not self.scope or scope != self.scope:
             return {"error": "stale_binding"}
@@ -283,6 +296,26 @@ class QuickChat:
         archived = status["character_state"] != "active" or status["state"] != "active"
         if key != "chat_snapshot":
             self.require_active(status)
+        if key == "chat_submit" and "retry_of" in item:
+            original = item["retry_of"]
+            owner = status.get("owner_id")
+            if (not valid_id(original) or not owner or item.get("owner_id") != owner
+                    or item.get("binding_generation") != self.generation
+                    or item.get("context_generation") != status.get("context_generation", 1)):
+                return {"error": "stale_binding"}
+            receipt = await request(self.state, "get", **scope, operation=original,
+                                    owner_id=owner, projection="send_receipt")
+            if receipt["turn_state"] != "unknown":
+                return {"settled": receipt["turn_state"]}
+            operation = retry_key(original)
+            try:
+                row = await request(self.state, "submit", **scope, owner_id=owner,
+                                    operation=operation, retry_of=original)
+            except RequestRejected:
+                raise
+            except (ProtocolError, EOFError, OSError, TimeoutError):
+                return {"verify": operation}
+            return {"submitted": row["id"]}
         if key == "chat_submit":
             row = await request(self.state, "submit", **scope, operation=item["operation"], text=item["text"])
             return {"submitted": row["id"]}
@@ -344,6 +377,8 @@ class QuickChat:
         revision = status.get("basis_revision")
         route = await self.chat_route(status, check_disk=item.get("observe_service") is True)
         return {"archived": archived, "context_generation": generation,
+                "pending_receipt": status.get("pending_receipt"),
+                "memory_receipts": {**status.get("memory_states", {}), **status.get("memory_receipts", {})},
                 "ending_reset_reply": status.get("ending_reset_reply", False), "character_state": status["character_state"], "owner_id": status.get("owner_id"),
                 "permission_version": revision[2] if revision else None,
                 "overview_stamp": [revision[2], status["version"], generation] if revision else None,
@@ -531,7 +566,7 @@ class QuickChat:
         if method in ASSISTED_FIELDS or method in REFLECTION_FIELDS:
             reflection = method in REFLECTION_FIELDS
             pending_attr = "reflection_request" if reflection else "extraction_request"
-            if method in ("assisted_confirm", "reflection_confirm"):
+            if method in ("assisted_confirm", "reflection_confirm", "reflection_defer"):
                 # Bind and retire the short admission handshake independently of memory reads.
                 # Core returns a durable attempt here; inference continues asynchronously.
                 with self.extraction_lock:
@@ -546,7 +581,7 @@ class QuickChat:
                             if str(exc) != "not_found":
                                 raise
                         else:
-                            if previous.get("status") == "admitted":
+                            if previous.get("status") in ("waiting_idle", "admitted"):
                                 return {"error": "busy"}
                     setattr(self,pending_attr,key)
                     try:
@@ -556,7 +591,7 @@ class QuickChat:
                         raise
             else:
                 result = await request(self.state, method, owner_id=status["owner_id"], **scope, **fields)
-                if method in ("assisted_receipt","assisted_cancel","reflection_receipt","reflection_cancel") and result.get("status") != "admitted":
+                if method in ("assisted_receipt","assisted_cancel","reflection_receipt","reflection_cancel") and result.get("status") not in ("waiting_idle", "admitted"):
                     with self.extraction_lock:
                         pending = getattr(self,pending_attr)
                         if pending and pending["request_key"] == fields["request_key"]:

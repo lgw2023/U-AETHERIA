@@ -397,12 +397,21 @@ class AutoFollowupTests(ProactiveFixture, TestCase):
                 tables = [name for name, in old.db.execute(
                     "SELECT name FROM sqlite_schema WHERE type='table' AND name NOT LIKE 'sqlite_%'")]
                 before = {name: [tuple(r) for r in old.db.execute(f"SELECT * FROM {name}")] for name in tables}
-        with closing(Store(path)) as migrated:
+        with patch("aetheria_m0.store.VERSION", 25), closing(Store(path)) as migrated:
             self.assertEqual(migrated.schema_version, 25)
             for name, rows in before.items():
                 self.assertEqual([tuple(r) for r in migrated.db.execute(f"SELECT * FROM {name}")], rows)
             self.assertEqual(migrated.db.execute("SELECT count(*) FROM local_auto_followup_plans").fetchone()[0], 0)
             self.assertEqual(migrated.db.execute("PRAGMA foreign_key_check").fetchall(), [])
+        upgrade = self.path.with_name("a37-upgrade.sqlite")
+        with closing(sqlite3.connect(copy)) as src, closing(sqlite3.connect(upgrade)) as dst:
+            src.backup(dst)
+        with closing(Store(upgrade)) as upgraded:
+            self.assertEqual(upgraded.schema_version, 31)
+            for name, rows in before.items():
+                self.assertEqual([tuple(r) for r in upgraded.db.execute(f"SELECT * FROM {name}")], rows)
+            self.assertEqual(upgraded.db.execute("SELECT count(*) FROM local_auto_followup_plans").fetchone()[0], 0)
+            self.assertEqual(upgraded.db.execute("PRAGMA foreign_key_check").fetchall(), [])
         with patch("aetheria_m0.store.VERSION", 24):
             with self.assertRaisesRegex(Rejected, "unsupported_version"):
                 Store(path)

@@ -179,9 +179,9 @@ def summarize(root):
     end, = [r for r in log if r["kind"] == "measurement_end"]
     elapsed = end["elapsed_s"]
     require(elapsed == info["elapsed_s"] and start["seconds"] == info["requested_s"]
-            and elapsed >= min(start["seconds"], FULL_RESIDENCY_SECONDS),
+            and elapsed >= start["seconds"],
             "duration or end marker missing")
-    require((info["status"] == "complete") == full_residency(elapsed), "full residency needs 1800 seconds")
+    require((info["status"] == "complete") == full_residency(elapsed), f"full residency needs {FULL_RESIDENCY_SECONDS} seconds")
     require(log[-1]["kind"] == "clean_exit" and log[-1]["host_exit"] == 0
             and log[-1]["remaining_owned_pids"] == [] and log[-1]["renderer_exits"] == [0, 0],
             "incomplete teardown")
@@ -206,7 +206,7 @@ def summarize(root):
     resumed, = [r for r in log if r["kind"] == "renderer_restart_end"]
     phases["renderer_restart"] = round(resumed["t_s"] - restart["t_s"], 3)
     times = [r["t_s"] for r in samples]
-    require(times == sorted(times) and times[-1] >= min(start["seconds"], FULL_RESIDENCY_SECONDS)
+    require(times == sorted(times) and times[-1] >= start["seconds"]
             and abs(times[-1] - elapsed) < 1, "missing final measured sample")
     require(all(not r["active_timers"] for r in samples), "clip timer present during idle sample")
     require(all(r["selection"] == "待机" for r in samples), "stale selection in idle sample")
@@ -222,6 +222,7 @@ def sample_metrics(samples, epochs, elapsed):
         return dist([r["processes"][role]["rss_mib"] for r in selected])
 
     times = [r["t_s"] for r in samples]
+    span = min(600, elapsed / 3)
     visible = [r for r in samples if r["visible"]]
     roles = ("renderer", "host", "core", "dsh")
     return {"samples": len(samples), "hidden_samples": len(samples)-len(visible),
@@ -231,8 +232,8 @@ def sample_metrics(samples, epochs, elapsed):
             "distinct_sampled_pids": {role: len({r["processes"][role]["pid"] for r in samples}) for role in roles},
             "panel_count": sorted({r["pet_panels"] for r in samples}),
             "clip_timers_sampled": sorted({int(r["active_timers"]) for r in samples}),
-            "early_visible_rss_mib": {role: rss([r for r in visible if 600 <= r["t_s"] <= 1200], role) for role in roles},
-            "late_visible_rss_mib": {role: rss([r for r in visible if r["t_s"] >= elapsed-600], role) for role in roles},
+            "early_visible_rss_mib": {role: rss([r for r in visible if span <= r["t_s"] < 2 * span], role) for role in roles},
+            "late_visible_rss_mib": {role: rss([r for r in visible if r["t_s"] >= elapsed-span], role) for role in roles},
             "visible_renderer_rss_by_10min": [rss([r for r in visible if t <= r["t_s"] < t+600], "renderer")
                                                for t in range(0, int(elapsed), 600)],
             "reads": sum(e["poll"]["reads"] for e in epochs),

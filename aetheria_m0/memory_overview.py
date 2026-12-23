@@ -39,7 +39,12 @@ def cognition_status(core, scope, result):
     result["cognition"] = {key: state[key] for key in ("mode", "pending")}
     grant = state["full_message_api"]["state"]
     result["discovery_grant"] = {"state": grant}
-    if grant in ("authorized", "exhausted"):
+    if state["full_message_api"].get("batch"):
+        budget = state["full_message_api"]["batch"]
+        result["discovery_grant"].update(remaining=max(0, budget["limit"]-budget["used"]), daily=True)
+    elif state["full_message_api"].get("unlimited"):
+        result["discovery_grant"]["unlimited"] = True
+    elif grant in ("authorized", "exhausted"):
         result["discovery_grant"].update(remaining=max(0, state["maximum"] - state["used"]),
                                          expires_at=state["expires_at"])
 

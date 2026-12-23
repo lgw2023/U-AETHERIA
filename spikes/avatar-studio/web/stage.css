@@ -1,0 +1,36 @@
+:root{color-scheme:dark;background:#101513;color:#f6f1e8;font:14px/1.5 "Avenir Next","PingFang SC",sans-serif;--gold:#f3c47a;--green:#94d9b7;--line:#37413c;--muted:#afbdb3}
+*{box-sizing:border-box}
+body,h1,h2,figure,fieldset{margin:0}
+header,.line,.brand,.bar,footer,label{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+header{padding:13px 3vw;border-bottom:1px solid var(--line);gap:20px}
+a{text-decoration:none;color:inherit}
+.brand{font:25px Georgia,serif;gap:14px}
+i{width:23px;height:23px;transform:rotate(45deg);border:1px solid var(--gold);outline:1px solid var(--gold);outline-offset:-6px;margin-left:6px}
+h1{font:16px "PingFang SC";border-left:1px solid var(--line);padding-left:20px}
+#edit{margin-left:auto;color:var(--gold)}
+main{width:min(96%,max(1040px,calc((100svh - 340px)*2.64)),1720px);margin:auto}
+.bar,footer{justify-content:space-between;padding:13px 0;color:var(--muted)}
+#pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+#pair.solo{display:block;width:min(100%,max(600px,70vh));margin:auto}
+.solo figure:first-child{display:none}
+figure{position:relative;border-radius:9px;overflow:hidden}
+figcaption{position:absolute;top:3%;left:2.6%;padding:5px 12px;color:#fff;background:#202336da;border-radius:5px;font-size:13px;max-width:72%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;pointer-events:none}
+#title{background:#194a3fed;color:#ecfff5}
+canvas{display:block;width:100%;height:auto;cursor:crosshair}
+canvas:focus-visible{outline:3px solid var(--green);outline-offset:-3px}
+strong{color:var(--ink,#fff);font-size:16px}
+output{color:var(--gold);font:14px Menlo,monospace}
+button,select{cursor:pointer;font:inherit;padding:8px 13px;border-radius:6px;background:#202a25;border:1px solid #415048;color:#f5f1e9;max-width:100%}
+select{max-width:min(340px,90vw)}
+button:not(:disabled):hover,button[aria-pressed=true],#wave{background:#244934;color:var(--green);border-color:#598268}
+button:disabled{opacity:.5;cursor:default}
+#demo:not([aria-pressed=true]){background:var(--gold);color:#19180d;font-weight:600}
+fieldset{padding:0;border:0;min-width:0}
+.deck{display:flex;justify-content:space-between;flex-wrap:wrap;gap:18px;background:#19201d;border:1px solid var(--line);border-radius:9px;padding:17px 20px}
+h2{font-size:13px;letter-spacing:.1em;margin-bottom:11px;color:var(--muted)}
+input{accent-color:var(--green);width:105px}
+#feedback,#parts{color:var(--green)}
+#loading{text-align:center;color:var(--gold);padding:10px}
+footer{font-size:12px}
+@media(max-width:1150px){.line{gap:6px}button,select{padding:7px 9px}.deck{padding:14px;gap:12px}}
+@media(max-width:740px){header{gap:10px}.brand{font-size:20px}main{width:94%}#pair{grid-template-columns:1fr}#pair:not(.solo){max-width:430px;margin:auto}#feedback{order:3;width:100%}button,select,figcaption{font-size:12px}.bar{gap:7px}.deck{flex-direction:column}h2{margin-bottom:5px}#versions{max-width:59vw}}

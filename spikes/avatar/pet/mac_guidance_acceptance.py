@@ -13,6 +13,7 @@ import time
 from unittest.mock import patch
 from uuid import uuid4
 
+from evidence import FULL_RESIDENCY_SECONDS
 from assisted_memory_acceptance import CASES, reply
 from character_editor_acceptance import profile, save_fields
 from context_preview_acceptance import ask, save
@@ -141,7 +142,7 @@ def run(opts):
             folder = opts.output / label
             folder.mkdir()
             return native(opts, core, folder, endpoint=endpoint, renderer_state=ui, host_credentials=creds)
-        draft = dict(service="本机回环", endpoint=f"http://127.0.0.1:{endpoint.server_port}", model="draft-only",
+        draft = dict(service="本机回环", endpoint=f"http://127.0.0.1:{endpoint.server_port}", model="deepseek-flash",
                      credential_ref=REF, max_calls=12, max_output_tokens=256, memory=True)
         with launch("first", {REF:endpoint.key}) as pet:
             report["empty"] = guide(pet, "新建角色…")["guide"]
@@ -161,15 +162,15 @@ def run(opts):
             guide(pet, "文字服务…")
             control(pet, "guide")
             restored = settings(pet)
-            assert "已读取本机草稿" in restored["notice"] and restored["draft"]["model"] == "draft-only"
+            assert "已读取本机草稿" in restored["notice"] and restored["draft"]["model"] == "deepseek-flash"
             assert not restored["status"]["applied"]
             assert settings(pet, "review")["apply_enabled"]
-            edited = settings(pet, "fill", fields=dict(model="guidance-fixture"))
+            edited = settings(pet, "fill", fields=dict(service="本机回环二"))
             assert not edited["checked"] and not edited["apply_enabled"] and not edited["status"]["applied"]
             checked = settings(pet, "review")
             assert checked["apply_enabled"] and not checked["status"]["applied"]
             applied = settings(pet, "apply")
-            assert applied["status"]["state"] == "ready" and applied["status"]["applied"]["model"] == "guidance-fixture"
+            assert applied["status"]["state"] == "ready" and applied["status"]["applied"]["model"] == "deepseek-flash"
             settings(pet, "close")
             report.update(restored=restored["notice"], edited=edited["notice"], reviewed=checked["notice"],
                           applied=applied["notice"], unbound=guide(pet, "新建会话")["guide"])
@@ -270,7 +271,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--dsh", type=Path, required=True)
-    parser.add_argument("--seconds", type=int, default=1800)
+    parser.add_argument("--seconds", type=int, default=FULL_RESIDENCY_SECONDS)
     opts = parser.parse_args()
     opts.mode = "resident" if opts.seconds else "functional"
     run(opts)

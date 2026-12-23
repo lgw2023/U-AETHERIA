@@ -2,7 +2,11 @@
 from dataclasses import dataclass
 import re
 
-VERSION = "zh-topic-phrase-v3"
+from . import named_event
+from .turn_privacy import current_only
+
+PROGRESS_TOPIC = "interaction.progress"  # Read-only historical namespace.
+VERSION = "zh-topic-phrase-v29"
 MAX_ELIGIBLE = 512
 VM_BUDGET = 500_000
 # Each registry entry separates general questions from specific values. Asking about
@@ -14,7 +18,7 @@ CUES = {
                         "意面 面条 米饭 蔬菜"),
     "interest.reading": ("阅读 书架 书店 读物 看的书 选书 看书 本书 书籍 读哪 读什么 小说 题材 买书 借阅 挑书",
                          "推理小说 科幻小说 历史小说 航海散文 漫画 诗集"),
-    "preference.communication": ("交流 沟通 聊天方式 回复 答复 回答 解释方式 解释该写 回复长度",
+    "preference.communication": ("交流 沟通 聊天方式 说话风格 说话是什么风格 说话的风格 怎么跟我说话 怎么回我 喜欢你先说什么 回复 答复 回答 解释方式 解释该写 回复长度",
                                  "简短 详细 分点 短句 摘要"),
     "schedule.workday": ("工作日 上班 排班 班表 工作时间 哪些天工作 哪几天工作 哪些日子工作",
                          "周一 周二 周三 周四 周五 周六 周日"),
@@ -23,8 +27,9 @@ CUES = {
 DIRECTIVE = re.compile(r"^(?:请|麻烦)?(?:简短|详细|分点)(?:地)?(?:回答|解释|说明)(?:一下|这个|以下|[：:])")
 KEYWORDS = frozenset(word for pair in CUES.values() for group in pair for word in group.split())
 PERSONAL = re.compile(
-    r"我(?:的|自己|本人|还|以[前往]|之[前后]|原[来有]|说|提|会|要|爱|平|先|晚|想(?!知道|打听|了解他)|需要|喜欢|希望|惯|上|哪|每|又)|"
+    r"我对你的(?:回答|回复|答复).{0,6}偏好|我(?:的|自己|本人|还|以[前往]|之[前后]|原[来有]|说|提|会|要|爱|平|先|晚|想(?!知道|打听|了解他)|需要|喜欢|希望|惯|上|哪|每|又)|"
     r"(?:给|替|帮|按|依|合|问|轮到|照|招待)我|记得我|想起我|我(?:亲口|通常|习惯|偏好|夜里|问的是)|合口|"
+    r"我(?:一周(?:通常|一般)?哪|(?:最近|刚刚?)?(?:改口|更正|纠正)了)|"
     r"按(?:平常|以往|原来|日常)?(?:口味|习惯|喜好)|想来杯|想看本|纠正后|改口后|纠正过|改过的口味|只想确认|"
     r"^(?:今天|平时|午后|晚上)?(?:喝什么|吃什么|读什么)|"
     r"^(?:请|再|继续)?(?:聊聊|说说|复述一下|帮忙选|推荐我|推荐一|选一|想喝|换一种)"
@@ -72,6 +77,12 @@ BOOK_SELECTION = re.compile(r"(?:(?:挑|选|买|借|推荐)本|一本)(?:合口�
 CONTAINER_CONTENTS = re.compile(r"(?:放|装|带|盛)(?:点|些|哪种|什么)")
 CONTAINERS = {"preference.drink": ("水杯", "水壶"), "preference.food": ("饭盒", "餐盒")}
 DEGREE_QUESTION = re.compile(r"(?:有多|多)(?:详细|简短)")
+# Asking which length the speaker prefers names both alternatives. A single
+# asserted style still requires the approved value to match.
+LENGTH_CHOICE = re.compile(
+    r"(?:简短|精简|短|简洁).{0,6}还是.{0,6}(?:详细|展开|长)|"
+    r"(?:详细|展开|长).{0,6}还是.{0,6}(?:简短|精简|短|简洁)"
+)
 TOKEN = re.compile(r"[a-z][a-z0-9-]{1,23}|[\u3400-\u9fff]{2,24}")
 GENERIC = frozenset("平日 今天 现在 什么 怎么 如何 可以 一起 这个 那个 有关 关于 喜欢 推荐 还记得 有什么推荐".split())
 
@@ -81,15 +92,20 @@ class RecallQuery:
     topics: tuple
     values: tuple
     phrases: tuple
+    event: tuple | None = None
 
     def __bool__(self):
-        return bool(self.topics or self.values or self.phrases)
+        return bool(self.event or self.topics or self.values or self.phrases)
 
     @classmethod
     def literal(cls, terms):
         return cls((), (), tuple(t for t in terms[:16] if isinstance(t, str) and 2 <= len(t) <= 24))
 
-    def score(self, topic, content):
+    def score(self, topic, content, *, received_at=None, now=None):
+        if self.event:
+            return 300 if named_event.matches(self.event, topic, content, received_at, now) else 0
+        if topic.startswith((named_event.TOPIC + ".", PROGRESS_TOPIC + ".")):
+            return 0
         text = content[:512].lower()
         if (self.topics or self.values) and NEGATIVE_PREFERENCE.search(text):
             return 0
@@ -104,15 +120,38 @@ class RecallQuery:
         return max((20+len(word) for word in words if word in text), default=0)
 
 
+def current_preference(request):
+    """Resolve a current selection, including a comparison to a superseded
+    preference. A past value is never a search term or requested evidence.
+    Only a complete, unmodified domain noun can take the implicit owner.
+    """
+    selection = re.fullmatch(r"(?:现在|目前)(?:挑|选|点)(.+?)(?:应该|该)?按哪(?:个|种|一项)(?:偏好|喜好|口味)", request)
+    comparison = re.fullmatch(
+        r"(?:能|可以)把(?:上一次|上次)?(?:纠正|更正|改口)(?:前|之前)的(.+?)"
+        r"(?:当成|当作|作为)(?:现在|目前)的(?:偏好|喜好|口味)吗", request)
+    match = selection or comparison
+    if match:
+        domains = [k for k, (names, _) in CUES.items()
+                   if k.startswith('preference.') and match[1] in names.split()]
+        if len(domains) == 1:
+            return RecallQuery(tuple(domains), (), ())
+
+
 class LocalKeywordQuery:
     version = VERSION
 
-    def plan(self, text):
+    def plan(self, text, *, clarified_scene=False):
         if len(text) > 512:
             return RecallQuery((), (), ())
         text = text.strip().lower()
+        if current_only(text):
+            return RecallQuery((), (), ())
+        if event := named_event.lookup(text):
+            return RecallQuery((), (), (), event)
         if GLOBAL_BLOCK.search(text) or DIRECTIVE.search(text):
             return RecallQuery((), (), ())
+        if current := current_preference(text.rstrip('？?')):
+            return current
         active = []
         for part in CLAUSES.split(text):
             part = part.strip()
@@ -158,8 +197,42 @@ class LocalKeywordQuery:
                 if CONTAINER_CONTENTS.search(clause) and any(word in clause for word in CONTAINERS.get(topic, ())):
                     asks_topic = True
             values.extend((topic, word) for word in sorted(names))
-            if asks_topic and (not names or topic == "schedule.workday"):
+            length_choice = topic == "preference.communication" and LENGTH_CHOICE.search(request)
+            if asks_topic and (not names or topic == "schedule.workday" or length_choice):
                 topics.append(topic)
         phrases = tuple(word for word in tokens if word not in GENERIC
                         and (word.isascii() or len(word) >= 3 or word in KEYWORDS))
         return RecallQuery(tuple(topics), tuple(values), phrases[:16])
+
+
+class StructuredQuery:
+    """Score only rows already admitted by MemoryProjection, without parsing the user's language."""
+    event = None
+
+    def __init__(self, decision, *, restricted=False):
+        self.version = getattr(decision, "version", "intent_decision_v1")
+        if restricted:
+            decision = None
+        self.phrases = decision.recall if decision else ()
+        self.topic = decision.recall_topic if decision else None
+        self.lookup = "none" if restricted else getattr(decision, "lookup", None)
+        self.scored = self.matched = 0
+
+    def __bool__(self):
+        return bool(self.phrases or self.topic)
+
+    def score(self, topic, content, **_):
+        self.scored += 1
+        # Linked event records require their own authorized dependency closure.
+        if topic.startswith((PROGRESS_TOPIC + ".", named_event.TOPIC + ".")):
+            return 0
+        if self.topic and self.topic != topic:
+            return 0
+        if self.lookup is not None:
+            if self.lookup not in ("topic", "object") or (self.lookup == "topic" and not self.topic):
+                return 0
+            if (self.lookup == "object") != bool(self.phrases) or not all(p in content for p in self.phrases):
+                return 0
+        score = sum(len(phrase) for phrase in self.phrases if phrase in content) if self.phrases else 1
+        self.matched += int(score > 0)
+        return score

@@ -1,7 +1,9 @@
 """Core owns this schema and runs every write on its event loop."""
 import json
+from contextlib import nullcontext
 from pathlib import Path
 import sqlite3
+from uuid import NAMESPACE_URL, uuid5
 
 from .cognitive import CognitiveContextOrchestrator
 from .conversation import Conversations
@@ -17,9 +19,14 @@ from .social_companion import SocialCompanion
 from .social_evidence import SocialEvidence
 from .social_projection import LocalSocialProjection
 
-VERSION = 25
+VERSION = 31
 QUEUE_LIMIT = 32
 IN_FLIGHT = ("dispatching", "running", "cancelling")
+
+
+def retry_key(operation):
+    # Repeated clicks on a particular terminal row identify one new turn.
+    return uuid5(NAMESPACE_URL, "aetheria:manual-retry:" + operation).hex
 
 
 class Store:
@@ -36,6 +43,9 @@ class Store:
         try:
             for target in range(version + 1, VERSION + 1):
                 self.migrate(target)
+            if VERSION >= 28:
+                from .memory_restore import verify
+                verify(self.db)
             prepare_indexes(self.db)
             self.identity = Identity(self.db)
             self.perception = PermissionService(self.db, self.identity.owner_id)
@@ -75,7 +85,22 @@ class Store:
         if inserted.rowcount and kind in {"user", "assistant", "tool_result"}:
             self.conversations.record_experience(op, inserted.lastrowid, kind, occurred_at)
 
-    def submit(self, operation, content, fault=None, *, scope=LEGACY, interrupt=False, live=None):
+    def retry_input(self, scope, original):
+        row = self.db.execute("""
+            SELECT o.input FROM operations o JOIN conversation_turns q ON q.operation=o.id
+            JOIN turns t ON t.operation=q.operation JOIN conversations c ON c.id=q.conversation_id
+            WHERE o.id=? AND (q.owner_id,q.character_id,q.conversation_id)=(?,?,?)
+              AND t.state='unknown' AND q.withdrawn_at IS NULL AND q.context_generation=c.context_generation
+              AND NOT EXISTS (SELECT 1 FROM messages WHERE operation=o.id)
+              AND NOT EXISTS (SELECT 1 FROM tool_executions WHERE operation=o.id)
+              AND NOT EXISTS (SELECT 1 FROM conversation_history WHERE operation=o.id AND kind='assistant')
+        """, (original, *scope)).fetchone()
+        if not row or not self.conversations.active(scope):
+            raise Rejected("stale_binding")
+        return row[0]
+
+    def submit(self, operation, content, fault=None, *, scope=LEGACY, interrupt=False, live=None, local_reply=None,
+               retry_of=None):
         point = fault["point"] if fault else None
         call = fault["callId"] if fault else None
         with self.db:
@@ -90,12 +115,14 @@ class Store:
                 if tuple(row) != (content, point, call, *scope, interrupt):
                     raise Rejected("id_conflict")
                 return False
+            if retry_of is not None and (operation != retry_key(retry_of) or self.retry_input(scope, retry_of) != content):
+                raise Rejected("stale_binding")
             if not self.conversations.active(scope):
                 raise Rejected("archived")
-            if self.queued() >= QUEUE_LIMIT:
+            if local_reply is None and self.queued() >= QUEUE_LIMIT:
                 raise Rejected("queue_full")
             self.db.execute("INSERT INTO operations VALUES (?,?,?,?)", (operation, content, point, call))
-            if live is not None:
+            if live is not None and local_reply is None:
                 count = self.db.execute("SELECT count(*) FROM live_admissions WHERE grant_id=?",
                                         (live.grant,)).fetchone()[0]
                 if count >= live.public["max_calls"]:
@@ -107,8 +134,18 @@ class Store:
                     INSERT INTO conversation_turns(id,operation,owner_id,character_id,conversation_id,interrupt)
                     VALUES (?,?,?,?,?,?)
                 """, (new_id(), operation, *scope, interrupt))
-            self.db.execute("INSERT INTO queue(operation) VALUES (?)", (operation,))
             self.record(operation, "user", "user", "core", content=content)
+            if local_reply is not None:
+                # Operation identity is the replay fence. Persist the setting
+                # and its reply together, without admitting a provider turn.
+                reply = local_reply(scope)
+                self.db.execute("INSERT INTO turns(operation,session,state) VALUES (?,?,'dispatching')",
+                                (operation, "local-control"))
+                # A request for silence has a terminal receipt but no invented assistant message.
+                messages = [] if reply is None else [{"messageId": new_id(), "text": reply}]
+                self.settle(operation, "completed", messages, source="core", join=True)
+            else:
+                self.db.execute("INSERT INTO queue(operation) VALUES (?)", (operation,))
             return True
 
     def queued(self):
@@ -151,9 +188,9 @@ class Store:
                         state="cancelled", content="context_reset")
             self.db.execute("UPDATE turns SET state='cancelled' WHERE operation=?", (op,))
 
-    def retire_queue(self, grant, cause):
+    def retire_queue(self, grant, cause, join=False):
         """A missing admission belongs to a synthetic Host (including pre-A7 queues)."""
-        with self.db:
+        with (nullcontext() if join else self.db):
             rows = self.db.execute("""
                 SELECT q.operation FROM queue q LEFT JOIN live_admissions a USING(operation)
                 WHERE a.grant_id IS NOT ?
@@ -202,9 +239,10 @@ class Store:
                 WHERE operation=? AND entry_key='user'
             """, (message, op, op))
 
-    def turn(self, op, number, native_seq=None):
+    def turn(self, op, number, native_seq=None, *, attempt=None):
         with self.db:
-            self.db.execute("UPDATE turns SET number=? WHERE operation=?", (number, op))
+            self.db.execute("UPDATE turns SET number=?,attempt=COALESCE(?,attempt) WHERE operation=?",
+                            (number, attempt, op))
             if native_seq is not None:
                 self.db.execute("""
                     UPDATE conversation_history SET native_seq=?
@@ -215,8 +253,8 @@ class Store:
         with self.db:
             self.db.execute("UPDATE turns SET attempt=? WHERE operation=?", (attempt, op))
 
-    def tool(self, op, call, *, name="spike_effect", arguments=None, native_seq=None, source="dsh"):
-        with self.db:
+    def tool(self, op, call, *, name="spike_effect", arguments=None, native_seq=None, source="dsh", join=False):
+        with (nullcontext() if join else self.db):
             inserted = self.db.execute("""
                 INSERT INTO tool_executions VALUES (?,?,?,'synthetic_local','unknown',NULL,NULL)
                 ON CONFLICT(operation,call_id) DO NOTHING
@@ -227,22 +265,25 @@ class Store:
                             content=json.dumps({"name": name, "arguments": arguments}, ensure_ascii=True))
             return bool(inserted)
 
-    def receipt(self, op, call, proof):
+    def receipt(self, op, call, proof, *, text_worker=False, join=False):
         effect = proof.get("state")
         result = "succeeded" if effect == "succeeded" else (
             "failed" if effect == "unknown" and proof.get("outcome") == "failed" else None
         )
         seq = proof.get("eventSeq")
-        if not (result in ("succeeded", "failed") and proof.get("source") == "dsh-session-log"
+        expected = "text-worker-journal" if text_worker else "dsh-session-log"
+        if text_worker and (result != "failed" or proof.get("result") != "UNKNOWN_TOOL"):
+            return
+        if not (result in ("succeeded", "failed") and proof.get("source") == expected
                 and type(seq) is int and seq >= 0):
             return
-        with self.db:
+        with (nullcontext() if join else self.db):
             updated = self.db.execute("""
                 UPDATE tool_executions SET state=?,result_state=?,evidence_seq=?
                 WHERE operation=? AND call_id=? AND result_state IS NULL
             """, ("succeeded" if result == "succeeded" else "unknown", result, seq, op, call)).rowcount
             if updated:
-                self.record(op, "tool_result:" + call, "tool_result", "dsh_session_log",
+                self.record(op, "tool_result:" + call, "tool_result", "core" if text_worker else "dsh_session_log",
                             session=self.native_turn(op)["session"], native_id=call, native_seq=seq,
                             state=result, content=proof.get("result"), occurred_at=proof.get("occurredAt"))
 
@@ -285,8 +326,8 @@ class Store:
             WHERE q.operation=? AND q.context_generation<>d.context_generation
         """, (op,)).fetchone() is not None
 
-    def settle(self, op, state, messages, *, source="dsh", native_seq=None, cause=None):
-        with self.db:
+    def settle(self, op, state, messages, *, source="dsh", native_seq=None, cause=None, join=False):
+        with (nullcontext() if join else self.db):
             if not self.db.in_transaction:
                 self.db.execute("BEGIN IMMEDIATE")
             turn = self.native_turn(op)
@@ -304,7 +345,7 @@ class Store:
             self.record(op, "terminal:" + state, "terminal", source, session=turn["session"],
                         native_id=turn["message"], native_seq=native_seq, state=state, content=cause)
             self.db.execute("UPDATE turns SET state=? WHERE operation=?", (state, op))
-            if state == "completed" and self.schema_version >= 21:
+            if state == "completed" and self.schema_version >= 21 and turn["session"] != "local-control":
                 from .cognition import discover
                 discover(self, op, self.cognition_clock)
 

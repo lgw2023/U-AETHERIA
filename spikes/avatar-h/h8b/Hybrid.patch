@@ -1,0 +1,89 @@
+--- Hybrid.swift
++++ Hybrid.swift
+@@ -6 +6,6 @@
+-  struct Clip:Decodable { let frames,width,height:Int }
++  struct Clip:Decodable { let frames,width,height:Int
++    let x:[Double]?
++  }
++  var journey = Journey()
++  var offset:Double { journey.distance }
++
+@@ -20 +25 @@
+-  private(set) var edge = 0, age = 0, done = false, showStool = true
++  private(set) var edge = 0, age = 0, done = false, showStool = false
+@@ -59,3 +64,4 @@
+-    for i in [1,2,3,4,6,7] {
+-      let meta = try JSONDecoder().decode(Clip.self,from:snapshot(dir.appendingPathComponent("V0\(i).json"),4096))
+-      let source = try Stream.Source(dir.appendingPathComponent("V0\(i).mov"))
++    for i in 1...17 where i != 5 {
++      let file = String(format:"V%02d",i)
++      let meta = try JSONDecoder().decode(Clip.self,from:snapshot(dir.appendingPathComponent("\(file).json"),4096))
++      let source = try Stream.Source(dir.appendingPathComponent("\(file).mov"))
+@@ -62,0 +69,3 @@
++      if [11,12,15,16].contains(i) {
++        try require(meta.frames>50 && meta.x?.count==meta.frames && meta.x!.allSatisfy { $0.isFinite && abs($0)<1600 },"walk path")
++      }
+@@ -68,0 +78,7 @@
++    if tag == 73 { journey.moving.toggle(); return }
++    if tag != 64 {
++      journey.touring = tag == 19
++      journey.stopping = edge>=8
++      journey.queued = 0
++      done = false
++    }
+@@ -69,0 +86,5 @@
++    case 70...72:
++      target = .stand; queuedTurn = false
++      journey.queued = [8,10,14][tag-70]
++      if actor.reader.turn>0 { actor.reader.receive(.undo) }
++    case 74: target = .stand; queuedTurn = false
+@@ -77,0 +99 @@
++      if edge>=8 || state == .stand { target = .stand; break }
+@@ -85 +107 @@
+-      demoStep = 0; done = false; target = .stand; showStool = true; queuedTurn = false
++      journey.moving = true; demoStep = 0; done = false; target = .stand; showStool = true; queuedTurn = false
+@@ -106 +128,4 @@
+-    case 9 where state == .stand && age>=90: done = true
++    case 9 where state == .stand && age>=90: journey.queued = 8
++    case 10 where age>=80 && journey.queued==0: journey.queued = 10
++    case 11 where age>=80 && journey.queued==0: journey.queued = 14
++    case 12 where age>=90 && journey.queued==0: done = true
+@@ -133,0 +159 @@
++    body.drape.step(actor,player.head,reduced:reduced)
+@@ -136,0 +163,4 @@
++    if state == .stand && journey.queued>0 {
++      showStool = false
++      return (journey.queued,.stand)
++    }
+@@ -165,0 +196 @@
++    if id==journey.queued { journey.queued = 0; journey.stopping = false }
+@@ -170 +201 @@
+-    charged = body.base+7*MiB+MiB/4
++    charged = body.base+7*MiB+MiB*9/16
+@@ -197 +228,3 @@
+-    if let clip = movies[edge],age >= (clip.1.frames-1)*5 {
++    if let gate = journey.exit(edge,frame,age/5),let x = movies[edge]?.1.x {
++      journey.advance(x[gate])
++      stream = nil
+@@ -199 +232,13 @@
+-      try settle(landing)
++      journey.last = 0
++      try begin(edge < 14 ? 13 : 17,.stand)
++      age = 0
++    } else if let clip = movies[edge],age >= (clip.1.frames-1)*5 {
++      crossings += 1
++      if let x = clip.1.x?.last { journey.advance(x) }
++      stream = nil
++      if let id = journey.next(edge) {
++        try begin(id,.stand)
++        age = 0
++      } else {
++        try settle(landing)
++      }
+@@ -208 +253 @@
+-      let needed = min(movies[edge]!.1.frames-2, max(1,age/5))
++      let needed = min(movies[edge]!.1.frames-2, max(0,age/5))
+@@ -209,0 +255 @@
++      if let x = movies[edge]?.1.x { journey.advance(x[needed]) }
+@@ -226,0 +273 @@
++    if age==0 || drainTicks>=24 { body.drape = Drape() }

@@ -6,6 +6,7 @@
 @property (copy) void (^openCompanionSettings)(void);
 - (void)refreshOverview;
 - (void)open;
+- (BOOL)openReceipt:(NSDictionary *)receipt withdraw:(BOOL)withdraw;
 - (void)close;
 - (void)bind:(NSDictionary *)binding title:(NSString *)title;
 @property (readonly) BOOL watchingUse;

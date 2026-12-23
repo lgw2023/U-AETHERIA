@@ -1,7 +1,7 @@
 #import "PersonaWindow.h"
 #import "../apple/Spike.h"
 
-typedef NS_ENUM(NSInteger, Pane) { Fields, Memories, Candidates, AllCandidates, Versions, Audit };
+typedef NS_ENUM(NSInteger, Pane) { Fields, Memories, Candidates, AllCandidates, Versions, Audit, ReflectionInbox };
 
 static NSString *label(NSString *key) {
     NSDictionary *names = @{@"character_id":@"角色标识", @"values":@"价值观", @"core_trait":@"核心性格",
@@ -18,6 +18,7 @@ static NSString *label(NSString *key) {
         @"version_conflict":@"版本冲突，请核对当前内容", @"field_locked":@"字段已锁定",
         @"evidence_unavailable":@"证据已失效或不具备资格", @"id_conflict":@"请求键内容冲突",
         @"invalid_request":@"请检查输入。值与场景均须非空且无控制字符，转义后 JSON 共限 240 字节",
+        @"cancelled":@"已取消", @"candidate":@"已生成待审建议", @"expired":@"已过期",
         @"unavailable":@"无法连接 Core", @"review_closed":@"审核已结束"};
     return names[key ?: @""] ?: key ?: @"";
 }
@@ -36,6 +37,7 @@ static NSString *references(NSArray *rows) {
     return [lines componentsJoinedByString:@"\n"];
 }
 static BOOL writable(NSDictionary *schema) {
+    if (schema[@"pair"]) return YES;
     return [@[@"core",@"trait"] containsObject:schema[@"field_group"]] &&
         ![@[@"immutable",@"dynamic"] containsObject:schema[@"mutability"]];
 }
@@ -59,6 +61,7 @@ static BOOL writable(NSDictionary *schema) {
     NSStackView *_reflectionRow, *_selectionRow;
     id _reportCursor;
     BOOL _running;
+    NSString *_idleKey;
     NSString *_focusCandidate;
     id _next, _sourceNext;
     BOOL _busy, _blocked, _conflict;
@@ -84,7 +87,7 @@ static BOOL writable(NSDictionary *schema) {
     _window.minSize = NSMakeSize(575,470);
     [_window center];
     _heading = [NSTextField labelWithString:@""];
-    _sections = [NSSegmentedControl segmentedControlWithLabels:@[@"当前人格",@"成长建议",@"版本与控制"]
+    _sections = [NSSegmentedControl segmentedControlWithLabels:@[@"当前人格",@"成长建议",@"版本与控制",@"反思待审"]
         trackingMode:NSSegmentSwitchTrackingSelectOne target:self action:@selector(sectionChanged:)];
     _filter = [NSPopUpButton new];
     _filter.target = self;
@@ -119,8 +122,8 @@ static BOOL writable(NSDictionary *schema) {
     save.keyEquivalentModifierMask = NSEventModifierFlagCommand;
     NSStackView *actions = [NSStackView stackViewWithViews:@[save,[self button:@"clear" title:@"清除字段"],
         [self button:@"lock" title:@"锁定字段"],[self button:@"evaluate" title:@"允许此版本用于成长评估"],
-        [self button:@"sources" title:@"更多来源"],[self button:@"accept" title:@"接受"],[self button:@"reject" title:@"拒绝"],
-        [self button:@"rollback" title:@"确认回滚到此版"],[self button:@"pause" title:@"暂停自动提交"]]];
+        [self button:@"sources" title:@"更多来源"],[self button:@"reviewReflection" title:@"审阅"],[self button:@"accept" title:@"接受"],[self button:@"reject" title:@"拒绝"],
+        [self button:@"rollback" title:@"确认回滚到此版"],[self button:@"pause" title:@"暂停演化"]]];
     NSStackView *recovery = [NSStackView stackViewWithViews:@[[self button:@"retry" title:@"恢复原操作"],
         [self button:@"rebase" title:@"核对后继续用此草稿"],[self button:@"discard" title:@"采用当前内容"]]];
     _reports = [NSPopUpButton new];
@@ -130,12 +133,13 @@ static BOOL writable(NSDictionary *schema) {
     _selectionRow = [NSStackView stackViewWithViews:@[_reports,[self button:@"addReport" title:@"加入证据"],
         [self button:@"removeReport" title:@"移除末条"],[self button:@"nextReports" title:@"下一页来源"],[self button:@"previewReports" title:@"核对本次出站"]]];
     _reflectionRow = [NSStackView stackViewWithViews:@[_quota,[self button:@"authorizeReports" title:@"设置累计额度"],
-        [self button:@"confirmReports" title:@"确认本次反思"],[self button:@"leaveReports" title:@"取消"],
+        [self button:@"confirmReports" title:@"立即反思"],[self button:@"deferReports" title:@"空闲时反思"],[self button:@"leaveReports" title:@"取消"],
         [self button:@"disableReports" title:@"停用反思"]]];
     NSStackView *uses = [NSStackView stackViewWithViews:@[[self button:@"reflect" title:@"模型辅助成长评估…"],
-        [self button:@"growth" title:@"有新的成长材料…"],[self button:@"dismissGrowth" title:@"忽略本组"],[self button:@"textUse" title:@"允许此字段用于文字聊天…"],[self button:@"receipt" title:@"查看原反思请求"]]];
+        [self button:@"growth" title:@"有新的成长材料…"],[self button:@"dismissGrowth" title:@"忽略本组"],[self button:@"textUse" title:@"允许此字段用于文字聊天…"]]];
     _notice = [NSTextField wrappingLabelWithString:@""];
-    NSStackView *stack = [NSStackView stackViewWithViews:@[_heading,navigation,picker,scroll,_inputs,actions,uses,_selectionRow,_reflectionRow,recovery,_notice]];
+    NSStackView *queue = [NSStackView stackViewWithViews:@[[self button:@"receipt" title:@"查看原反思请求"],[self button:@"cancelIdle" title:@"取消排队"]]];
+    NSStackView *stack = [NSStackView stackViewWithViews:@[_heading,navigation,picker,scroll,_inputs,actions,uses,queue,_selectionRow,_reflectionRow,recovery,_notice]];
     stack.orientation = NSUserInterfaceLayoutOrientationVertical;
     stack.alignment = NSLayoutAttributeLeading;
     stack.spacing = 8;
@@ -155,7 +159,7 @@ static BOOL writable(NSDictionary *schema) {
 
 - (BOOL)persist {
     if (_blocked) return NO;
-    NSMutableDictionary *record = [@{@"drafts":_drafts, @"pane":@(_pane), @"selection":_selections, @"pages":_pages} mutableCopy];
+    NSMutableDictionary *record = [@{@"drafts":_drafts, @"pane":@(_pane == ReflectionInbox ? Fields : _pane), @"selection":_selections, @"pages":_pages} mutableCopy];
     if (_pending) record[@"pending"] = _pending;
     NSError *error = nil;
     NSData *data = [NSJSONSerialization dataWithJSONObject:record options:0 error:&error];
@@ -215,8 +219,14 @@ static BOOL writable(NSDictionary *schema) {
 - (void)closeForCharacter:(NSString *)character { if ([_target isEqual:character]) [self close]; }
 - (void)close { if (_window.visible) [_window close]; }
 - (void)windowWillClose:(NSNotification *)note { [self retireReflection]; ++_revision; [self persist]; }
-- (BOOL)candidatePane { return _pane == Candidates || _pane == AllCandidates; }
-- (NSString *)paneKey { return [@(_pane) stringValue]; }
+- (BOOL)candidatePane { return _pane == Candidates || _pane == AllCandidates || _pane == ReflectionInbox; }
+- (NSString *)paneKey {
+    return _pane == ReflectionInbox ? [@"inbox-" stringByAppendingString:_reflectionBinding[@"conversation_id"] ?: @""] : [@(_pane) stringValue];
+}
+- (BOOL)inboxAvailable {
+    return [_reflectionBinding[@"character_id"] isEqual:_target] && [_reflectionBinding[@"owner_id"] isEqual:_owner] &&
+        [_reflectionBinding[@"continuous_memory"] boolValue] && [_reflectionBinding[@"conversation_id"] length];
+}
 - (void)clearDetail {
     _textPlan = nil;
     _selected = nil;
@@ -233,7 +243,7 @@ static BOOL writable(NSDictionary *schema) {
 }
 - (void)setPane:(Pane)pane {
     _pane = pane;
-    _sections.selectedSegment = pane == Fields ? 0 : pane < Versions ? 1 : 2;
+    _sections.selectedSegment = pane == Fields ? 0 : pane == ReflectionInbox ? 3 : pane < Versions ? 1 : 2;
     [_filter removeAllItems];
     if (_sections.selectedSegment == 1) {
         [_filter addItemsWithTitles:@[@"选择记忆",@"待审建议",@"全部建议"]];
@@ -242,12 +252,19 @@ static BOOL writable(NSDictionary *schema) {
         [_filter addItemsWithTitles:@[@"人格版本",@"控制记录"]];
         [_filter selectItemAtIndex:pane-Versions];
     }
-    _filter.hidden = pane == Fields;
+    _filter.hidden = pane == Fields || pane == ReflectionInbox;
     [self clearPage];
     [self controls];
 }
+- (void)showReflectionInbox {
+    if (!_window.visible || !self.inboxAvailable || _pending || _blocked || _reflectionField) return;
+    if (_busy && _current) return;
+    [self setPane:ReflectionInbox];
+    // An in-flight persona_get reads the selected pane on completion.
+    if (!_busy) [self refresh];
+}
 - (void)sectionChanged:(id)sender {
-    [self setPane:_sections.selectedSegment == 0 ? Fields : _sections.selectedSegment == 1 ? Memories : Versions];
+    [self setPane:_sections.selectedSegment == 0 ? Fields : _sections.selectedSegment == 1 ? Memories : _sections.selectedSegment == 3 ? ReflectionInbox : Versions];
     [self refresh];
 }
 - (void)filterChanged:(id)sender {
@@ -264,7 +281,13 @@ static BOOL writable(NSDictionary *schema) {
     BOOL field = _pane == Fields && _selected;
     BOOL candidate = self.candidatePane && [_selected[@"status"] isEqual:@"pending"];
     BOOL locked = [_selected[@"locked"] boolValue];
-    BOOL editable = (field && writable(_selected)) || (candidate && !locked);
+    BOOL inbox = _pane == ReflectionInbox;
+    BOOL entry = field && _selected[@"pair"];
+    BOOL editable = (field && writable(_selected) && !(entry && locked)) || (!inbox && candidate && !locked);
+    [_sections setEnabled:self.inboxAvailable forSegment:3];
+    [self show:@"reviewReflection" when:inbox && !candidate enabled:ready && _items.selectedItem.representedObject != nil];
+    _buttons[@"accept"].title = inbox ? @"采纳" : @"接受";
+    _buttons[@"reject"].title = inbox ? @"忽略" : @"拒绝";
     _heading.stringValue = _current ? [NSString stringWithFormat:@"Persona v%@   ·   自动提交%@",
         _current[@"version"],[_current[@"paused"] boolValue] ? @"已暂停" : @"未暂停"] : @"正在核对当前人格";
     BOOL supports = field && [@[@"expression_style",@"interaction_preference"] containsObject:_selected[@"id"]] &&
@@ -278,7 +301,8 @@ static BOOL writable(NSDictionary *schema) {
     [self show:@"reflect" when:supports && !reflecting enabled:ready && !locked && ![_current[@"paused"] boolValue]];
     [self show:@"textUse" when:supports && !reflecting enabled:ready && _current[@"fields"][_selected[@"id"]] != nil];
     _buttons[@"textUse"].title = !_textPlan ? @"文字聊天用途…" : ([_textPlan[@"enabled"] boolValue] ? @"撤销此字段文字用途" : @"允许此字段用于文字聊天");
-    [self show:@"receipt" when:supports && !reflecting enabled:ready];
+    [self show:@"receipt" when:(supports || inbox) && !reflecting enabled:ready && self.inboxAvailable];
+    [self show:@"cancelIdle" when:_idleKey && inbox && !reflecting enabled:ready && self.inboxAvailable];
     _reports.enabled = ready && !_plan && !_running;
     _quota.enabled = ready && _plan && !_running;
     [self show:@"addReport" when:reflecting enabled:ready && !_plan && !_running && _choices.count<4 && _reports.numberOfItems];
@@ -287,6 +311,9 @@ static BOOL writable(NSDictionary *schema) {
     [self show:@"authorizeReports" when:reflecting enabled:ready && _plan && !_running];
     [self show:@"confirmReports" when:reflecting enabled:ready && [_plan[@"authorized"] boolValue] && !_running &&
         [_plan[@"used"] integerValue]<[_plan[@"max_calls"] integerValue]];
+    BOOL queueable = reflecting && [_plan[@"thinking_effort"] isEqual:@"low"] && [_growth[@"items"] count] >= 2 &&
+        [_growth[@"items"] count] == _choices.count;
+    [self show:@"deferReports" when:queueable enabled:_buttons[@"confirmReports"].enabled];
     [self show:@"leaveReports" when:reflecting enabled:YES];
     [self show:@"disableReports" when:reflecting enabled:ready];
     ready = ready && !reflecting;
@@ -295,19 +322,24 @@ static BOOL writable(NSDictionary *schema) {
     _value.editable = _scene.editable = ready && editable;
     _buttons[@"save"].title = field ? @"保存字段" : @"保存编辑并保留待审";
     _buttons[@"lock"].title = locked ? @"解除字段锁" : @"锁定字段";
-    _buttons[@"pause"].title = [_current[@"paused"] boolValue] ? @"解除自动提交暂停" : @"暂停自动提交";
+    _buttons[@"pause"].title = [_current[@"paused"] boolValue] ? @"恢复演化" : @"暂停演化";
     [self show:@"save" when:editable enabled:ready && !_conflict];
+    if (entry) {
+        _buttons[@"save"].title = @"保存条目";
+        _buttons[@"lock"].title = locked ? @"解锁条目" : @"锁定条目";
+    }
+    _buttons[@"clear"].title = entry ? (_selected[@"axis"] ? @"撤回此条" : @"回滚此条") : @"清除字段";
     [self show:@"clear" when:field && editable enabled:ready && !_conflict];
-    [self show:@"lock" when:field && editable enabled:ready];
+    [self show:@"lock" when:field && (entry || editable) enabled:ready];
     [self show:@"evaluate" when:_pane == Memories enabled:ready && _selected];
     [self show:@"sources" when:_sourceNext != nil enabled:ready];
     [self show:@"accept" when:candidate enabled:ready && !locked && _draftKey && !_drafts[_draftKey]];
-    [self show:@"reject" when:candidate enabled:ready];
+    [self show:@"reject" when:candidate enabled:ready && (!inbox || !_drafts[_draftKey])];
     [self show:@"rollback" when:_pane == Versions enabled:ready && _selected && ![_selected[@"version"] isEqual:_current[@"version"]]];
-    [self show:@"pause" when:_pane >= Versions enabled:ready];
+    [self show:@"pause" when:_pane == Versions || _pane == Audit enabled:ready];
     [self show:@"first" when:_pane != Fields enabled:ready && _pages[self.paneKey]];
     [self show:@"next" when:_pane != Fields enabled:ready && _next];
-    [self show:@"refresh" when:YES enabled:!_pending];
+    [self show:@"refresh" when:!reflecting enabled:!_pending && !_busy];
     [self show:@"retry" when:_pending != nil enabled:YES];
     [self show:@"rebase" when:_conflict enabled:ready];
     [self show:@"discard" when:_conflict enabled:ready];
@@ -342,7 +374,7 @@ static BOOL writable(NSDictionary *schema) {
     [self rpc:@"persona_get" fields:@{} done:^(NSDictionary *r) {
         if ([self failed:r] || ![r[@"character_id"] isEqual:self->_target]) return;
         self->_current = r;
-        if (self->_pane == Fields) [self populate:r[@"field_schema"] cursor:nil];
+        if (self->_pane == Fields) [self populate:[r[@"field_schema"] arrayByAddingObjectsFromArray:r[@"entries"] ?: @[]] cursor:nil];
         else [self loadPage:self->_pages[self.paneKey]];
     }];
 }
@@ -350,6 +382,20 @@ static BOOL writable(NSDictionary *schema) {
     NSMutableDictionary *fields = [@{@"limit":@6} mutableCopy];
     if (cursor) _pages[self.paneKey] = cursor;
     else [_pages removeObjectForKey:self.paneKey];
+    if (_pane == ReflectionInbox) {
+        [self clearPage];
+        if (!self.inboxAvailable) { _detail.string = @"请先在快捷聊天中绑定当前角色的会话。"; return; }
+        [self rpc:@"reflection_inbox" fields:@{@"before":cursor ?: @(INT64_MAX)} done:^(NSDictionary *r) {
+            if ([self failed:r]) return;
+            [self populate:r[@"items"] cursor:r[@"next_cursor"]];
+            if (self->_idleKey) {
+                [self rpc:@"reflection_receipt" fields:@{@"request_key":self->_idleKey} done:^(NSDictionary *receipt) {
+                    if (![receipt[@"status"] isEqual:@"waiting_idle"]) self->_idleKey = nil;
+                }];
+            }
+        }];
+        return;
+    }
     if (cursor) fields[_pane == Memories ? @"cursor" : @"after"] = cursor;
     if (self.candidatePane) fields[@"pending_only"] = @(_pane == Candidates);
     NSString *method = _pane == Memories ? @"persona_memories" : self.candidatePane ? @"persona_candidates" :
@@ -366,9 +412,12 @@ static BOOL writable(NSDictionary *schema) {
     NSInteger pick = 0;
     for (NSDictionary *r in rows) {
         NSString *title;
-        if (_pane == Fields) title = [NSString stringWithFormat:@"%@ · %@ · %@",label(r[@"field_group"]),label(r[@"id"]),
+        if (_pane == Fields && r[@"pair"]) title = [NSString stringWithFormat:@"%@ · %@ · %@%@",
+            label(r[@"field_id"]), r[@"title"], r[@"pair"][@"scene"], [r[@"locked"] boolValue] ? @" · 已锁定" : @""];
+        else if (_pane == Fields) title = [NSString stringWithFormat:@"%@ · %@ · %@",label(r[@"field_group"]),label(r[@"id"]),
             writable(r) ? ([r[@"locked"] boolValue] ? @"已锁定" : @"可编辑") : @"只读"];
         else if (_pane == Memories) title = [NSString stringWithFormat:@"角色本人 · v%@ · %@",r[@"version"],r[@"content"]];
+        else if (_pane == ReflectionInbox) title = [NSString stringWithFormat:@"%@ · 建议 v%@ · %@",label(r[@"field_id"]),r[@"version"],valueText(r[@"after"])];
         else if (self.candidatePane) title = [NSString stringWithFormat:@"%@ · %@ · %@",label(r[@"field_id"]),label(r[@"status"]),r[@"id"]];
         else if (_pane == Versions) title = [NSString stringWithFormat:@"v%@ · %@",r[@"version"],label(r[@"action"])];
         else title = [NSString stringWithFormat:@"#%@ · %@",r[@"seq"],label(r[@"action"])];
@@ -378,11 +427,11 @@ static BOOL writable(NSDictionary *schema) {
         [_items.menu addItem:item];
         if ([[self rowKey:r] isEqual:_selections[self.paneKey]]) pick = _items.numberOfItems-1;
     }
-    if (!pick && _pane == Fields && rows.count) pick = 1;
+    if (!pick && (_pane == Fields || _pane == ReflectionInbox) && rows.count) pick = 1;
     [_items selectItemAtIndex:pick];
     NSString *focus = _focusCandidate;
     _focusCandidate = nil;
-    if (focus && self.candidatePane && !pick) {
+    if (focus && self.candidatePane && _pane != ReflectionInbox && !pick) {
         [self rpc:@"persona_inspect" fields:@{@"candidate_id":focus} done:^(NSDictionary *r) {
             if ([self failed:r]) return;
             NSString *title = [NSString stringWithFormat:@"%@ · %@ · %@",label(r[@"field_id"]),label(r[@"status"]),focus];
@@ -395,6 +444,7 @@ static BOOL writable(NSDictionary *schema) {
         return;
     }
     if (pick) [self selectRow:nil];
+    else if (_pane == ReflectionInbox && !_next) _detail.string = @"当前会话没有待审反思。";
     else _detail.string = rows.count ? @"选择条目查看详情" : _next ? @"本页没有可用条目，请继续下一页" : @"暂无条目";
 }
 - (void)selectRow:(id)sender {
@@ -405,9 +455,20 @@ static BOOL writable(NSDictionary *schema) {
     _selections[self.paneKey] = [self rowKey:r];
     if (_pane == Fields) {
         _selected = r;
-        id pair = _current[@"fields"][r[@"id"]];
+        id pair = r[@"pair"] ?: _current[@"fields"][r[@"id"]];
         _detail.string = [NSString stringWithFormat:@"%@ · %@\n当前值　%@\n%@ · %@",label(r[@"field_group"]),label(r[@"id"]),
             valueText(pair),writable(r) ? @"允许手动编辑" : @"只读",[r[@"locked"] boolValue] ? @"建议已锁定" : @"未锁定"];
+        if (r[@"pair"]) _detail.string = [NSString stringWithFormat:@"%@ · %@ · v%@ · %@\n%@\n支持 %@ 条 · 反例 %@ 条 · %@",
+            label(r[@"field_id"]),r[@"target"],r[@"version"],[r[@"state"] isEqual:@"active"] ? @"生效" : @"已撤回",
+            valueText(pair),r[@"support"],r[@"contrary"],r[@"candidate_id"]];
+        if (r[@"axis"]) {
+            NSString *origin = @{@"self":@"栖光自身", @"shared":@"双方互动", @"owner":@"用户设定"}[r[@"origin"]];
+            _detail.string = [NSString stringWithFormat:@"%@ · %@ · %@%@\n%@\n支持 %@ 次 · 反例 %@ 次 · 置信度 %.0f%%%@",
+                origin,r[@"title"],[r[@"state"] isEqual:@"active"] ? @"已记录" : @"已撤回",
+                [r[@"locked"] boolValue] ? @" · 已锁定" : @"",valueText(pair),r[@"support"],r[@"contrary"],
+                [r[@"confidence"] doubleValue]*100,[r[@"excluded"] count] ?
+                    [@" · 不用于 " stringByAppendingString:[r[@"excluded"] componentsJoinedByString:@"、"]] : @""];
+        }
         [self editPair:pair key:r[@"id"]];
         if ([_reflectionBinding[@"continuous_memory"] boolValue] && [_reflectionBinding[@"character_id"] isEqual:_target] &&
             [@[@"expression_style",@"interaction_preference"] containsObject:r[@"id"]]) {
@@ -417,6 +478,9 @@ static BOOL writable(NSDictionary *schema) {
         }
     } else if (_pane == Memories) {
         [self sources:r after:nil];
+    } else if (_pane == ReflectionInbox) {
+        _detail.string = [NSString stringWithFormat:@"%@ · 待审反思\n%@\n\n审阅后可采纳或忽略。忽略不会修改当前人格。",
+            label(r[@"field_id"]), r[@"reason"] ?: @""];
     } else if (self.candidatePane) {
         [self rpc:@"persona_inspect" fields:@{@"candidate_id":r[@"id"]} done:^(NSDictionary *reply) {
             if (![self failed:reply]) [self displayCandidate:reply];
@@ -430,6 +494,7 @@ static BOOL writable(NSDictionary *schema) {
             for (NSString *k in [v[@"fields"] allKeys]) [lines addObject:[NSString stringWithFormat:@"%@　%@",label(k),valueText(v[@"fields"][k])]];
             [lines addObject:@"本版差异"];
             for (NSDictionary *c in v[@"field_changes"]) [lines addObject:[NSString stringWithFormat:@"%@　%@ → %@",label(c[@"field_id"]),valueText(c[@"before"]),valueText(c[@"after"])]];
+            if ([v[@"reason"] isKindOfClass:NSString.class]) [lines addObject:v[@"reason"]];
             [lines addObject:references(v[@"evidence_refs"])];
             self->_detail.string = [lines componentsJoinedByString:@"\n"];
         }];
@@ -437,7 +502,7 @@ static BOOL writable(NSDictionary *schema) {
         NSDictionary *result = r[@"result"];
         _detail.string = [NSString stringWithFormat:@"控制记录 #%@ · %@\n人格 v%@\n%@ %@\n操作者 %@",r[@"seq"],label(r[@"action"]),
             result[@"version"], label(result[@"field_id"]), result[@"locked"] ? ([result[@"locked"] boolValue] ? @"已锁定" : @"已解锁") :
-            result[@"paused"] ? ([result[@"paused"] boolValue] ? @"已暂停自动提交" : @"已解除暂停") : label(result[@"status"]),r[@"created_by"]];
+            result[@"paused"] ? ([result[@"paused"] boolValue] ? @"已暂停演化" : @"已恢复演化") : label(result[@"status"]),r[@"created_by"]];
     }
     [self controls];
 }
@@ -482,6 +547,7 @@ static BOOL writable(NSDictionary *schema) {
     if ([_reflectionBinding isEqual:binding]) return;
     [self retireReflection];
     _growth=nil;
+    _idleKey = nil;
     _reflectionBinding = [binding copy];
     _textPlan = nil;
     if (_window.visible) { ++_revision; _busy = NO; [self refresh]; }
@@ -529,11 +595,21 @@ static BOOL writable(NSDictionary *schema) {
         self->_detail.string = [NSString stringWithFormat:@"固定指令\n%@\n\n实际发送内容\n%@\n\n%@ · %@\n%@\n凭据 %@ / %@ · 代次 %@\n已用 %@ 次，累计 %@ 次，最多 %@ 输出 tokens",
             r[@"instruction"],r[@"text"],r[@"provider"],r[@"model"],r[@"messages_url"],r[@"credential_target"][@"credential_ref"],
             r[@"credential_source"],r[@"credential_generation"],r[@"used"],r[@"max_calls"],r[@"max_tokens"]];
-        self->_notice.stringValue = @"请逐项核对本次反思内容。";
+        self->_notice.stringValue = [r[@"thinking_effort"] isEqual:@"low"] && [self->_growth[@"items"] count] >= 2 ?
+            @"空闲反思将立即占用一次额度，最多等待 15 分钟。结果需手动审阅。" : @"请逐项核对本次反思内容。";
     }];
 }
 - (void)reflectionReceipt:(NSDictionary *)r {
-    if ([self failed:r]) return;
+    if ([self failed:r]) { _running = NO; return; }
+    _idleKey = [r[@"status"] isEqual:@"waiting_idle"] ? [r[@"request_key"] copy] : nil;
+    if (_idleKey) {
+        _running = NO;
+        [self retireReflection];
+        [self setPane:ReflectionInbox];
+        _notice.stringValue = @"已排队。请关闭快捷聊天，保持桌宠可见。稍后回到本会话的「反思待审」查看。";
+        [self refresh];
+        return;
+    }
     if ([r[@"status"] isEqual:@"admitted"]) {
         self->_notice.stringValue = @"已准入，等待原请求回执…";
         NSUInteger rev = _revision;
@@ -546,7 +622,7 @@ static BOOL writable(NSDictionary *schema) {
     }
     _running = NO;
     [self retireReflection];
-    _notice.stringValue = [NSString stringWithFormat:@"原反思请求 · %@ · %@",r[@"status"],r[@"sent_at"]==NSNull.null ? @"未出站" : @"已出站"];
+    _notice.stringValue = [NSString stringWithFormat:@"原反思请求 · %@ · %@",label(r[@"status"]),r[@"sent_at"]==NSNull.null ? @"未出站" : @"已出站"];
     if ([r[@"candidate_id"] isKindOfClass:NSString.class]) {
         [self setPane:Candidates];
         _focusCandidate = r[@"candidate_id"];
@@ -562,7 +638,20 @@ static BOOL writable(NSDictionary *schema) {
 }
 
 - (BOOL)reflectionAction:(NSString *)key {
-    if ([key isEqual:@"growth"] || [key isEqual:@"dismissGrowth"]) {
+    if ([key isEqual:@"reviewReflection"]) {
+        NSDictionary *item = _items.selectedItem.representedObject;
+        if (!self.inboxAvailable || !item || _pane != ReflectionInbox) return YES;
+        [self rpc:@"persona_inspect" fields:@{@"candidate_id":item[@"id"]} done:^(NSDictionary *r) {
+            if ([self failed:r] || ![r[@"id"] isEqual:item[@"id"]] || ![r[@"version"] isEqual:item[@"version"]] ||
+                    ![r[@"status"] isEqual:@"pending"] || ![r[@"evidence_state"] isEqual:@"valid"]) {
+                self->_notice.stringValue = @"建议或依据已变化，已刷新待审列表。";
+                [self refresh];
+                return;
+            }
+            [self displayCandidate:r];
+            if (self->_drafts[r[@"id"]]) self->_notice.stringValue = @"有未保存的编辑，请先在成长建议中处理草稿。";
+        }];
+    } else if ([key isEqual:@"growth"] || [key isEqual:@"dismissGrowth"]) {
         NSString *field=_selected[@"id"];
         if (!_growth[@"signature"]) return YES;
         BOOL dismiss=[key isEqual:@"dismissGrowth"];
@@ -592,7 +681,7 @@ static BOOL writable(NSDictionary *schema) {
             [r[@"owner_edited"] boolValue] ? @"Owner 编辑后确认" : @"审核确认",r[@"text"]];
         [_reports removeItemAtIndex:_reports.indexOfSelectedItem]; [self controls];
     } else if ([key isEqual:@"previewReports"]) [self previewReports];
-    else if ([key isEqual:@"authorizeReports"] || [key isEqual:@"confirmReports"]) {
+    else if ([key isEqual:@"authorizeReports"] || [key isEqual:@"confirmReports"] || [key isEqual:@"deferReports"]) {
         NSMutableDictionary *fields = [[self reportSelection] mutableCopy];
         if ([key isEqual:@"authorizeReports"]) {
             fields[@"review"] = _plan[@"review"]; fields[@"max_calls"] = @(_quota.indexOfSelectedItem+1);
@@ -603,15 +692,15 @@ static BOOL writable(NSDictionary *schema) {
                 _notice.stringValue = @"无法保存反思请求键"; return YES;
             }
             fields[@"preview"] = _plan[@"preview"]; _running = YES;
-            [self rpc:@"reflection_confirm" fields:fields done:^(NSDictionary *r){ [self reflectionReceipt:r]; }];
+            [self rpc:([key isEqual:@"deferReports"] ? @"reflection_defer" : @"reflection_confirm") fields:fields done:^(NSDictionary *r){ [self reflectionReceipt:r]; }];
         }
-    } else if ([key isEqual:@"receipt"]) {
-        _requestKey = [NSString stringWithContentsOfURL:[self reflectionFile] encoding:NSUTF8StringEncoding error:nil];
-        if (_requestKey.length) [self rpc:@"reflection_receipt" fields:@{@"request_key":_requestKey} done:^(NSDictionary *r){ [self reflectionReceipt:r]; }];
+    } else if ([key isEqual:@"receipt"] || [key isEqual:@"cancelIdle"]) {
+        _requestKey = [key isEqual:@"cancelIdle"] ? _idleKey : [NSString stringWithContentsOfURL:[self reflectionFile] encoding:NSUTF8StringEncoding error:nil];
+        if (_requestKey.length) [self rpc:([key isEqual:@"cancelIdle"] ? @"reflection_cancel" : @"reflection_receipt") fields:@{@"request_key":_requestKey} done:^(NSDictionary *r){ [self reflectionReceipt:r]; }];
         else _notice.stringValue = @"当前会话没有已确认的反思请求";
     } else if ([key isEqual:@"leaveReports"]) { [self retireReflection]; [self refresh]; }
     else if ([key isEqual:@"disableReports"]) {
-        [self rpc:@"reflection_disable" fields:@{} done:^(NSDictionary *r){ if (![self failed:r]) { [self retireReflection]; [self refresh]; } }];
+        [self rpc:@"reflection_disable" fields:@{} done:^(NSDictionary *r){ if (![self failed:r]) { self->_idleKey = nil; [self retireReflection]; [self refresh]; } }];
     } else if ([key isEqual:@"textUse"]) {
         NSMutableDictionary *fields = [@{@"field_id":_selected[@"id"]} mutableCopy];
         BOOL confirm = _textPlan != nil;
@@ -671,13 +760,17 @@ static BOOL writable(NSDictionary *schema) {
         NSString *action = [key isEqual:@"save"] ? (self.candidatePane ? @"edit_candidate" : @"edit") :
             [key isEqual:@"clear"] ? @"edit" : key;
         NSMutableDictionary *change = [@{@"action":action, @"expected_persona_version":_current[@"version"]} mutableCopy];
-        if (_pane == Fields) change[@"field_id"] = _selected[@"id"];
+        BOOL entry = _pane == Fields && _selected[@"pair"];
+        if (_pane == Fields) change[entry ? @"entry_id" : @"field_id"] = _selected[@"id"];
         if (self.candidatePane) {
             change[@"candidate_id"] = _selected[@"id"];
             change[@"expected_candidate_version"] = _selected[@"version"];
         }
         if ([key isEqual:@"save"]) change[@"value"] = @{@"value":_value.stringValue,@"scene":_scene.stringValue};
-        if ([key isEqual:@"clear"]) change[@"value"] = NSNull.null;
+        if ([key isEqual:@"clear"]) {
+            if (entry) change[@"action"] = @"rollback";
+            else change[@"value"] = NSNull.null;
+        }
         if ([key isEqual:@"lock"]) change[@"locked"] = @(![_selected[@"locked"] boolValue]);
         if ([key isEqual:@"pause"]) change[@"paused"] = @(![_current[@"paused"] boolValue]);
         if ([key isEqual:@"rollback"]) change[@"target_version"] = _selected[@"version"];
@@ -708,11 +801,19 @@ static BOOL writable(NSDictionary *schema) {
         NSDictionary *change = body[@"change"];
         NSString *candidate = change[@"candidate_id"];
         if (!error && ([change[@"action"] isEqual:@"edit"] || candidate))
-            [self->_drafts removeObjectForKey:candidate ?: change[@"field_id"]];
+            [self->_drafts removeObjectForKey:candidate ?: change[@"entry_id"] ?: change[@"field_id"]];
         self->_notice.stringValue = error ? label(error) : r[@"status"] ? label(r[@"status"]) : @"Core 已确认";
         if (candidate && !error) {
             for (NSNumber *p in @[@(Candidates),@(AllCandidates)])
                 [self->_selections removeObjectForKey:p.stringValue];
+        }
+        if (candidate && self->_pane == ReflectionInbox) {
+            [self->_selections removeObjectForKey:self.paneKey];
+            [self->_pages removeObjectForKey:self.paneKey];
+            if (!error) self->_notice.stringValue = [change[@"action"] isEqual:@"accept"] ? @"已采纳反思建议" : @"已忽略，当前人格未改变";
+            [self persist];
+            [self refresh];
+            return;
         }
         if (candidate && [error isEqual:@"version_conflict"]) {
             [self setPane:AllCandidates];

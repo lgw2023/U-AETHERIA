@@ -90,7 +90,7 @@ def seed_review(home,core):
     scope={name:owner[name] for name in ("owner_id","host_id")}
     status=ipc(core,"service_status",**scope)
     draft=dict(service="签名验证",provider="deepseek-official",endpoint="http://127.0.0.1:1",
-               model="fixture",credential_ref="AETHERIA_A17_SIGNING_KEY",data_categories=BASE_CATEGORIES,
+               model="deepseek-flash",credential_ref="AETHERIA_A17_SIGNING_KEY",data_categories=BASE_CATEGORIES,
                max_calls=1,max_output_tokens=32)
     key=uuid4().hex
     result=ipc(core,"service_review",**scope,request_key=key,expected_revision=status["revision"],draft=draft)

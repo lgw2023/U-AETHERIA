@@ -1,0 +1,33 @@
+--- Atlas.swift
++++ Atlas.swift
+@@ -227,7 +227,7 @@
+     return true
+   }
+ 
+-  func encode(_ cmd: MTLCommandBuffer, _ out: MTLTexture, _ pose: Pose, _ face: Affect) throws {
++  func encode(_ cmd: MTLCommandBuffer, _ out: MTLTexture, _ pose: Pose, _ face: Affect, stoolOnly: Bool = false, under: ((MTLRenderCommandEncoder) -> Void)? = nil, over: ((MTLRenderCommandEncoder) -> Void)? = nil) throws {
+     guard let t = target else { throw Failure("draining") }
+     try player.encode(cmd,t,pose,face,audit:false)
+     guard let mip = cmd.makeBlitCommandEncoder() else { throw Failure("mips") }
+@@ -239,10 +239,12 @@
+     pass.colorAttachments[0].clearColor = MTLClearColorMake(0,0,0,0)
+     pass.colorAttachments[0].storeAction = .store
+     guard let draw = cmd.makeRenderCommandEncoder(descriptor:pass) else { throw Failure("stage") }
++    under?(draw)
+     draw.setRenderPipelineState(full ? pipeline : seated)
+     let scale = min(Float(out.width)/800,Float(out.height)/2080)
+-    let uniforms = [SIMD4(Float(out.width),Float(out.height),scale,full ? 1:0),
++    var uniforms = [SIMD4(Float(out.width),Float(out.height),scale,full ? 1:0),
+       SIMD4(Float(drape.drift),Float(drape.breath),Float(drape.offset.x),Float(drape.offset.y))] + motion.uniforms
++    if stoolOnly { uniforms[3].w = 1 }
+     uniforms.withUnsafeBytes {
+       draw.setVertexBytes($0.baseAddress!,length:$0.count,index:0)
+       draw.setFragmentBytes($0.baseAddress!,length:$0.count,index:0)
+@@ -259,6 +261,7 @@
+     draw.setFragmentTexture(t,index:0)
+     draw.setFragmentSamplerState(sampler,index:0)
+     draw.drawPrimitives(type:.triangleStrip,vertexStart:0,vertexCount:full ? 4:66,instanceCount:full ? 15:16)
++    over?(draw)
+     draw.endEncoding()
+   }
+ }

@@ -1,6 +1,7 @@
 """Completed Store turns, API inference admission and per-version live chat context."""
 import asyncio
 from contextlib import closing
+from datetime import datetime, timedelta
 import hashlib
 import json
 import os
@@ -26,8 +27,10 @@ from m0.tests.test_memory import scopes_card, source
 
 class LocalDiscoveryTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
+        # This suite exercises the legacy full-message discovery protocol.
+        self.enterContext(patch.dict(os.environ, AETHERIA_SCHEMA_PIPELINE="0"))
         self.root = Path(self.enterContext(TemporaryDirectory()))
-        cfg = configure(self.root, SimpleNamespace(server_port=8111), categories=MEMORY_CATEGORIES)
+        cfg = configure(self.root, SimpleNamespace(server_port=8111), calls=40, categories=MEMORY_CATEGORIES)
         self.enterContext(patch.dict(os.environ, {cfg["credential_ref"]: "local-test-only"}))
         self.path = self.root / "core.sqlite"
         self.store = self.enterContext(closing(Store(self.path)))
@@ -36,7 +39,7 @@ class LocalDiscoveryTests(unittest.IsolatedAsyncioTestCase):
         self.driver = self.core.continuous
         _, self.scope = new_conversation(self.store)
         self.other = scopes_card(self.store, self.scope.character_id)
-        self.binding = dict(purpose=full_message_claim.PURPOSE, provider="dashscope", model="fixture",
+        self.binding = dict(purpose=full_message_claim.PURPOSE, provider="dashscope", model="deepseek-flash",
                             messages_url="https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions",
                             credential_ref=cfg["credential_ref"], max_tokens=512)
         self.enterContext(patch.object(memory_api, "binding", side_effect=lambda state: self.binding.copy()))
@@ -77,7 +80,7 @@ class LocalDiscoveryTests(unittest.IsolatedAsyncioTestCase):
         return plan
 
     def preview_dashscope_replacing_openai(self):
-        with patch.dict(self.binding, provider="openai", model="old-fixture",
+        with patch.dict(self.binding, provider="openai", model="deepseek-flash",
                         messages_url="https://api.openai.com/v1/responses"):
             self.grant()
         self.assertEqual(self.cmd("status")["full_message_api"]["state"], "binding_changed")
@@ -155,7 +158,7 @@ class LocalDiscoveryTests(unittest.IsolatedAsyncioTestCase):
         self.driver.tick()
         # A different client enables OpenAI, whose new grant is then retired
         # before this client's DashScope sheet is confirmed.
-        with patch.dict(self.binding, provider="openai", model="another-fixture",
+        with patch.dict(self.binding, provider="openai", model="deepseek-flash",
                         messages_url="https://api.openai.com/v1/responses"):
             self.grant()
         self.driver.tick()
@@ -190,7 +193,7 @@ class LocalDiscoveryTests(unittest.IsolatedAsyncioTestCase):
     def test_cleanup_for_different_target_or_expiry_cannot_validate_a_preview(self):
         _, confirmation = self.preview_dashscope_replacing_openai()
         # The scheduler observed a third binding when it removed the OpenAI grant.
-        with patch.dict(self.binding, model="intermediate-fixture"):
+        with patch.dict(self.binding, max_tokens=768):
             self.driver.tick()
         with self.assertRaisesRegex(Rejected, "authorization_changed"):
             self.cmd("api_authorize", **confirmation)
@@ -244,7 +247,7 @@ class LocalDiscoveryTests(unittest.IsolatedAsyncioTestCase):
             changed = self.cmd("status")["full_message_api"]
             self.assertEqual(changed["state"], "binding_changed")
             self.assertIsNone(changed["authorized_recipient"])
-        with patch.dict(self.binding, provider="openai", model="other-fixture",
+        with patch.dict(self.binding, provider="openai", model="deepseek-flash",
                         messages_url="https://api.openai.com/v1/responses"):
             changed = self.cmd("status")["full_message_api"]
             self.assertEqual(changed["configured_recipient"]["provider"], "openai")
@@ -285,11 +288,21 @@ class LocalDiscoveryTests(unittest.IsolatedAsyncioTestCase):
                                     (attempt,)).fetchone()
         return tuple(row) if row else None
 
-    def chat(self, expected=None):
+    async def chat(self, expected=None, question="我的日常作息是怎样的？", kind="fact"):
         """Run the same scoped chat context preparation as Core uses before adapter dispatch."""
         op, session = new_id(), new_id()
-        self.store.submit(op, "我的日常作息是怎样的？", scope=self.other, live=self.core.live)
-        scope, document, metadata = self.core.prepare_context()
+        self.store.submit(op, question, scope=self.other, live=self.core.live)
+        from aetheria_m0.cognitive import LiveMemoryContextRequest
+        from aetheria_m0.hybrid_recall import Recall
+        from aetheria_m0.schema_v2 import Decision
+        req = LiveMemoryContextRequest(self.other, question, self.core.recipient, self.core.live.snapshot())
+        engine = Recall(None)
+        try:
+            prepared = await engine.prepare(self.store, req, Decision())
+            snap = self.store.cognitive.build_live_memory(req, schema_query=Decision(), prepared=prepared)
+        finally:
+            engine.close()
+        scope, document, metadata = req.scope, snap.document, snap.metadata
         self.assertEqual(scope, self.other)
         self.store.record_context(session, metadata, scope)
         self.store.claim(session)
@@ -299,12 +312,12 @@ class LocalDiscoveryTests(unittest.IsolatedAsyncioTestCase):
         saved_scope, saved = self.store.context_for_turn(op)
         self.assertEqual(saved_scope, self.other)
         manifest = saved["cognitive_manifest"]
-        self.assertEqual(document.get("memory", []), [{"type": "fact", "content": expected[2]}] if expected else [])
-        refs = [{"memory_id": expected[0], "version": expected[1]}] if expected else []
+        rows = expected if isinstance(expected, list) else [expected] if expected else []
+        self.assertEqual(document.get("memory", []), [{"type": kind, "content": row[2]} for row in rows])
+        refs = [{"memory_id": mid, "version": v} for mid, v, _ in rows]
         self.assertEqual(manifest["memory_versions"], refs)
-        mapping = [] if not expected else [
-            {**refs[0], "outbound_path": "memory[0]", "content_sha256": hashlib.sha256(expected[2].encode()).hexdigest()}
-        ]
+        mapping = [{**refs[i], "outbound_path": f"memory[{i}]", "content_sha256": hashlib.sha256(row[2].encode()).hexdigest()}
+                   for i, row in enumerate(rows)]
         self.assertEqual(manifest["outbound_mapping"]["memory"], mapping)
 
     def recall(self, mid, version, allow):
@@ -339,23 +352,158 @@ class LocalDiscoveryTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual((record["start"], record["end"]), (start, len(source_text)))
         self.assertEqual(candidate["proposal"]["quote"], quote)
         self.assertEqual(candidate["evidence_refs"][0]["source_event_id"], event)
-        self.chat()
+        await self.chat()
         accepted = memory.review(char, candidate["id"], new_id(), dict(action="accept", expected_version=1))
         mid = accepted["memory_id"]
-        self.chat()
+        await self.chat()
         self.recall(mid, 1, True)
-        self.chat((mid, 1, quote))
+        await self.chat((mid, 1, quote))
         corrected = "我打算黄昏以后去一趟阳台，但只限周六。"
         memory.review(char, mid, new_id(), dict(action="correct", expected_version=1, content=corrected))
-        self.chat()
+        await self.chat()
         self.recall(mid, 2, True)
-        self.chat((mid, 2, corrected))
+        await self.chat((mid, 2, corrected))
         self.recall(mid, 2, False)
-        self.chat()
+        await self.chat()
         self.recall(mid, 2, True)
         memory.review(char, mid, new_id(), dict(action="forget", expected_version=2))
-        self.chat()
+        await self.chat()
         self.assertEqual(len(self.sent), 1)
+
+    async def test_owner_feedback_stays_local_under_full_message_grant(self):
+        self.grant(maximum=1)
+        reports = ("你刚才那个比喻我一下就听懂了。", "这回你又打了个比喻，挺清楚的。")
+        for report in reports:
+            source(self.store, self.scope, new_id(), report)
+        source(self.store, self.scope, new_id(), "只聊一次。你刚才的比喻很清楚。")
+        event = "我改完了两份合同，还差三份。"
+        source(self.store, self.scope, new_id(), event)
+        await self.advance()
+        self.assertEqual(self.sent, [event])
+        self.assertEqual(self.cmd("status")["used"], 1)
+        notes = [r for r in self.cmd("status")["items"] if r["kind"]=="observation"]
+        self.assertEqual([r["text"] for r in notes], list(reversed(reports)))
+        for row in notes:
+            self.assertIsNone(row["attempt_id"])
+            self.assertFalse(full_message_claim.discovery_input(row["text"]))
+            args = dict(self.scope._asdict(), source_event_id=row["source_event_id"])
+            preview = self.core.assisted.command(self.scope, "observation_source", args, valid_id)
+            self.assertEqual(preview["suggested_topic"], "observation.expression_style.analogy")
+            self.assertEqual(row["topic"], preview["suggested_topic"])
+        self.assertFalse(self.store.db.execute("SELECT 1 FROM role_observations").fetchone())
+        self.assertFalse(self.cmd("growth", field_id="expression_style")["items"])
+        self.cmd("ignore", source_event_id=notes[0]["source_event_id"])
+        self.assertEqual(self.cmd("status")["items"][1]["status"], "ignored")
+
+    async def test_one_time_chat_is_separate_from_history_and_discovery(self):
+        self.grant()
+        self.other = self.scope
+        await self.chat(None, "今天有空吗？")
+        await self.chat(None, "这条只聊一次，别记住。我喜欢喝栀子茶。")
+        await self.chat(None, "我说我喜欢什么？")
+        ops = [r[0] for r in self.store.db.execute("SELECT operation FROM conversation_turns ORDER BY rowid")]
+        contexts = [self.store.context_for_turn(op)[1]["cognitive_manifest"] for op in ops]
+        self.assertFalse(contexts[1]["included_refs"].get("conversation"))
+        self.assertEqual([r["turn_id"] for r in contexts[2]["included_refs"]["conversation"]],
+                         [self.store.get(ops[0])["turn_id"]])
+        self.assertFalse(self.store.db.execute("""
+            SELECT 1 FROM cognition_opportunities o JOIN experience_sources x USING(source_event_id)
+            WHERE x.operation=?""", (ops[1],)).fetchone())
+        self.assertTrue(self.store.db.execute(
+            "SELECT 1 FROM conversation_history WHERE operation=? AND kind='user'", (ops[1],)).fetchone())
+
+        events = list(self.store.db.execute("SELECT source_event_id FROM experience_sources WHERE operation=?", (ops[1],)))
+        self.assertEqual(len(events), 2)
+        for event, in events:
+            with self.assertRaisesRegex(Rejected, "evidence_unavailable"):
+                self.store.memory.collect_source((self.scope.owner_id, self.scope.character_id), event)
+
+    async def test_rapid_dialogue_keeps_discovery_for_actual_accounts(self):
+        self.grant(maximum=2)
+        first = "我改完了两份合同，还差三份。"
+        later = "后来又改好一份，还差两份。"
+        for text in ("早安。", "嗯。", "现在还剩多少？", "栖光，在吗？", "好呀！", "谢谢。", "那昨天呢？",
+                     "今天辛苦啦。", "先安静陪我一会儿。", "只看本条。"+first, "你觉得呢？", "还记得我喜欢喝什么吗？",
+                     "那次我是什么感受？", "我现在该怎么办？", "晚安～", "😴", first, later):
+            source(self.store, self.scope, new_id(), text)
+        def queued():
+            return self.store.db.execute("SELECT count(*) FROM cognition_opportunities WHERE status='pending'").fetchone()[0]
+        self.assertEqual(queued(), 2)
+        await self.advance()
+        self.assertEqual(self.sent, [first])
+        self.now += INTERVAL - 1
+        self.presence(self.core)
+        self.driver.tick()
+        self.assertEqual(self.sent, [first])
+        self.now += 1
+        await self.advance()
+        self.assertEqual(self.sent, [first, later])
+        self.assertEqual(queued(), 0)
+
+    async def test_greeting_filter_never_splits_a_claim_or_overrides_ignore(self):
+        self.grant(maximum=3)
+        accounts = ("早呀！我喜欢喝乌龙茶。", "我完成了两页，还剩三页。你觉得明天能改完吗？",
+                    "我们第一次一起画帆船，结果画歪了，我有点泄气。")
+        for text in accounts:
+            event = source(self.store, self.scope, new_id(), text)
+        self.cmd("ignore", source_event_id=event)
+        for _ in range(2):
+            await self.advance()
+            self.now += INTERVAL
+        self.presence(self.core)
+        self.driver.tick()
+        self.assertEqual(self.sent, list(accounts[:2]))
+
+    async def test_named_event_single_invitation_is_independent_and_revalidated(self):
+        self.grant()
+        quote = "今天我和你给这次实验起了个四字标题，叫灯塔晚风。"
+        self.output = json.dumps(dict(kind="fact", topic="interaction.named", quote=quote,
+                                      value=quote, qualifiers=[]))
+        source(self.store, self.scope, new_id(), quote)
+        await self.advance()
+        cid = self.cmd("status")["items"][0]["candidate_id"]
+        char = self.scope.character_id
+        memory = self.store.memory
+        mid = memory.review(char, cid, new_id(), dict(action="accept", expected_version=1))["memory_id"]
+        policy = self.core.proactive
+        policy.clock = lambda: self.now
+        def configure_local(**change):
+            status = policy.status(self.scope)
+            return policy.configure(self.scope, dict(request_key=new_id(), expected_version=status["settings"]["version"],
+                                                    change=dict(**change, stamp=status["stamp"])))
+        configure_local(enabled=True, frequency="hourly", quiet_start=None, quiet_end=None)
+        preview = policy.followup_preview(self.scope, mid, 1)
+        self.assertNotIn("灯塔晚风", preview["message"])
+        self.assertIn("名字", preview["message"])
+        with self.assertRaisesRegex(Rejected, "followup_topic_unavailable"):
+            policy.auto_followup.preview(self.scope, [dict(memory_id=mid, memory_version=1)], self.now)
+        configure_local(followup_memory=mid, followup_version=1)
+        await self.chat(None, "咱俩起的标题叫什么？")
+        self.now = policy.settings(self.scope)["next_due"]
+        self.presence(self.core)
+        policy.tick()
+        event = policy.open_event()
+        card = policy.delivery("proactive_claim", self.scope,
+                               dict(surface_id="local-test", event_id=event["event_id"]))
+        self.assertEqual((card["reason"], card["message"], card["presentation"]),
+                         ("memory_followup", preview["message"], "reflective"))
+        self.assertNotIn("灯塔晚风", str(card))
+        memory.review(char, mid, new_id(), dict(action="forget", expected_version=1))
+        self.assertFalse(policy.delivery("proactive_validate", self.scope,
+                                         dict(surface_id="local-test", event_id=event["event_id"])))
+        self.assertIsNone(policy.open_event())
+        self.assertEqual(len(self.sent), 1)
+
+    async def test_only_current_skips_discovery_without_changing_grant(self):
+        self.grant()
+        source(self.store, self.scope, new_id(), "只看本条。我喜欢喝红茶。")
+        self.driver.tick()
+        self.assertIsNone(self.driver.task)
+        self.assertEqual(self.cmd("status")["pending"], 0)
+        normal = "我喜欢喝绿茶。"
+        source(self.store, self.scope, new_id(), normal)
+        await self.advance()
+        self.assertEqual(self.sent, [normal])
 
     async def test_selection_and_older_grants_do_not_authorize_full_text_or_backfill(self):
         old = "我现在喜欢冰拿铁。"
@@ -492,36 +640,18 @@ class LocalDiscoveryTests(unittest.IsolatedAsyncioTestCase):
                                   (json.dumps(legacy), "old-local-hash", grant["id"]))
         return grant
 
-    async def test_valid_local_grant_carries_scope_limits_pending_and_history_into_api(self):
+    async def test_local_grant_never_moves_to_api_or_backfills(self):
         self.grant(maximum=2)
-        text = "我晚上会去阳台给花浇水。"
-        source(self.store, self.scope, new_id(), text)
-        await self.advance()
         old = self.mark_grant_as_legacy()
-        self.now += INTERVAL + 1
-        with patch.object(memory_api, "binding", side_effect=Rejected("memory_api_unconfigured")):
-            self.driver.recover()
-            event = source(self.store, self.scope, new_id(), text)
-            self.driver.tick()
-            self.assertEqual(self.sent, [text])
+        source(self.store, self.scope, new_id(), "我晚上会去阳台给花浇水。")
         self.driver.recover()
-        self.driver.recover()
-        current = self.driver.grant(self.driver.current(self.scope))
-        self.assertNotEqual(current["id"], old["id"])
-        for field in ("scope_id", "after_seq", "starts_at", "expires_at", "max_calls"):
-            self.assertEqual(current[field], old[field])
-        self.assertEqual(self.store.db.execute("SELECT count(*) FROM continuous_grants").fetchone()[0], 2)
-        self.assertEqual(self.store.db.execute("SELECT grant_id FROM continuous_attempts").fetchone()[0], old["id"])
-        pending = self.store.db.execute("SELECT grant_id,rules,status FROM cognition_opportunities WHERE source_event_id=?",
-                                        (event,)).fetchone()
-        self.assertEqual(tuple(pending), (current["id"], full_message_claim.RULES, "pending"))
-        await self.advance()
-        self.assertEqual(self.sent, [text, text])
-        self.assertEqual(tuple(self.driver.usage(self.scope)), (2, 2))
-        self.now += INTERVAL + 1
-        source(self.store, self.scope, new_id(), text)
+        self.assertIsNone(self.driver.grant(self.driver.current(self.scope)))
+        self.assertEqual(self.store.db.execute("SELECT enabled FROM continuous_grants WHERE id=?",
+                                               (old["id"],)).fetchone()[0], 0)
+        self.grant()
         self.driver.tick()
-        self.assertEqual(tuple(self.driver.usage(self.scope)), (2, 2))
+        self.assertIsNone(self.driver.task)
+        self.assertEqual(self.sent, [])
 
     def test_revoked_local_grant_stays_revoked(self):
         self.grant()

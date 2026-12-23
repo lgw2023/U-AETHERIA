@@ -8,6 +8,7 @@ from pathlib import Path
 import sqlite3
 import tempfile
 
+from evidence import FULL_RESIDENCY_SECONDS
 from aetheria_m0.assisted_claim import INSTRUCTION
 from aetheria_m0.identity import new_id
 from aetheria_m0.live import MEMORY_CATEGORIES
@@ -66,7 +67,7 @@ def exercise(opts, index, local_text, text, topic, question, qualifiers):
             completed = until(lambda: ipc(core, "cognition_status", **binding), lambda r: r["pending"] == 1, 45)
             assert completed["used"] == completed["sent"] == 1
             post = endpoint.requests[-1]
-            assert len(endpoint.requests) == 3 and post == dict(model="a12-fixture", stream=True,
+            assert len(endpoint.requests) == 3 and post == dict(model="deepseek-flash", stream=True,
                 system=INSTRUCTION, max_tokens=128, messages=[dict(role="user", content=[dict(type="text", text=text)])])
             candidate = completed["items"][0]["candidate_id"]
             other = {**scope, "conversation_id": ipc(core, "conversation_create", character_id=scope["character_id"])["conversation_id"]}
@@ -126,7 +127,7 @@ if __name__ == "__main__":
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("--output", required=True, type=Path)
     cli.add_argument("--dsh", required=True, type=Path)
-    cli.add_argument("--seconds", type=int, default=1800)
+    cli.add_argument("--seconds", type=int, default=FULL_RESIDENCY_SECONDS)
     opts = cli.parse_args()
     os.umask(0o077)
     opts.output.mkdir()

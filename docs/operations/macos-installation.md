@@ -57,3 +57,38 @@ open "$HOME/Applications/U-AETHERIA.app"
 ### 发布验收
 
 在无 Node/Python/DSH 开发环境的干净账户安装；验证登录启动、托盘/窗口生命周期、权限拒绝与撤回、睡眠恢复、升级、回滚和卸载。
+
+## R-P8 独立应用
+
+### 首次打开和导入角色
+
+把 U-AETHERIA 拖到「应用程序」。向角色发布方获取获准使用的一对文件，例如 `stage.avatar` 和 `stage.avatar.sig`，保留文件名并放在同一文件夹。在首次引导点「导入角色包…」，选择 .avatar 文件。验证成功后可直接进入。也可以先聊天，之后点菜单栏的小鱼图标，选择「导入角色包…」，导入后退出并重新打开应用。无需自行安装开发工具。
+
+缺少签名时请重新下载配套文件。签名不匹配时请向原发布方确认版本。导入失败保留已有安装。若提示缺少发行公钥，请获取包含正确公钥的应用版本。应用不从下载目录读取公钥，也不提供跳过校验的选项。已导入的包优先，损坏时要求重新导入。尚未导入时兼容直接放在资料目录的 stage.avatar 和 stage.avatar.sig。
+
+### 构建和发行
+
+在干净的 Apple Silicon 检出中构建。构建机使用 Xcode 命令行工具和 uv 的 CPython 3.12.12。输出目录必须新建。缓存可复用，首次从 Node 与 npm 下载，按摘要校验。
+
+```sh
+native=spikes/avatar/native
+py="$(uv python find 3.12.12)"
+"$py" -B "$native/release.py" --output "$OUT" --cache "$CACHE" --python "$py"
+"$py" -B "$native/smoke.py" "$OUT/image/U-AETHERIA.app"
+```
+
+正式构建从受控发行环境读取 `AETHERIA_AVATAR_PUBLIC_KEY`（65 字节非压缩 P-256 公钥的文件路径）和 `AETHERIA_AVATAR_SHA256`（独立核准的公钥 SHA-256 小写十六进制摘要）。两者必须匹配。发行记录应保留摘要，轮换公钥时更新应用并重新签发配套签名。只把公钥、渠道和摘要写入签名应用。角色发布方使用 ECDSA SHA-256 对完整 .avatar 文件签名，分离签名采用 DER 编码。公钥来源不受角色包控制。
+
+未指定公钥时仅允许本机 ad-hoc 聊天构建。隔离验收可另传 `--test-avatar-key "$TEST_PUBLIC_POINT"`，与发行配置、Developer ID 均互斥。构建器拒绝把 R-P7 验收公钥当成发行根。用 `smoke.py APP --package /path/to/stage.avatar` 测试离线移位启动。私钥、角色包和原画均在仓库与应用之外。
+
+运行时随包提供 CPython 标准库、Node 24.14.0、DSH 0.2.2-rc.5 元数据和文字工作进程所需公开包，不需要 Homebrew、npm、Pillow 或开发目录。前台聊天、连续记忆提取和模型邀请通过统一网关运行，按用途单独授权。完整 DSH SDK 和旧式 SDK 后台通道不随包。版本、提交、依赖清单在 Resources/build.json，链接审计与映像摘要在 verification.json。异常信号只在资料目录 native-crash.log 记录固定文本。
+
+缺少 Developer ID 时只做本机 ad-hoc 签名。正式流程须另行授权，在发布环境提供 DEVELOPER_ID_APPLICATION 和 NOTARY_KEYCHAIN_PROFILE 后才提交公证并装订 DMG。此候选不用于正式分发，仍需完成发行清单中的权限、最低系统、隐私、软件物料、签名、公证及恢复验证。回退时退出独立宿主再打开旧应用，两个默认资料目录分开保留。
+
+### 0.9.0 本机验收版的声音
+
+在桌宠右键菜单或菜单栏的「声音」里选择「允许检查专注状态…」。系统专注状态未授权、无法读取、正在专注或输出设备静音时，应用保持静音。桌宠的「勿扰模式」和「静音」也会立即停止播放。互动音效默认开启，采用轻音色，初始主音量为 35%。音量、语速、静音和两项播放开关按本机资料目录保存。
+
+「朗读回复」默认关闭。开启后，仅用本机已安装的中文语音朗读快捷聊天本次发送后收到的完整回复。输入新消息、取消、关闭聊天或退出会停止朗读。已停止的语音不会自动续播。没有可用中文语音时保留文字回复。此版本未接入外部语音服务。
+
+开发验收可运行 `bash spikes/avatar/native/audio_tests.sh`，使用离线音频图检查口型和停播。用 `-DPET_INSTRUMENTATION` 构建的宿主支持 `NATIVE_EXERCISE=audio`，在已绑定的隔离测试目录中使用模拟 Core 检查菜单、一次性朗读回调和打断。此入口不随候选包发行。

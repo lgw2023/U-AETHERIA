@@ -116,3 +116,14 @@ class FadeWindow:
 
 
 TEST_WINDOWS = {"window_hold": HoldWindow(), "window_fade": FadeWindow()}
+
+
+def emotion_style(state, precision):
+    """Render only the closed states of the existing character decay policies."""
+    if (state, precision) == ("fading", "low"):
+        intensity = "low"
+    elif state in ("engaged", "settled") and precision == "coarse":
+        intensity = "moderate"
+    else:
+        return None
+    return dict(state=state, intensity=intensity, reason_tag="reviewed_shared_activity")
