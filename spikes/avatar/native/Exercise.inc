@@ -3,6 +3,7 @@
     config = @{@"probe":@YES};
     NSString *mode = NSProcessInfo.processInfo.environment[@"NATIVE_EXERCISE"];
 #ifdef AETHERIA_SIDE_DOCK
+    if ([mode isEqual:@"dock-live"]) [self exerciseLiveDock];
     if ([mode isEqual:@"dock"]) [self exerciseDock];
 #endif
     if ([mode isEqual:@"switch"]) {

@@ -126,6 +126,13 @@ struct Motion {
     Pose shown;
     bool changed = true;
     bool waveRequested = false;
+#ifdef AETHERIA_SIDE_DOCK
+    // Local actions target the animation tracks only, never the pointer,
+    // invitation state or receipt. Consume only on a published candidate.
+    Event::Action dockAction = Event::normal;
+    Event::Action dockCandidate = Event::normal;
+    bool dockBook = false, dockClosing = false;
+#endif
     void cancelPulse() {
         invite = -1;
         waveRequested = false;
@@ -139,6 +146,12 @@ struct Motion {
     NSString *voicedCommand=nil, *candidateVoice=nil;
     void publish(Pose p, double t) {
         voicedCommand=candidateVoice;
+#ifdef AETHERIA_SIDE_DOCK
+        if (dockCandidate == Event::closeBook) dockBook = true;
+        if (dockCandidate == dockAction) dockAction = Event::normal;
+        if (!(pending.working && pending.page >= 0) && ![nextFloat.clip isEqual:@"secondary"])
+            dockBook = dockClosing = false;
+#endif
         stage = pending;
         floating = nextFloat;
         if (p.wave >= 0 || stage.workReply>=0 || p.salute>=0) waveRequested = false;
@@ -295,8 +308,24 @@ struct Motion {
                    ((eye > .002 || head > .001)
                         ? age >= 32
                         : ((eye || head || air) && (age >= 240 || air > .07 || (age >= 99 && air >= .058))));
+#ifdef AETHERIA_SIDE_DOCK
+        if (event.type != Input::none || candidate.phase != Attention::idle || narrating ||
+            invite != -1 || waveRequested || (live && (packet[@"invite"] != NSNull.null ||
+            ![packet[@"phase"] isEqual:@"idle"] || turnFace(packet) >= 0)))
+            dockAction = Event::normal;
+        if (event.type == Input::press || event.type == Input::touch)
+            dockBook = dockClosing = false;
+        dockCandidate = dockAction;
+        if (dockAction != Event::normal) {
+            event = {Input::press,0,dockAction};
+            due = true;
+        }
+#endif
         if (floating.rig) {
             nextFloat = floating;
+#ifdef AETHERIA_SIDE_DOCK
+            if (dockClosing && t >= nextFloat.end) nextFloat.clip = nil;
+#endif
             if (speechRevision!=floating.speechRevision) {
                 // Replacement speech can arrive without a silent display tick.
                 nextFloat.speechRevision=speechRevision;
@@ -310,6 +339,13 @@ struct Motion {
         }
         if (stage.index) {
             pending = stage;
+#ifdef AETHERIA_SIDE_DOCK
+            if (dockClosing && t >= pending.pageEnd) {
+                pending.page = -1;
+                pending.working = false;
+                pending.busyWork = -1;
+            }
+#endif
             // Pin the last visible outfit across an expiring expression hold.
             if (waveRequested && shown.face>=8 && shown.book<0 && shown.wave<0 && shown.walk<0) {
                 pending.expression=shown.face;

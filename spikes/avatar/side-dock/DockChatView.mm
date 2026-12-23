@@ -789,6 +789,13 @@ static void copyText(NSString *text, NSPasteboard *board, DockHaptics *haptics) 
     [self showStatus:_lastState];
 }
 
+- (void)setRouteNotice:(NSString *)notice {
+    if (_routeNotice == notice || [_routeNotice isEqual:notice]) return;
+    _routeNotice = [notice copy];
+    _status.toolTip = notice;
+    [self showStatus:_lastState];
+}
+
 - (void)showStatus:(DockExpressionState)state {
     if (state == DockExpressionBlink) return;
     NSString *word = @[@"在你桌边",@"在听呢",@"想一想",@"有点开心",@"想和你说"][state];
@@ -797,7 +804,7 @@ static void copyText(NSString *text, NSPasteboard *board, DockHaptics *haptics) 
     NSString *clock = _ephemeral && _focusSeconds ? [NSString stringWithFormat:@"专注 %02ld:%02ld  ",_focusSeconds/60,_focusSeconds%60] : @"";
     _time.stringValue = [clock stringByAppendingString:_soundName ? [@"✦ " stringByAppendingString:_soundName] : @""];
     _status.stringValue = _ephemeral ? @"临时轻语 · 不入星匣" : _focusSeconds ? [NSString stringWithFormat:@"专注中 · %02ld:%02ld",_focusSeconds/60,_focusSeconds%60]
-        : [@"栖光  ·  " stringByAppendingString:word];
+        : _routeNotice ?: [@"栖光  ·  " stringByAppendingString:word];
     self.needsLayout = YES;
 }
 

@@ -582,8 +582,15 @@ static CALayer *contactLight(NSArray<NSValue *> *spans, CGFloat length, BOOL ver
     [_chat showStatus:state];
     [CATransaction begin];
     [CATransaction setDisableActions:YES];
-    [_avatar showSlot:state contact:_contact back:_back duration:duration];
-    [_rest showSlot:state contact:_restContact back:_restBack duration:duration];
+    // The nine images are shared between two poses. Curiosity has no
+    // resting plate, and listening/thinking have no perched plate.
+    DockExpressionState perched = state, resting = state;
+    if (_projectedMood && state != DockExpressionBlink) {
+        if (![_avatar hasSlot:state] && state != DockExpressionNeutral) perched = DockExpressionCurious;
+        if (state == DockExpressionCurious && ![_rest hasSlot:state]) resting = DockExpressionListening;
+    }
+    [_avatar showSlot:perched contact:_contact back:_back duration:duration];
+    [_rest showSlot:resting contact:_restContact back:_restBack duration:duration];
     if (state != DockExpressionBlink) {
         _tone = state;
         [self refreshAura];
@@ -690,7 +697,25 @@ static CALayer *contactLight(NSArray<NSValue *> *spans, CGFloat length, BOOL ver
     return !_hud.hidden && !_sound.hidden && NSPointInRect(point,_sound.frame);
 }
 
+- (void)setProjectedMood:(NSNumber *)value {
+    if (_projectedMood == value || [_projectedMood isEqual:value]) return;
+    _projectedMood = [value copy];
+    DockExpressionState prior = _expression;
+    [self setMood:_chat.streaming ? DockExpressionThinking : DockExpressionNeutral hold:0];
+    // A phase may match the local mood but use a different pose fallback.
+    if (!_feeding && prior != DockExpressionBlink && prior == _expression) [self showExpression:_mood];
+}
+
+- (void)remembered {
+    if (_chat.feedback) _chat.feedback(DockRemembered);
+    else [self respond:DockRemembered];
+}
+
 - (void)setMood:(DockExpressionState)state hold:(NSTimeInterval)hold {
+    if (_projectedMood) {
+        state = (DockExpressionState)_projectedMood.integerValue;
+        hold = 0;
+    }
     [_releaseMood invalidate];
     _releaseMood = nil;
     _mood = state;
@@ -710,7 +735,7 @@ static CALayer *contactLight(NSArray<NSValue *> *spans, CGFloat length, BOOL ver
 // The compositor holds the listening pose, then eases back on its own.
 // The one-shot mood deadline separately restores the artwork and status.
 - (void)respond:(DockFeedback)event {
-    if (_chat.listening) event = DockListening;
+    if (_chat.listening && event != DockRemembered) event = DockListening;
     switch (event) {
         case DockListening: [self setMood:DockExpressionListening hold:0]; break;
         case DockQuiet: [self setMood:_whispering ? DockExpressionCurious : DockExpressionNeutral hold:0]; break;
@@ -730,7 +755,7 @@ static CALayer *contactLight(NSArray<NSValue *> *spans, CGFloat length, BOOL ver
         if (animation) [back addAnimation:animation forKey:key];
         else [back removeAnimationForKey:key];
     };
-    if (event == DockQuiet || _motionPaused || !_expansion) {
+    if (event == DockQuiet || _motionPaused || (!_expansion && event != DockRemembered)) {
         apply(nil,@"listen");
         apply(nil,@"nod");
         [front removeAnimationForKey:@"thinking"];

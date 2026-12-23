@@ -10,6 +10,8 @@
 - (void)withdrawWhisper;
 - (BOOL)witnessedText:(NSString *)text screen:(NSScreen *)screen;
 @property(nonatomic, readonly) DockHaptics *haptics;
+@property(nonatomic, copy) void (^focusChanged)(BOOL active, BOOL completed);
+@property(nonatomic, copy) void (^openTextService)(void);
 - (void)startFocus:(NSInteger)seconds;
 - (void)endFocus;
 - (void)collapse;

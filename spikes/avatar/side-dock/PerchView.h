@@ -29,5 +29,8 @@
 @property(nonatomic, weak) id<NSDraggingDestination> feedTarget;
 @property(nonatomic) BOOL hoveringRest, whispering, hoveringPerch;
 @property(nonatomic, readonly) DockExpressionState expression;
+// nil releases the Core projection back to local interaction feedback.
+@property(nonatomic, copy) NSNumber *projectedMood;
+- (void)remembered;
 - (void)showExpression:(DockExpressionState)state;
 @end

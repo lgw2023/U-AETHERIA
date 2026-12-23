@@ -72,7 +72,9 @@
         [self chip:@"全部" key:nil];
         for (NSString *key in ids) [self chip:titles[key] ?: @"会话" key:key];
     }
-    _dense = all.count > 8;
+    // A Core record has no message/date satellites. Keep one star per
+    // approved memory, including when a second record joins the first.
+    _dense = all.count > 8 || (all.count && ((DockMemoryLink *)all.firstObject).messageIndex == NSNotFound);
     _filtering = [query stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet].length > 0;
     // Core search does not supply a message index. Match the immutable
     // links from this archive snapshot, including cards with no source row.

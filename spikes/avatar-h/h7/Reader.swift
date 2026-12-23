@@ -62,6 +62,8 @@ struct Cue {
 struct Reader {
   static let release = 617.738
   enum Action { case read, turn, brake, land, wait, close, answer, reopen, seek }
+  // A focus session owns page timing, including pauses while composing.
+  var automaticPages = true
   private(set) var cursor = Bookmark()
   private(set) var saved: Bookmark?
   private(set) var action = Action.read
@@ -197,7 +199,7 @@ struct Reader {
     switch action {
     case .read:
       if blink < 0.36 {
-        if cursor.atEnd { startPage() } else { cursor.advance() }
+        if cursor.atEnd && automaticPages { startPage() } else { cursor.advance() }
       }
     case .brake:
       velocity = min(velocity, reverseRate) - 1.0 / 16
