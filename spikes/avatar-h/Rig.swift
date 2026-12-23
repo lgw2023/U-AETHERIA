@@ -47,7 +47,7 @@ final class Rig {
     let index: MTLBuffer
     let size: V
 
-    init(_ m: Stage, _ device: MTLDevice) throws {
+    init(_ m: Stage, _ device: MTLDevice, gpuSkin: Bool = false) throws {
         try require(m.motionModel == "welded-v1" && m.anchors["ribbonL"] != nil,"missing ribbon pin")
         let w = Float(m.canvas.width), h = Float(m.canvas.height)
         size = V(w,h)
@@ -67,8 +67,17 @@ final class Rig {
                     root.y > chest.y && chest.y > neck.y && neck.y > head.y && head.y > crown.y,
                     "invalid skin axes")
         var points = [Bind](), triangles = [UInt16]()
+        if !gpuSkin { points.reserveCapacity((Self.columns+1)*(Self.rows+1)) }
+        triangles.reserveCapacity(6*Self.columns*Self.rows)
         for j in 0...Self.rows {
             for i in 0...Self.columns {
+                if i < Self.columns && j < Self.rows {
+                    let a = UInt16(j*(Self.columns+1)+i), b = a+UInt16(Self.columns+1)
+                    triangles += [a,a+1,b,b,a+1,b+1]
+                }
+                // StageH6's welded vertex shader computes the same bindings
+                // from grid coordinates. Only the CPU renderer needs the array.
+                if gpuSkin { continue }
                 let p = V(Float(i)*w/Float(Self.columns),Float(j)*h/Float(Self.rows))
                 let side = p.x > head.x ? "L" : "R"
                 let shoulder = pin("shoulder"+side), lock = pin("lock"+side)
@@ -98,10 +107,6 @@ final class Rig {
                 points.append(Bind(p:p,head:(p-neck)*upper,brow:brow,tuft:tuft,
                     lock:(p-lock)*strands*(1-back),back:(p-head)*strands*back,
                     plaque:(p-drop)*blade*rigid*orbital,ribbon:(p-tie)*bow*rigid*(1-blade)*orbital,body:body))
-                if i < Self.columns && j < Self.rows {
-                    let a = UInt16(points.count-1), b = a+UInt16(Self.columns+1)
-                    triangles += [a,a+1,b,b,a+1,b+1]
-                }
             }
         }
         guard let buffer = device.makeBuffer(bytes:triangles,length:triangles.count*2) else {

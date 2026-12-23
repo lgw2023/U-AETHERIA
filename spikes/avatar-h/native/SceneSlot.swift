@@ -6,14 +6,18 @@ import CryptoKit
 // not need dirty, anonymous pages between uploads. Map our own unlinked
 // snapshot, never the mutable sibling file. Fall back to the verified bytes
 // if temporary storage is unavailable.
-func coldStorage(_ data: Data) -> Data {
-    guard data.count >= 256*1024, let file = tmpfile() else { return data }
+func coldStorage(_ parts: Data...) -> Data {
+    let size = parts.reduce(0) { $0 + $1.count }
+    func fallback() -> Data { parts.count == 1 ? parts[0] : parts.reduce(Data(), +) }
+    guard size >= 256*1024, let file = tmpfile() else { return fallback() }
     defer { fclose(file) }
-    let size = data.count
-    let written = data.withUnsafeBytes { fwrite($0.baseAddress, 1, size, file) }
-    guard written == size, fflush(file) == 0,
+    for part in parts {
+        let written = part.withUnsafeBytes { fwrite($0.baseAddress, 1, part.count, file) }
+        guard written == part.count else { return fallback() }
+    }
+    guard fflush(file) == 0,
           let address = mmap(nil, size, PROT_READ, MAP_PRIVATE, fileno(file), 0),
-          address != MAP_FAILED else { return data }
+          address != MAP_FAILED else { return fallback() }
     return Data(bytesNoCopy: address, count: size, deallocator: .unmap)
 }
 
@@ -90,7 +94,7 @@ final class SceneSlot {
             return player
         }
         malloc_zone_pressure_relief(nil, 0)
-        let data = coldStorage(try Atlas.read(art(4),pin(4),art(3)))
+        let data = try Atlas.read(art(4),pin(4),art(3))
         let body = try Wardrobe(player,data,Seat(art(5),pin(5)))
         hybrid = try Hybrid(player,body,root)
         let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat:.bgra8Unorm,
