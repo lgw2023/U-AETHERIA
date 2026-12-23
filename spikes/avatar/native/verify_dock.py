@@ -119,6 +119,7 @@ async def run(args):
             while "memory passed slots=7 dual=1" not in log.read_text():
                 assert app.poll() is None
                 await asyncio.sleep(0.3)
+        assert "PASS dock local read once, mock voice and shortcut interruption" in log.read_text()
         reply = await request(state, "status")
         pids = [app.pid, reply["host_pid"], reply["core_pid"]]
         await configure(True)

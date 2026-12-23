@@ -126,7 +126,7 @@ final class Hybrid {
     mixer.advance(1/120)
     if e != 1 || speaking { actor.affect = mixer.current }
     let slot = speaking ? (age/12)%9 : voice
-    if slot>=0 { actor.affect.phoneme = slot; actor.pose.mouth = 0.87 }
+    if slot>=0 { actor.affect.phoneme = slot; actor.pose.mouth = !speaking && slot == 0 ? 0 : 0.87 }
     tracker.step(&actor,pointer:point,demo:false,reduced:reduced)
     body.motion.resolve(&actor,tracker.head)
     body.motion.previewPose()

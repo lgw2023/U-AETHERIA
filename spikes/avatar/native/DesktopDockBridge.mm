@@ -1,4 +1,6 @@
 #import "DesktopDockBridge.h"
+#import "DockNativeVoiceInputService.h"
+#import "VoiceInput.h"
 #import "../apple/Spike.h"
 #import "../pet/ProactiveCompanion.h"
 #import "../side-dock/PerchPanel.h"
@@ -12,6 +14,7 @@
 @property(nonatomic,copy) void (^update)(DockMessage *, BOOL);
 @property(nonatomic,copy) NSString *operation, *prefix;
 @property(nonatomic,strong) id attempt, epoch;
+@property(nonatomic) BOOL silenced;
 @end
 @implementation DesktopDockTurn
 - (void)cancel {
@@ -92,6 +95,7 @@ static DockMessage *message(NSString *text, BOOL user = NO) {
 @implementation DesktopDockBridge {
     dispatch_queue_t _io;
     __weak ProactiveCompanion *_companion;
+    AudioEngine *_audio;
     PerchView *_view;
     NSDictionary *_scope;
     NSString *_owner, *_thread, *_title;
@@ -116,10 +120,11 @@ static DockMessage *message(NSString *text, BOOL user = NO) {
 @synthesize revoked = _revoked, deliver = _deliver, mutedUntil = _mutedUntil;
 @synthesize demoEnabled = _demoEnabled, suppressed = _suppressed;
 
-- (instancetype)initWithCompanion:(ProactiveCompanion *)companion {
+- (instancetype)initWithCompanion:(ProactiveCompanion *)companion audio:(AudioEngine *)audio {
     if (!(self = [super init])) return nil;
     _io = dispatch_queue_create("org.uaetheria.desktop.dock",DISPATCH_QUEUE_SERIAL);
     _companion = companion;
+    _audio = audio;
     _drafts = [NSMutableDictionary dictionary];
     _messages = [NSMutableArray array];
     _view = [[PerchView alloc] initWithImages:[NSUserDefaults.standardUserDefaults volatileDomainForName:NSArgumentDomain]];
@@ -150,8 +155,13 @@ static DockMessage *message(NSString *text, BOOL user = NO) {
 - (void)install {
     if (_panel || _ended) return;
     NSUserDefaults *prefs = [[NSUserDefaults alloc] initWithSuiteName:@"org.uaetheria.desktop.dock.preferences"];
-    DockRuntimeServices *services = [[DockRuntimeServices alloc] initWithChat:self proactive:self
-        voice:[DockMockVoiceInputService new]];
+    id<DockVoiceInputService> voice;
+    if (NSProcessInfo.processInfo.environment[@"NATIVE_EXERCISE"]) {
+        voice = [DockMockVoiceInputService new];
+    } else {
+        voice = [[DockNativeVoiceInputService alloc] initWithAudio:_audio controller:[VoiceInputController new]];
+    }
+    DockRuntimeServices *services = [[DockRuntimeServices alloc] initWithChat:self proactive:self voice:voice];
     _panel = [[PerchPanel alloc] initWithPerch:_view preferences:prefs services:services];
     __weak DesktopDockBridge *weak = self;
     _panel.focusChanged = ^(BOOL active, BOOL completed) {
@@ -257,7 +267,14 @@ static DockMessage *message(NSString *text, BOOL user = NO) {
     }
 }
 
+- (void)interruptAudio {
+    // A late final from an interrupted stream must not speak over dictation.
+    _turn.silenced = YES;
+    [_audio stop];
+}
+
 - (void)clearBinding {
+    [self interruptAudio];
     [_panel endFocus];
     [self resetProjection];
     _ready = NO;
@@ -335,6 +352,8 @@ static DockMessage *message(NSString *text, BOOL user = NO) {
 }
 - (BOOL)bind:(NSString *)identifier {
     if (!_ready || !_owner || _ended) return NO;
+    [_view.chat stop];
+    [self interruptAudio];
     [_turn cancel];
     [_panel endFocus];
     [self resetProjection];
@@ -504,6 +523,7 @@ static DockMessage *message(NSString *text, BOOL user = NO) {
 
 - (id<DockTurnStream>)replyTo:(NSString *)prompt attachments:(NSArray *)attachments
                        update:(void (^)(DockMessage *,BOOL))update {
+    [self interruptAudio];
     DesktopDockTurn *turn = [DesktopDockTurn new];
     turn.update = update;
     if (!_ready || _turn) {
@@ -534,6 +554,7 @@ static DockMessage *message(NSString *text, BOOL user = NO) {
     turn.retire = ^{
         DesktopDockBridge *dock = weak;
         if (!dock || !handle || dock->_turn != handle) return;
+        [dock interruptAudio];
         dock->_turn = nil;
         dispatch_async(dock->_io, ^{ post(@"chat_cancel",cancel); });
     };
@@ -594,7 +615,12 @@ static DockMessage *message(NSString *text, BOOL user = NO) {
             for (NSDictionary *row in rows(map(snapshot[@"page"])[@"items"])) {
                 if (![row[@"operation"] isEqual:turn.operation]) continue;
                 if ([row[@"kind"] isEqual:@"assistant"]) {
-                    [self finish:turn text:string(row[@"content"])];
+                    // Only follow consumes the active operation. finish retires
+                    // it synchronously, before any UI callback or history reload.
+                    NSString *text = string(row[@"content"]);
+                    if (self->_audio.readReplies && !turn.silenced && !self->_view.chat.listening && text.length)
+                        [self->_audio readReply:text];
+                    [self finish:turn text:text];
                     return;
                 }
                 if ([row[@"kind"] isEqual:@"terminal"]) {

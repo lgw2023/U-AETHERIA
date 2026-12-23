@@ -641,7 +641,7 @@ struct PulseFrame {
 #ifdef AETHERIA_OPTIONAL_SKIN
     if (_skins.stage) {
         first = _motion.last < 0;
-        if ((!desktop.audio.reading || _skins.stage.reduced) && !_motion.changed &&
+        if (!desktop.audio.reading && !_skins.stage.mouth && !_motion.changed &&
             _event.type == Input::none && ![_pointer hasPendingInput] &&
             _skins.stage.reduced == NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion &&
             now < _skins.stage.nextFrame) return;
@@ -734,7 +734,7 @@ struct PulseFrame {
     }
 #ifdef AETHERIA_OPTIONAL_SKIN
     if (_skins.stage) {
-        Command cmd = encodeSkin(_skins.stage,*r,_motion,_event,now,mouthOpen);
+        Command cmd = encodeSkin(_skins.stage,*r,_motion,_event,now,mouthOpen,viseme);
         if (!cmd) { [self fail:8]; return; }
         Buffer pixels = nil;
         if (_invitation && !_proof && !p.touch && _motion.contribution > .25) {

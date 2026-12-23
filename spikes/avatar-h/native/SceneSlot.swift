@@ -9,6 +9,7 @@ final class SceneSlot {
     let hybrid: Hybrid
     let reserve: Int
     private var clock = 0.0
+    private var fallbackEnergy = 0.0
     private var command: Int?
     private var lastPulse: NSNumber?
     private var memoryUntil = 0.0
@@ -101,6 +102,7 @@ final class SceneSlot {
         lastPulse = nil
         memoryUntil = 0
         clock = 0
+        fallbackEnergy = 0
         invitation = 0
         select(74)
     }
@@ -134,7 +136,7 @@ final class SceneSlot {
     }
 
     func encode(_ cmd: MTLCommandBuffer, _ out: MTLTexture, _ t: Double, _ signal: Signal,
-                _ packet: NSDictionary?, energy: Double, reduced: Bool, quiet: Bool) throws {
+                _ packet: NSDictionary?, energy: Double, viseme: Int, reduced: Bool, quiet: Bool) throws {
         if packet == nil { memoryUntil = 0 }
         let entering = signal.state == .invite && !inviting
         inviting = signal.state == .invite
@@ -159,7 +161,12 @@ final class SceneSlot {
         let ticks = Int((dt*120).rounded())
         clock = t
         expression = face(signal.state,packet?["turnExpression"] as? String,t)
-        let voice = signal.state == .speaking && energy > 0 ? min(6,1+Int(energy*6)) : -1
+        // SpeechShape and Painted.speech share slots 1 (parted), 2...6 (A I U E O).
+        // Smooth only the energy fallback. Explicit silence bypasses the filter.
+        let sounding = signal.state == .speaking && energy > 0
+        if !sounding || fallbackEnergy == 0 { fallbackEnergy = sounding ? energy : 0 }
+        else { fallbackEnergy += (energy - fallbackEnergy) * (1 - exp(-32 * dt)) }
+        let voice = !sounding ? 0 : (1...6).contains(viseme) ? viseme : min(6,1+Int(fallbackEnergy*6))
         try hybrid.render(cmd,out,ticks:max(1,ticks),expression:expression,voice:voice,
                           point:signal.gaze,reduced:reduced)
         try account()

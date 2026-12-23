@@ -226,13 +226,17 @@ static void prepareSkin(HNativeStage *skin, Renderer &r) {
 }
 
 static Command encodeSkin(HNativeStage *skin, Renderer &r, Motion &motion, Event e, double now,
-                          optional<double> mouthOpen) {
+                          optional<double> mouthOpen, unsigned viseme) {
+    // Mirror Motion's lease fence. Stopping the player must not resurrect
+    // procedural syllables while its original speaking command is still live.
+    if (!mouthOpen && motion.candidateVoice && [motion.packet[@"phase"] isEqual:@"speaking"])
+        mouthOpen = 0.;
     bool tap = e.type == Input::touch || (e.type == Input::release &&
         e.action >= Event::tapHead && e.action <= Event::tapBody);
     NSValue *point = e.type == Input::move ? [NSValue valueWithPoint:NSMakePoint(e.x,e.y)] : nil;
     Command cmd = [skin encode:r.full at:now packet:motion.active ? motion.packet : nil
                          invite:motion.invite >= 0 tap:tap pointer:point cancel:e.type == Input::cancel
-                          energy:mouthOpen ? @(*mouthOpen) : nil
+                          energy:mouthOpen ? @(*mouthOpen) : nil viseme:viseme <= 6 ? viseme : 0
                          reduce:NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion];
     // Receipt strength comes from the actual H smile, never the C03 pose.
     motion.contribution = motion.invite >= 0 ? skin.pulse : 0;

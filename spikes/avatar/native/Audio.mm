@@ -1277,7 +1277,7 @@ struct LinearPCMResampler {
 @end
 #endif
 
-#if defined(STAGE_AUDIT) && defined(PORTRAIT_AUDIT)
+#if (defined(STAGE_AUDIT) && defined(PORTRAIT_AUDIT)) || (defined(PET_INSTRUMENTATION) && defined(AETHERIA_SIDE_DOCK))
 #include <cassert>
 #include "OfflinePlayback.inc"
 #endif
@@ -1370,7 +1370,10 @@ struct LinearPCMResampler {
         return item;
     }
 #endif
-#if defined(STAGE_AUDIT) && defined(PORTRAIT_AUDIT)
+#if (defined(STAGE_AUDIT) && defined(PORTRAIT_AUDIT)) || (defined(PET_INSTRUMENTATION) && defined(AETHERIA_SIDE_DOCK))
+#if !defined(STAGE_AUDIT) || !defined(PORTRAIT_AUDIT)
+    if (!NSProcessInfo.processInfo.environment[@"NATIVE_EXERCISE"]) return [AudioPlayback new];
+#endif
     OfflinePlayback *item = [OfflinePlayback new];
     item.route = 1;
     return item;

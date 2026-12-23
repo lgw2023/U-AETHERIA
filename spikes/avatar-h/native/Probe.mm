@@ -45,12 +45,13 @@ int main() {
         };
         double start = mono(), t = start;
         optional<double> energy;
+        unsigned viseme = 0;
         auto frame = [&](NSString *expected, Event e = {}) {
             Pose pose;
             t += 1./60;
             motion.changed = true;
-            check(motion.next(t-start,e,pose,energy,energy.has_value()),"motion");
-            Command cmd = encodeSkin(slot.stage,r,motion,e,t,energy);
+            check(motion.next(t-start,e,pose,energy,energy.has_value(),viseme),"motion");
+            Command cmd = encodeSkin(slot.stage,r,motion,e,t,energy,viseme);
             [cmd commit];
             [cmd waitUntilCompleted];
             if (![slot.stage.intent isEqual:expected]) fprintf(stderr,"expected=%s actual=%s seq=%d\n",expected.UTF8String,slot.stage.intent.UTF8String,seq);
@@ -83,6 +84,25 @@ int main() {
         double opening = render(.25);
         frame(@"speaking");
         check(opening > 0 && slot.stage.speechEnergy == opening,"playback");
+#ifdef AETHERIA_H_SCENES
+        if (expectScene) {
+            check(slot.stage.sceneVoice == std::min(6,1+int(opening*6)),"energy fallback");
+            for (viseme=1;viseme<=6;++viseme) {
+                frame(@"speaking");
+                check(slot.stage.sceneVoice == viseme && slot.stage.mouth > 0,"atlas slot");
+            }
+        }
+#endif
+        viseme = 0;
+        energy.reset();
+        for (int i=0;i<3;++i) {
+            frame(@"speaking");
+            check(slot.stage.mouth == 0 && slot.stage.speechEnergy == 0,"stop with live lease");
+#ifdef AETHERIA_H_SCENES
+            check(slot.stage.sceneVoice == 0,"closed atlas");
+#endif
+        }
+        puts("PASS interruption and no rebound under speaking lease");
         render(0);
         frame(@"speaking");
         check(slot.stage.speechEnergy == 0 && slot.stage.mouth == 0,"explicit silence");

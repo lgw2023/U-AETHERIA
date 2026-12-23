@@ -3,6 +3,21 @@
 #include "Motion.hpp"
 
 #ifdef AETHERIA_SIDE_DOCK
+static void speechSlots() {
+    Motion m{};
+    m.floating.rig = @{@"portrait":@YES, @"period":@4, @"states":@{}};
+    for (unsigned slot = 1; slot <= 6; ++slot) {
+        Pose p;
+        double t = slot/60.;
+        check(m.next(t,{},p,.9,true,slot,1) && p.viseme == slot && p.open > 0,"R speech slot");
+        m.publish(p,t);
+    }
+    Pose silent;
+    check(m.next(.12,{},silent,nullopt,false,0,2) && !silent.viseme && !silent.open &&
+          silent.lips == std::array<float,7>{1},"R immediate stop");
+    puts("PASS R speech slots 1..6 and first silent frame");
+}
+
 static void focusTracks(bool floating) {
     Motion m{};
     if (floating) {
@@ -34,6 +49,7 @@ static void focusTracks(bool floating) {
 int main() {
     @autoreleasepool {
 #ifdef AETHERIA_SIDE_DOCK
+        speechSlots();
         focusTracks(false);
         focusTracks(true);
         puts("PASS C03 and FLOAT focus publication, boundary and wave");

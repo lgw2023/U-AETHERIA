@@ -2,6 +2,7 @@
 // callbacks; no microphone, TCC prompt or speech service is touched.
 #import "Audio.mm"
 #import "VoiceInput.mm"
+#import "DockNativeVoiceInputService.mm"
 #include "OfflinePlayback.inc"
 #include <cstdio>
 
@@ -741,9 +742,61 @@ static void testCleanupTimeoutsAndLateCallbacks(void) {
     puts("PASS ASR cleanup, cancel, timeouts and stale callback isolation");
 }
 
+static void testDockBridge() {
+    BudgetEngine *audio = [BudgetEngine new];
+    FakeVoice *input = [FakeVoice new];
+    id<DockVoiceInputService> dock = [[DockNativeVoiceInputService alloc] initWithAudio:audio controller:input];
+    __block NSString *draft = nil;
+    __block int finals = 0;
+    void (^update)(NSString *) = ^(NSString *text) { draft = text; };
+    auto refuse = ^(NSString *reason) {
+        audio.active = YES;
+        __block NSString *notice = nil;
+        dock.completion = ^(NSString *error) { notice = error; };
+        [dock start:update];
+        REQUIRE([notice containsString:reason] && !audio.active && !draft);
+        REQUIRE(!input.micRequests && !input.speechRequests && !input.taskStarts && !input.captureStarts);
+    };
+    input.usageOK = NO;
+    refuse(@"权限说明");
+    input.usageOK = YES;
+    input.micPresent = NO;
+    refuse(@"麦克风");
+    input.micPresent = YES;
+    input.micStatus = AVAuthorizationStatusNotDetermined;
+    refuse(@"麦克风未获授权");
+    input.micStatus = AVAuthorizationStatusAuthorized;
+    input.speechStatus = SFSpeechRecognizerAuthorizationStatusNotDetermined;
+    refuse(@"语音识别未获授权");
+    input.speechStatus = SFSpeechRecognizerAuthorizationStatusAuthorized;
+    input.onDevice = NO;
+    refuse(@"本机中文识别");
+    input.onDevice = YES;
+    audio.budget = .08;
+    audio.active = YES;
+    dock.completion = ^(NSString *notice) { REQUIRE(!notice); ++finals; };
+    [dock start:update];
+    REQUIRE(!audio.active && !input.captureStarts);
+    waitUntil(^BOOL{ return input.isCapturing; });
+    REQUIRE(input.captureStarts == 1 && input.taskRequest.requiresOnDeviceRecognition);
+    auto first = input.taskHandler;
+    first(fakeResult(@"临时",NO),nil);
+    [dock finish];
+    REQUIRE([draft isEqual:@"临时"] && !finals && input.state == VoiceInputStateTranscribing);
+    first(fakeResult(@"最终",YES),nil);
+    REQUIRE(finals == 1 && [draft isEqual:@"最终"] && !input.isCapturing);
+    [dock start:update];
+    auto stale = input.taskHandler;
+    [dock stop];
+    stale(fakeResult(@"迟到",YES),nil);
+    REQUIRE(finals == 1 && [draft isEqual:@"最终"] && !input.isCapturing);
+    puts("PASS dock: no prompts, residual gate, on-device only, final and cancellation");
+}
+
 int main() {
     @autoreleasepool {
         REQUIRE(NSThread.isMainThread);
+        testDockBridge();
         testTestInputAndResidualDelay();
         testDefaultsAndFailClosed();
         testPushToTalkAndInterrupt();

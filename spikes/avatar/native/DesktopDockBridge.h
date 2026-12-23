@@ -5,10 +5,10 @@ typedef NS_ENUM(NSInteger, DockStageAction) {
 #ifdef PET_INSTRUMENTATION
 void verifyDockRoutes(void);
 #endif
-@class PerchPanel, ProactiveCompanion;
+@class PerchPanel, ProactiveCompanion, AudioEngine;
 
 @interface DesktopDockBridge : NSObject <DockChatService, DockProactiveService>
-- (instancetype)initWithCompanion:(ProactiveCompanion *)companion;
+- (instancetype)initWithCompanion:(ProactiveCompanion *)companion audio:(AudioEngine *)audio;
 - (void)start:(NSDictionary *)scope;
 - (void)open;
 - (void)poll;

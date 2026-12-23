@@ -158,7 +158,7 @@ static NSString *voiceSanitizedASRDomain(NSString *domain) {
                        resultHandler:(void (^)(SFSpeechRecognitionResult * _Nullable,
                                               NSError * _Nullable))handler {
     SFSpeechRecognizer *recognizer = [self makeSpeechRecognizer];
-    if (!recognizer || !recognizer.isAvailable) return nil;
+    if (!recognizer || !recognizer.isAvailable || !recognizer.supportsOnDeviceRecognition) return nil;
     _recognizer = recognizer;
     return [recognizer recognitionTaskWithRequest:request resultHandler:handler];
 }
@@ -368,16 +368,21 @@ static NSString *voiceSanitizedASRDomain(NSString *domain) {
     if (_state == VoiceInputStateIdle || _state == VoiceInputStateError) [self notifyState];
 }
 
-- (void)press {
+- (void)press { [self pressRequestingAccess:YES]; }
+- (void)pressIfAuthorized { [self pressRequestingAccess:NO]; }
+
+- (void)pressRequestingAccess:(BOOL)requestAccess {
     if (!NSThread.isMainThread) {
         __weak VoiceInputController *weak = self;
-        dispatch_async(dispatch_get_main_queue(), ^{ [weak press]; });
+        dispatch_async(dispatch_get_main_queue(), ^{ [weak pressRequestingAccess:requestAccess]; });
         return;
     }
 #ifdef AETHERIA_VOICE_TESTING
     _lastASRErrorCode = 0;
     _lastASRErrorDomain = @"none";
 #endif
+    // Failures must interrupt too. Preserve the absolute deadline through preflight.
+    if (!requestAccess) [self gatePlayback];
     if (_pendingStart) {
         ++_generation;
         _pendingStart = NO;
@@ -396,10 +401,12 @@ static NSString *voiceSanitizedASRDomain(NSString *domain) {
     if (![self hasMicrophone])
         return [self failGeneration:generation error:VoiceInputErrorNoMicrophone];
     AVAuthorizationStatus microphone = [self currentMicrophoneAuthorization];
-    if (microphone == AVAuthorizationStatusDenied || microphone == AVAuthorizationStatusRestricted)
+    if ((!requestAccess && microphone != AVAuthorizationStatusAuthorized) ||
+        microphone == AVAuthorizationStatusDenied || microphone == AVAuthorizationStatusRestricted)
         return [self failGeneration:generation error:VoiceInputErrorMicrophoneDenied];
     SFSpeechRecognizerAuthorizationStatus speech = [self currentSpeechAuthorization];
-    if (speech == SFSpeechRecognizerAuthorizationStatusDenied ||
+    if ((!requestAccess && speech != SFSpeechRecognizerAuthorizationStatusAuthorized) ||
+        speech == SFSpeechRecognizerAuthorizationStatusDenied ||
         speech == SFSpeechRecognizerAuthorizationStatusRestricted)
         return [self failGeneration:generation error:VoiceInputErrorSpeechDenied];
     if (![self recognitionAvailable])
@@ -479,15 +486,18 @@ static NSString *voiceSanitizedASRDomain(NSString *domain) {
     [self beginListeningForGeneration:generation];
 }
 
-- (void)beginListeningForGeneration:(uint64_t)generation {
-    if (generation != _generation) return;
-    NSTimeInterval residual = 0;
-    if (self.audioEngine) residual = [self.audioEngine stopWithResidualBudget];
-    if (generation != _generation) return;
+- (void)gatePlayback {
+    NSTimeInterval residual = [self.audioEngine stopWithResidualBudget];
     if (std::isfinite(residual) && residual > 0) {
         double candidate = voiceMonoSeconds() + residual;
         if (candidate > _inputProtectionDeadline) _inputProtectionDeadline = candidate;
     }
+}
+
+- (void)beginListeningForGeneration:(uint64_t)generation {
+    if (generation != _generation) return;
+    [self gatePlayback];
+    if (generation != _generation) return;
     if (_inputProtectionDeadline - voiceMonoSeconds() > .0005) {
         _pendingStart = YES;
         _state = VoiceInputStateIdle;

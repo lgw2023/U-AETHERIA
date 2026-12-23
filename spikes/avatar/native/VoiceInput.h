@@ -28,8 +28,7 @@ typedef NS_ENUM(NSInteger, VoiceInputError) {
     VoiceInputErrorEmptyTranscript
 };
 
-// Pure push-to-talk boundary; a future DockVoiceInputService can bridge this
-// without depending on AVAudioEngine or SFSpeechRecognizer details.
+// Main-thread push-to-talk boundary.
 @protocol VoiceInputService <NSObject>
 @property (nonatomic, readonly) VoiceInputState state;
 @property (nonatomic, readonly) VoiceInputError lastError;
@@ -63,6 +62,8 @@ typedef NS_ENUM(NSInteger, VoiceInputError) {
 - (instancetype)initWithLocaleIdentifier:(NSString *)localeIdentifier NS_DESIGNATED_INITIALIZER;
 - (instancetype)init;
 - (void)refreshPermissions;
+// Dock entry point. Never requests TCC access, including on first use.
+- (void)pressIfAuthorized;
 #ifdef AETHERIA_VOICE_TESTING
 // Explicit test host hooks: in-memory PCM input through the same on-device
 // SFSpeechRecognizer request path, without microphone capture or permission prompts.
