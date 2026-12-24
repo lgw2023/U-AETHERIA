@@ -68,6 +68,28 @@ class HostAuthorization:
                 raise ToolSandboxError("LEASE_EXPIRED", "Tool authorization lease has expired.")
 
 
+def _kill_group(pgid: int) -> None:
+    try:
+        os.killpg(pgid, signal.SIGKILL)
+    except ProcessLookupError:
+        return
+    except PermissionError:
+        if sys.platform != "darwin":
+            raise
+        # Darwin can report EPERM while the last killed member is exiting.
+        # Only ESRCH confirms disappearance. Never re-signal a reused group.
+        for _ in range(20):
+            time.sleep(0.005)
+            try:
+                os.killpg(pgid, 0)
+            except ProcessLookupError:
+                return
+            except PermissionError:
+                continue
+            break
+        raise
+
+
 def _reap_process_group(proc: subprocess.Popen[bytes], *, grace_s: float = 0.15) -> None:
     pgid = proc.pid
     if proc.poll() is None:
@@ -78,10 +100,7 @@ def _reap_process_group(proc: subprocess.Popen[bytes], *, grace_s: float = 0.15)
         deadline = time.monotonic() + grace_s
         while proc.poll() is None and time.monotonic() < deadline:
             time.sleep(0.01)
-    try:
-        os.killpg(pgid, signal.SIGKILL)
-    except ProcessLookupError:
-        pass
+    _kill_group(pgid)
     try:
         proc.wait(timeout=1.0)
     except subprocess.TimeoutExpired:
@@ -89,10 +108,7 @@ def _reap_process_group(proc: subprocess.Popen[bytes], *, grace_s: float = 0.15)
         proc.wait(timeout=1.0)
     # Second unconditional group SIGKILL after leader death catches any grandchild
     # forked immediately before leader exit.
-    try:
-        os.killpg(pgid, signal.SIGKILL)
-    except ProcessLookupError:
-        pass
+    _kill_group(pgid)
 
 
 class ToolSandboxRuntime:
@@ -384,8 +400,10 @@ class ToolSandboxRuntime:
                 code = reply.get("error_code")
                 return "failed", None, code if isinstance(code, str) and code else "HANDLER_ERROR"
             finally:
-                _reap_process_group(proc, grace_s=0.05)
-                if proc.stdout is not None:
-                    proc.stdout.close()
-                with self._lock:
-                    self._active_pids.discard(proc.pid)
+                try:
+                    _reap_process_group(proc, grace_s=0.05)
+                finally:
+                    if proc.stdout is not None:
+                        proc.stdout.close()
+                    with self._lock:
+                        self._active_pids.discard(proc.pid)

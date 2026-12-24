@@ -9,6 +9,9 @@ import tempfile
 import threading
 import time
 import unittest
+from unittest.mock import patch
+
+from tool_sandbox.process_executor import _kill_group
 
 from tool_sandbox import (
     BoundedReceiptStore,
@@ -276,6 +279,18 @@ class ToolSandboxTests(unittest.TestCase):
                 ),
             )
         self.assertEqual(bool_int.exception.code, "INVALID_ARGUMENTS")
+
+    @patch("sys.platform", "darwin")
+    @patch("time.sleep")
+    @patch("os.killpg")
+    def test_darwin_group_eperm_requires_confirmed_disappearance(self, killpg, sleep) -> None:
+        killpg.side_effect = [PermissionError, PermissionError, ProcessLookupError]
+        _kill_group(123)
+        self.assertEqual([call.args for call in killpg.call_args_list[1:]], [(123, 0), (123, 0)])
+        for outcome in (PermissionError, [PermissionError, None]):
+            killpg.side_effect = outcome
+            with self.assertRaises(PermissionError):
+                _kill_group(123)
 
     def test_timeout_and_cancellation_reap_entire_process_group_including_sigterm_ignoring_grandchild(self) -> None:
         auth = HostAuthorization(
