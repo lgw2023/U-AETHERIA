@@ -60,6 +60,16 @@ def reader(path, *, sensitive=False):
         yield stream
 
 
+CREDENTIAL = re.compile(
+    rb"(?<![A-Za-z0-9])sk-[A-Za-z0-9_-]{16,}"
+    rb"|-----BEGIN (?:EC |RSA |OPENSSH |ENCRYPTED )?PRIVATE KEY-----"
+)
+
+
+def reject_credentials(data):
+    require(not CREDENTIAL.search(data), "credential_detected")
+
+
 def digest(path):
     with reader(path) as stream:
         h = hashlib.sha256()
@@ -70,8 +80,7 @@ def digest(path):
                 # Refuse an export containing recognizable credentials,
                 # including in free pages. Never redact or mutate a record.
                 data = tail + block
-                require(not re.search(rb"(?<![A-Za-z0-9])sk-[A-Za-z0-9_-]{16,}", data)
-                        and b"-----BEGIN PRIVATE KEY-----" not in data, "credential_detected")
+                reject_credentials(data)
                 tail = data[-64:]
         return h.hexdigest()
 
@@ -224,7 +233,7 @@ def inventory(db):
         for row in db.execute(f"SELECT * FROM {quoted(name)} NOT INDEXED"):
             count += 1
             encoded = repr(tuple(row)).encode()
-            require(not re.search(rb"(?<![A-Za-z0-9])sk-[A-Za-z0-9_-]{16,}", encoded), "credential_detected")
+            reject_credentials(encoded)
             h.update(encoded + b"\n")
         tables[name] = {"rows": count, "sha256": h.hexdigest()}
     return tables

@@ -54,6 +54,16 @@ class NativeArtAudit(unittest.TestCase):
         (res/"build.json").write_text(json.dumps(dict(icon_sha256=self.digest, appearance=appearance,
                                                        metallib_sha256=self.release.library_hashes(appearance))))
 
+    def test_profile_runtime_passes_content_guard(self):
+        runtime = self.icon.parent/"Runtime"
+        self.release.sources(runtime)
+        module = runtime/"spikes/avatar/profile_backup.py"
+        self.assertEqual(module.read_bytes(), (NATIVE.parent/"profile_backup.py").read_bytes())
+        self.release.audit(self.app)
+        module.write_bytes(b"-----BEGIN " + b"PRIVATE KEY-----")
+        with self.assertRaisesRegex(ValueError, "private content"):
+            self.release.audit(self.app)
+
     def test_required_idle_helper(self):
         self.assertIn(self.release.IDLE, self.release.audit(self.app))
         self.idle.chmod(0o600)
