@@ -28,6 +28,7 @@ async def exercise(args):
     state = out/"core"
     state.mkdir(mode=0o700)
     target, _ = seed(state)
+    (state/"core.sqlite").chmod(0o600)
     prefs = state/"Desktop/appearance.plist"
     prefs.write_bytes(plistlib.dumps(dict(opacityPercent=40)))
     helper = out/"IdleState"

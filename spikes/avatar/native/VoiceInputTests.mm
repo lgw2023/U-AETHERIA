@@ -793,8 +793,44 @@ static void testDockBridge() {
     puts("PASS dock: no prompts, residual gate, on-device only, final and cancellation");
 }
 
+static void testHardwareEvents() {
+    FakeVoice *voice = [FakeVoice new];
+    for (BOOL pending : {NO, YES}) {
+        for (BOOL sleep : {NO, YES}) {
+            BudgetEngine *budget = [BudgetEngine new];
+            budget.budget = pending ? .1 : 0;
+            budget.active = YES;
+            voice.audioEngine = budget;
+            [voice press];
+            AVAudioEngine *engine = [voice valueForKey:@"engine"];
+            REQUIRE(engine && voice.isCapturing == !pending);
+            int stops = voice.captureStops;
+            double start = voiceMonoSeconds();
+            if (sleep)
+                [NSWorkspace.sharedWorkspace.notificationCenter postNotificationName:NSWorkspaceWillSleepNotification
+                                                                              object:nil];
+            else
+                [NSNotificationCenter.defaultCenter postNotificationName:AVAudioEngineConfigurationChangeNotification
+                                                                  object:engine];
+            double ms = (voiceMonoSeconds()-start)*1000;
+            printf("input pending=%d sleep=%d recovery %.3f ms\n",pending,sleep,ms);
+            REQUIRE(ms < 50 && !voice.isCapturing && ![voice valueForKey:@"engine"]);
+            REQUIRE(voice.captureStops == stops + !pending);
+            REQUIRE(voice.state == (sleep ? VoiceInputStateIdle : VoiceInputStateError));
+            REQUIRE(voice.lastError == (sleep ? VoiceInputErrorNone : VoiceInputErrorCaptureFailed));
+            [voice press];
+            waitUntil(^{ return voice.isCapturing; });
+            [NSNotificationCenter.defaultCenter postNotificationName:AVAudioEngineConfigurationChangeNotification
+                                                              object:engine];
+            REQUIRE(voice.isCapturing);
+            [voice cancel];
+        }
+    }
+}
+
 int main() {
     @autoreleasepool {
+        testHardwareEvents();
         REQUIRE(NSThread.isMainThread);
         testDockBridge();
         testTestInputAndResidualDelay();

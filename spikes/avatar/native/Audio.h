@@ -91,6 +91,8 @@ BOOL AudioSetGraphOutputDevice(AVAudioEngine * _Nullable graph, uint32_t deviceI
 + (nullable AVSpeechSynthesisVoice *)chineseVoice;
 + (void)requestFocusAccess:(void (^)(BOOL granted))completion;
 - (void)readReply:(NSString *)text;          // local only, replaces old playback
+// Monotonic local reply. A new attempt must supply a fresh key.
+- (void)streamReplyPrefix:(NSString *)prefix turn:(NSString *)turnKey final:(BOOL)final;
 - (void)playCue:(AudioCue)cue;              // dropped if busy
 - (void)stop;                              // typing, hide/close, profile change
 // Same synchronous stop and mouth-zero callback, returning the estimated

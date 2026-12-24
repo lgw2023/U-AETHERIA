@@ -52,6 +52,7 @@
 }
 
 - (BOOL)validateMenuItem:(NSMenuItem *)item {
+    if (item.action == @selector(profileAction:)) return !_profileBusy;
     if (item.action == @selector(nextDisplay:)) return NSScreen.screens.count >= 2 && _panel.visible;
     if (item.action == @selector(restoreOpacity:)) return _appearance.opacityPercent < 100;
     return YES;

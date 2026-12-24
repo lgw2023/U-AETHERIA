@@ -50,9 +50,9 @@ async def exercise(args, endpoint):
 
     def split():
         yield "<face:wa"
-        yield "rm_laugh>收到"
+        yield "rm_laugh>收到。"
         release.wait(15)
-        yield "啦"
+        yield "明白啦"
 
     endpoint.streams["我喜欢茉莉花茶"] = split
     cancel = endpoint.hold("cancel-me")
@@ -95,7 +95,7 @@ async def exercise(args, endpoint):
         await marker("gait stop")
         await marker("archive open")
         records = await history(state, scope)
-        assert any(item["kind"] == "assistant" and item["content"] == "收到啦" for item in records)
+        assert any(item["kind"] == "assistant" and item["content"] == "收到。明白啦" for item in records)
         char = dict(character_id=scope["character_id"])
         accepted = await request(state, "memory_review", **char, target_id=candidate,
                                  request_key="accept-schedule", change=dict(action="accept", expected_version=1))

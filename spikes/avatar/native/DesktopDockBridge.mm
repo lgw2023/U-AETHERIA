@@ -12,7 +12,7 @@
 @interface DesktopDockTurn : NSObject <DockTurnStream>
 @property(nonatomic,copy) void (^retire)(void);
 @property(nonatomic,copy) void (^update)(DockMessage *, BOOL);
-@property(nonatomic,copy) NSString *operation, *prefix;
+@property(nonatomic,copy) NSString *operation, *prefix, *speechKey;
 @property(nonatomic,strong) id attempt, epoch;
 @property(nonatomic) BOOL silenced;
 @end
@@ -612,6 +612,16 @@ static DockMessage *message(NSString *text, BOOL user = NO) {
     turn.update = nil;
 }
 
+- (void)narrate:(NSString *)text turn:(DesktopDockTurn *)turn final:(BOOL)final {
+    if (turn.silenced) return;
+    if (_view.chat.listening || _audio.muted || _audio.quiet || !_audio.readReplies) {
+        if (turn.speechKey || _view.chat.listening) [self interruptAudio];
+        return;
+    }
+    if (!turn.speechKey) turn.speechKey = NSUUID.UUID.UUIDString;
+    [_audio streamReplyPrefix:text ?: @"" turn:turn.speechKey final:final];
+}
+
 - (void)follow:(DesktopDockTurn *)turn {
     if (turn != _turn) return;
     NSMutableDictionary *body = [_scope mutableCopy];
@@ -630,12 +640,12 @@ static DockMessage *message(NSString *text, BOOL user = NO) {
                     // Only follow consumes the active operation. finish retires
                     // it synchronously, before any UI callback or history reload.
                     NSString *text = string(row[@"content"]);
-                    if (self->_audio.readReplies && !turn.silenced && !self->_view.chat.listening && text.length)
-                        [self->_audio readReply:text];
+                    [self narrate:text turn:turn final:YES];
                     [self finish:turn text:text];
                     return;
                 }
                 if ([row[@"kind"] isEqual:@"terminal"]) {
+                    if (turn.speechKey) [self interruptAudio];
                     NSString *reason = [row[@"state"] isEqual:@"cancelled"] ? @"已取消回复" : @"本轮已结束，请核对会话。";
                     [self finish:turn text:notice ? routeMessage(notice) : reason];
                     return;
@@ -646,17 +656,21 @@ static DockMessage *message(NSString *text, BOOL user = NO) {
             if ([turn.operation isEqual:current[@"operation"]] && [turn.operation isEqual:stream[@"operation"]] &&
                 [current[@"turn_id"] isEqual:stream[@"turn_id"]] && text.length == [prefix[@"cursor"] unsignedIntegerValue]) {
                 if (![turn.attempt isEqual:stream[@"attempt"]] || ![turn.epoch isEqual:stream[@"generation"]]) {
+                    if (turn.speechKey) [self->_audio stop];
+                    turn.speechKey = nil;
                     turn.prefix = @"";
                     turn.attempt = stream[@"attempt"];
                     turn.epoch = stream[@"generation"];
                 }
                 if ((!turn.prefix.length || [text hasPrefix:turn.prefix]) && text.length > turn.prefix.length) {
                     turn.prefix = text;
+                    [self narrate:text turn:turn final:NO];
                     turn.update(message(text),NO);
                 }
             }
             NSString *state = string(map(snapshot[@"receipt"])[@"state"]);
             if ([@[@"failed",@"cancelled",@"unknown",@"not_found",@"completed"] containsObject:state]) {
+                if (turn.speechKey) [self interruptAudio];
                 [self finish:turn text:notice ? routeMessage(notice) : @"本轮已结束，请在快捷聊天中核对。"];
                 return;
             }

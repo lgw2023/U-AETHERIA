@@ -46,7 +46,12 @@
         case 1: _audio.readReplies = !_audio.readReplies; break;
         case 2: _audio.feedback = !_audio.feedback; break;
     }
-    if (_audio.muted || !_audio.readReplies) [_chat interruptAudio];
+    if (_audio.muted || !_audio.readReplies) {
+        [_chat interruptAudio];
+#ifdef AETHERIA_SIDE_DOCK
+        [_dock interruptAudio];
+#endif
+    }
     [self saveSound];
 }
 - (void)setSoundLevel:(NSMenuItem *)sender {
