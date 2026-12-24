@@ -9,7 +9,7 @@ from unittest import TestCase
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from aetheria_m0.store import Store
+from aetheria_m0.store import Store, VERSION
 from core_test_support import CoreBridge
 from m0.tests.test_memory import source
 from purpose_oracle import counts, file_sha256, read_purpose, require_profile, require_unchanged, verify_audit
@@ -64,9 +64,9 @@ class PurposeOracleTests(TestCase):
         with self.assertRaisesRegex(ValueError, "local_discovery_metrics"):
             read_purpose(path)
 
-    def test_schema_25_requires_both_followup_tables_in_database_and_bridge(self):
+    def test_current_schema_requires_both_followup_tables_in_database_and_bridge(self):
         point = verify_audit(self.empty.parent, self.audit)
-        self.assertEqual(point["schema"], 25)
+        self.assertEqual(point["schema"], VERSION)
         self.assertEqual(len(counts(point)), 33)
         for table in ("local_auto_followup_plans", "local_auto_followup_items"):
             with self.subTest(table=table):
