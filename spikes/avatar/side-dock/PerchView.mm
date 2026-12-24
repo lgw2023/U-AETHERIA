@@ -131,6 +131,17 @@ static CALayer *contactLight(NSArray<NSValue *> *spans, CGFloat length, BOOL ver
 }
 
 - (instancetype)initWithImages:(NSDictionary<NSString *,NSString *> *)images {
+    // Offline previews and review sheets are rendered at 3x.
+    return [self initWithImages:images displayScale:3];
+}
+
+- (instancetype)initWithImages:(NSDictionary<NSString *,NSString *> *)images displayScale:(CGFloat)scale {
+    @autoreleasepool {
+        return [self initWithPortraits:images displayScale:scale];
+    }
+}
+
+- (instancetype)initWithPortraits:(NSDictionary<NSString *,NSString *> *)images displayScale:(CGFloat)scale {
     auto load = ^PerchAvatarLayer *(NSString *path, BOOL preserve, BOOL pose) {
         if (![path isKindOfClass:NSString.class] || !path.length) return nil;
         return [[PerchAvatarLayer alloc] initWithPNG:path preserveCanvas:preserve fittedPose:pose];
@@ -139,7 +150,9 @@ static CALayer *contactLight(NSArray<NSValue *> *spans, CGFloat length, BOOL ver
     PerchAvatarLayer *rest = load(images[@"expandedAvatarImage"],rear != nil,YES);
     PerchAvatarLayer *back = load(images[@"avatarBackImage"],YES,NO);
     PerchAvatarLayer *front = load(images[@"avatarImage"],back != nil,rest != nil);
+    // Measure both cuts before fitting the grip or resampling either pose.
     NSArray *grips = rest ? [front contactSpansVertical:YES] : nil;
+    NSArray *palms = [rest contactSpansVertical:NO];
     if (!front) {
         back = nil;
         front = [[PerchAvatarLayer alloc] initWithPNG:nil];
@@ -148,7 +161,9 @@ static CALayer *contactLight(NSArray<NSValue *> *spans, CGFloat length, BOOL ver
     }
     if (!(self = [self initWithAvatar:front back:back])) return nil;
     NSString *directory = [images[@"expressionDir"] stringByExpandingTildeInPath];
-    if ([front loadSlots:directory pose:@"perch" back:_back fit:rest && !back] && !_back) {
+    // Match placePoses: including the maximum lean and spring excursions.
+    CGFloat peek = rest ? MIN(120./NSWidth(front.bounds),162./NSHeight(front.bounds))*1.08 : 1.19;
+    if ([front loadSlots:directory pose:@"perch" back:_back fit:rest && !back scale:scale*peek] && !_back) {
         _back = [CALayer layer];
         _back.name = @"back";
         _back.bounds = front.bounds;
@@ -156,6 +171,7 @@ static CALayer *contactLight(NSArray<NSValue *> *spans, CGFloat length, BOOL ver
         [_interior insertSublayer:_back below:_mist];
         [self setMotionPaused:_motionPaused];
     }
+    _contact.contents = front.contents;
     if (!rest) {
         [self showExpression:DockExpressionNeutral];
         [self displayExtension:0];
@@ -175,7 +191,7 @@ static CALayer *contactLight(NSArray<NSValue *> *spans, CGFloat length, BOOL ver
     [_surface.layer insertSublayer:_catchLight above:_rim];
 
     _grips = grips;
-    _palms = [rest contactSpansVertical:NO];
+    _palms = palms;
     _gripLight = contactLight(_grips, NSHeight(front.bounds), YES, _pixelScale);
     if (_gripLight) {
         _gripLight.name = @"gripLight";
@@ -202,7 +218,8 @@ static CALayer *contactLight(NSArray<NSValue *> *spans, CGFloat length, BOOL ver
         _restBack.name = @"restBack";
         if (_restBack) [_interior insertSublayer:_restBack below:_mist];
     }
-    if ([rest loadSlots:directory pose:@"rest" back:_restBack fit:NO] && !_restBack) {
+    CGFloat expanded = MAX(1.,MIN(106./NSWidth(rest.bounds),103./NSHeight(rest.bounds))*1.045);
+    if ([rest loadSlots:directory pose:@"rest" back:_restBack fit:NO scale:scale*expanded] && !_restBack) {
         _restBack = [CALayer layer];
         _restBack.name = @"restBack";
         _restBack.bounds = rest.bounds;

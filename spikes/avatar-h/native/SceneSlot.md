@@ -13,7 +13,7 @@ AETHERIA_H_SCENE_ROOT="$OUT/missing" EXPECT_SCENE=0 bash spikes/avatar-h/native/
 
 `SIGNED_BASE` 指向带同名追加 `.sig` 的 H01 文件。场景目录沿用本机验收包的只读布局，读取 `bundle/1` 至 `bundle/5`、对应签名和 `pin/1` 至 `pin/5`，以及 V01 至 V17 的 mov 和 json（V05 改用 bin）和 stool.bin。使用期间保持该目录不变。启动时校验 H01 版本、签发者、依赖链及媒体清单。附加包缺失或版本不合时保留已验证的 H01。开发宿主移除场景目录环境变量后重启即可回退。
 
-构建脚本在输出目录组合仓内 H6/C2、H6D、H7、H8A、H7C、H8B 和 H9 的源文件与版本补丁。Metal 着色器只读构建产物。运行时无需 patch、仓外代码或剧场进程。
+构建脚本在输出目录组合仓内 H6/C2、H6D、H7、H8A、H7C、H8B 和 H9 的源文件与版本补丁。构建机需要 Xcode Metal Toolchain（缺失时用 `xcodebuild -downloadComponent MetalToolchain` 安装）。构建脚本用 `xcrun metal` 和 `metallib` 逐库编译，默认、半身和伴侣包分别携带 1、2、7 个库。发行审计使用同一工具链从仓内源码重新生成摘要，逐项核对 `build.json` 和资源。宿主用内嵌摘要校验并加载同一份字节，缺失或损坏时拒绝对应库。独立源码探针仍可直接编译着色器。运行时无需 patch、仓外代码或剧场进程。
 
 通过“栖光场景”菜单选择站立、坐下、阅读、翻页、撤回、休息、伸展或两个方向的步态。步态在当前舞台内播放。任务打断行走时，在下一处可停步的接触帧收步。说话沿用 AudioPose，静音与断流立即闭嘴。邀请只按本次实际绘制的表情强度回执。切换绑定清除面部、视线和记忆脉冲。
 
@@ -29,7 +29,7 @@ python3 -B spikes/avatar-h/native/package_h_candidate.py --companion \
 python3 -B spikes/avatar-h/native/verify_companion.py "$DELIVERY/U-AETHERIA Companion.app" "$EVIDENCE"
 ```
 
-打包器先构建标准应用与 DMG，再单独组装并复验 ad-hoc 伴侣包。只复制编译产物、仓内组装的着色器、许可证和公钥。H9 着色器与 Body 共用同一个 Metal 库。原画、角色包和视频都留在应用外。建议把整个交付目录放在用户主目录内。验证前退出已运行的候选版，使用默认侧栏偏好和完整素材。验证脚本经 LaunchServices 无参数启动，静置 22 秒后连续采样 180 秒，并通过本机 Host 请求退出。`--smoke` 只做短测。
+打包器先构建标准应用与 DMG，再单独组装并复验 ad-hoc 伴侣包。只复制编译产物、仓内组装的着色器、许可证和公钥。H9 着色器与 Body 共用同一个 Metal 库。原画、角色包和视频都留在应用外。建议把整个交付目录放在用户主目录内。验证前退出已运行的候选版，使用默认侧栏偏好和完整素材。验证脚本通过 LaunchServices 启动，仅为该实例设置 `AETHERIA_STATE=$EVIDENCE/core`，使用全新资料库。静置 22 秒后每 5 秒采样一次，默认 180 秒，长稳使用 `--seconds 1800`。核对逐进程生命周期物理峰值 ≤ 500 MiB、Desktop 静息采样最大值 ≤ 300 MiB、三进程单核合计 CPU < 1.2%，通过本机 Host 请求退出并检查清理。`--smoke` 只做短测。
 
 双击应用，首次在独立的 `~/Library/Application Support/U-AETHERIA/Companion/Core` 新库创建名为栖光的本机角色与空会话。已有资料保留原绑定。启动不会开通线上服务。需要联网聊天时，从菜单栏小鱼选「重新启动并设置聊天密钥…」，核对后再使用「文字服务设置…」。语音操作见[侧栏说明](../../avatar/native/SideDock.md)。`companion.plist` 仅记录进程号、舞台与侧栏加载状态、峰值。
 

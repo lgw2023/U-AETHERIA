@@ -9,7 +9,7 @@
 // Normalized spans along the cut, measured before the side grip is fitted.
 - (NSArray<NSValue *> *)contactSpansVertical:(BOOL)vertical;
 - (void)fitGripAndHem;
-- (BOOL)loadSlots:(NSString *)directory pose:(NSString *)pose back:(CALayer *)back fit:(BOOL)fit;
+- (BOOL)loadSlots:(NSString *)directory pose:(NSString *)pose back:(CALayer *)back fit:(BOOL)fit scale:(CGFloat)scale;
 - (BOOL)usingSlot;
 - (NSUInteger)slotCount;
 - (BOOL)hasSlot:(DockExpressionState)state;

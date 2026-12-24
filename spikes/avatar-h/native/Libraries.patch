@@ -1,0 +1,76 @@
+--- Hybrid.swift
++++ Hybrid.swift
+@@ -38,8 +38,7 @@
+   init(_ player:StageH6,_ body:Wardrobe,_ dir:URL) throws {
+     self.player = player; self.body = body
+     let gpu = player.queue.device
+-    let code = try String(contentsOf:Bundle.main.resourceURL!.appendingPathComponent("Bridge.metal"),encoding:.utf8)
+-    let lib = try gpu.makeLibrary(source:code,options:nil)
++    let lib = try nativeLibrary(gpu,Bundle.main.resourceURL!.appendingPathComponent("Bridge.metal"))
+     func pipeline(_ name:String) throws -> MTLRenderPipelineState {
+       let d = MTLRenderPipelineDescriptor()
+       d.vertexFunction = lib.makeFunction(name:"canvas")
+@@ -54,7 +53,7 @@
+     }
+     video = try pipeline("video"); page = try pipeline("page"); stool = try pipeline("stool")
+     stoolData = try snapshot(dir.appendingPathComponent("stool.bin"),208*320*4)
+-    pageData = try snapshot(dir.appendingPathComponent("V05.bin"),7*MiB)
++    pageData = coldStorage(try snapshot(dir.appendingPathComponent("V05.bin"),7*MiB))
+     try require(stoolData.count==208*320*4 && pageData.count%14==0,"overlay length")
+     let step = pageData.count/14
+     try require(step>512 && step<=448*1024 && (step-512)%2048==0,"page stride")
+--- Atlas.swift
++++ Atlas.swift
+@@ -64,7 +64,6 @@
+     bytes.append(table)
+     try require(bytes.count <= 32768,"metadata")
+     bytes.count = 32768
+-    bytes.append(colors)
+-    return bytes
++    return coldStorage(bytes, colors)
+   }
+ }
+@@ -120,8 +119,7 @@
+     player = renderer
+     let gpu = renderer.queue.device
+     let folder = Bundle.main.resourceURL ?? Bundle.main.executableURL!.deletingLastPathComponent()
+-    let shader = try String(contentsOf:folder.appendingPathComponent("Body.metal"),encoding:.utf8)
+-    let lib = try gpu.makeLibrary(source:shader,options:nil)
++    let lib = try nativeLibrary(gpu,folder.appendingPathComponent("Body.metal"))
+     let d = MTLRenderPipelineDescriptor()
+     d.vertexFunction = lib.makeFunction(name:"tileVertex")
+     d.fragmentFunction = lib.makeFunction(name:"tileFragment")
+@@ -136,8 +134,7 @@
+     d.vertexFunction = lib.makeFunction(name:"workVertex")
+     d.fragmentFunction = lib.makeFunction(name:"workFragment")
+     workPipe = try gpu.makeRenderPipelineState(descriptor:d)
+-    let code = try String(contentsOf:folder.appendingPathComponent("Seat.metal"),encoding:.utf8)
+-    let library = try gpu.makeLibrary(source:code,options:nil)
++    let library = try nativeLibrary(gpu,folder.appendingPathComponent("Seat.metal"))
+     d.vertexFunction = library.makeFunction(name:"actor")
+     d.fragmentFunction = library.makeFunction(name:"paint")
+     seated = try gpu.makeRenderPipelineState(descriptor:d)
+--- StageH6.swift
++++ StageH6.swift
+@@ -44,10 +44,10 @@
+     init(_ package: Package, _ art: Painted? = nil) throws {
+         painted = art != nil
+         hasSpeech = art != nil
+         cells = Dictionary(uniqueKeysWithValues:(art?.entries ?? []).map { ($0.key,$0) })
+-        guard let gpu = MTLCreateSystemDefaultDevice(), let commands = gpu.makeCommandQueue(),
++        guard let gpu = MTLCreateSystemDefaultDevice(), let commands = gpu.makeCommandQueue(maxCommandBufferCount: 4),
+               let dir = Bundle.main.executableURL?.deletingLastPathComponent() else { throw Failure("Metal") }
+         queue = commands
+         stage = package.stage
+-        rig = try Rig(package.stage,gpu)
++        rig = try Rig(package.stage,gpu,gpuSkin:true)
+         layers = package.stage.layers.sorted { $0.z < $1.z }
+@@ -58,7 +58,7 @@
+             return SIMD2(Float(p[0]),Float(p[1]))
+         } + Array(repeating:.zero,count:6)
+         let file = (Bundle.main.resourceURL ?? dir).appendingPathComponent("H6.metal")
+-        let lib = try gpu.makeLibrary(source:String(contentsOf:file,encoding:.utf8),options:nil)
++        let lib = try nativeLibrary(gpu,file)
+         var states = [String:MTLComputePipelineState]()
+         for name in ["clearStage","over","expression","cacheEyes","shapeFace","paintFace","restoreFace"] {
+             guard let fn = lib.makeFunction(name:name) else { throw Failure(name) }

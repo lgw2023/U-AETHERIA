@@ -13,12 +13,27 @@ struct Renderer : Model {
     Buffer status;
     void setup(NSString *shader) {
         NSError *error = nil;
+#ifdef AETHERIA_AUDIT_SHA256
+        queue = [dev newCommandQueueWithMaxCommandBufferCount:4];
+        NSString *path = [shader stringByAppendingString:@"lib"];
+        NSData *bytes = [NSData dataWithContentsOfFile:path];
+        check(bytes.length && bytes.length <= UINT32_MAX, "missing Audit.metallib");
+        unsigned char hash[CC_SHA256_DIGEST_LENGTH];
+        CC_SHA256(bytes.bytes, (CC_LONG)bytes.length, hash);
+        NSMutableString *hex = [NSMutableString string];
+        for (auto byte : hash) [hex appendFormat:@"%02x", byte];
+        check([hex isEqual:@AETHERIA_AUDIT_SHA256], "changed Audit.metallib");
+        // Hand the exact verified bytes to Metal, without reopening the file.
+        dispatch_data_t data = dispatch_data_create(bytes.bytes, bytes.length, nullptr, DISPATCH_DATA_DESTRUCTOR_DEFAULT);
+        auto lib = [dev newLibraryWithData:data error:&error];
+#else
         queue = [dev newCommandQueue];
         auto lib = [dev newLibraryWithSource:[NSString stringWithContentsOfFile:shader
                                                                        encoding:NSUTF8StringEncoding
                                                                           error:nil]
                                      options:nil
                                        error:&error];
+#endif
         if (!lib)
             NSLog(@"%@", error);
         check(lib && queue, "shader");

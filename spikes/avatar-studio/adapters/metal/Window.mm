@@ -641,27 +641,53 @@ struct PulseFrame {
 #ifdef AETHERIA_OPTIONAL_SKIN
     if (_skins.stage) {
         first = _motion.last < 0;
-        if (!desktop.audio.reading && !_skins.stage.mouth && !_motion.changed &&
+        if (!first && !_tap && !desktop.audio.reading && !_skins.stage.mouth && !_motion.changed &&
             _event.type == Input::none && ![_pointer hasPendingInput] &&
             _skins.stage.reduced == NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion &&
-            now < _skins.stage.nextFrame) return;
+            now < _skins.stage.nextFrame) {
+            // Keep pointer hit testing responsive while the stage holds a frame.
+            double wait = min(1./15, _skins.stage.nextFrame - now);
+            if (wait > 1./60) _timer.fireDate = [NSDate dateWithTimeIntervalSinceNow:wait];
+            return;
+        }
     }
 #endif
     double t = first ? 0 : now - _origin;
 #ifdef NATIVE_DESKTOP
-    // Coalesce only neutral micro-motion submissions. Keep sampling input,
-    // blinks, all tracks and leases at the original rate. Swing still uses
+    // Coalesce only neutral micro-motion submissions. Swing still uses
     // the elapsed time and its own fixed 120 Hz integration step.
     // A skipped tick neither publishes nor consumes input. Query the active
     // Space only on ticks that can actually advance the renderer.
-    const auto &stage = _motion.stage;
-    if (!desktop.audio.reading && !_tap && ![_pointer hasPendingInput] && stage.index && !_invitation && !_motion.changed && !_motion.waveRequested &&
-        _event.type == Input::none && _motion.attention.phase == Attention::idle &&
-        !_motion.shown.touch && !_motion.shown.blink && !_motion.shown.face &&
+    auto &stage = _motion.stage;
+    bool poseOnly = !r->pool.file;
+#ifdef AETHERIA_OPTIONAL_SKIN
+    poseOnly = poseOnly && !_skins.stage;
+#endif
+    bool standing = stage.index && stage.stride < 0 && stage.arm < 0 && stage.page < 0 &&
+        stage.workReply < 0 && stage.feedbackAt < 0 && stage.blendAt < 0 &&
+        stage.salute.tick < 0 && t < stage.nextWalk;
+    if (!first && !_hiddenAt && (poseOnly || standing) && !desktop.audio.reading &&
+        !_tap && ![_pointer hasPendingInput] && !_invitation && !_motion.changed &&
+        !_motion.waveRequested && _motion.invite == -1 && _event.type == Input::none &&
+        _motion.attention.phase == Attention::idle && !_motion.shown.touch && !_motion.shown.face &&
         !_motion.shown.open && _motion.shown.walk < 0 && _motion.shown.book < 0 &&
-        _motion.shown.wave < 0 && stage.workReply < 0 && t < stage.nextWalk &&
-        t < stage.blinkAt && (!_motion.active || [_motion.packet[@"phase"] isEqual:@"idle"]) &&
-        t - _motion.last < .075) return;
+        _motion.shown.wave < 0 && (!_motion.active || ([_motion.packet[@"phase"] isEqual:@"idle"] &&
+                                                     _motion.expiry() > wall()))) {
+        double due = _motion.last + (poseOnly ? .32 : .4);
+        if (standing) {
+            // Wake for the start and end of the blink even across a long hold.
+            double blink = stage.blinkAt;
+            if (_motion.last >= blink) blink = min(blink + .22, _motion.last + 1./30);
+            due = min({due, blink, stage.nextWalk});
+        }
+        if (t < due) {
+            double wait = min(.05, due-t);
+            if (standing) stage.swing.heldUntil = t + .1;
+            if (!_motion.active && wait > 1./60)
+                _timer.fireDate = [NSDate dateWithTimeIntervalSinceNow:wait];
+            return;
+        }
+    }
 #endif
     if (![self visible]) {
         if (r->pool.file) {
@@ -1331,6 +1357,9 @@ struct PulseFrame {
     _skins.basePath = _file;
 #endif
     [_skins install:desktop.menu];
+#ifdef AETHERIA_H_CANDIDATE
+    if (_skins.deferredBase) return;
+#endif
 #endif
     if (!_file) return;
 #endif

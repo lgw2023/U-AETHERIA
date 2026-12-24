@@ -37,6 +37,19 @@ class NativeArtAudit(unittest.TestCase):
         mock.start()
         self.addCleanup(mock.stop)
 
+        compiler = patch.object(self.release, "compile_library", side_effect=lambda name, src: b"MTLB"+src)
+        compiler.start()
+        self.addCleanup(compiler.stop)
+        self.install_shaders()
+
+    def install_shaders(self, appearance=None):
+        res = self.icon.parent
+        for name, data in self.release.shaders(appearance).items():
+            (res/name).write_bytes(data)
+            (res/(name+"lib")).write_bytes(self.release.compile_library(name, data))
+        (res/"build.json").write_text(json.dumps(dict(icon_sha256=self.digest, appearance=appearance,
+                                                       metallib_sha256=self.release.library_hashes(appearance))))
+
     def test_only_generated_icon(self):
         self.assertIn("Contents/MacOS/Aetheria", self.release.audit(self.app, self.digest))
         self.icon.write_bytes(b"icns-changed")
@@ -47,8 +60,6 @@ class NativeArtAudit(unittest.TestCase):
             self.release.audit(self.app, self.digest)
 
     def test_copied_app_uses_original_icon_digest(self):
-        manifest = self.icon.with_name("build.json")
-        manifest.write_text(json.dumps({"icon_sha256": self.digest}))
         self.release.audit(self.app)
         self.icon.write_bytes(b"icns-changed")
         with self.assertRaisesRegex(ValueError, "icon"):
@@ -77,9 +88,7 @@ class NativeArtAudit(unittest.TestCase):
 
     def test_companion_shader_inventory(self):
         res = self.icon.parent
-        (res/"build.json").write_text(json.dumps({"icon_sha256": self.digest, "appearance": "qiguang-companion"}))
-        for name, data in self.release.shaders("qiguang-companion").items():
-            (res/name).write_bytes(data)
+        self.install_shaders("qiguang-companion")
         self.release.audit(self.app)
         for name in ("Body.metal", "extra.metal"):
             path = res/name
@@ -91,5 +100,27 @@ class NativeArtAudit(unittest.TestCase):
             if original:
                 path.write_bytes(original)
         (res/"Turn.metal").unlink()
-        with self.assertRaisesRegex(ValueError, "missing companion"):
+        with self.assertRaisesRegex(ValueError, "missing shaders"):
             self.release.audit(self.app)
+
+    def test_metallib_cannot_authorize_itself(self):
+        res = self.icon.parent
+        for appearance in (None, "qiguang-h01", "qiguang-companion"):
+            self.install_shaders(appearance)
+            self.release.audit(self.app)
+            binary = res/"Audit.metallib"
+            for name in ("extra.metallib", "renamed.dat", "Audit.metallib"):
+                path = res/name
+                path.write_bytes(b"MTLBchanged")
+                with self.assertRaisesRegex(ValueError, "unexpected Metal library"):
+                    self.release.audit(self.app)
+                path.unlink()
+            with self.assertRaisesRegex(ValueError, "missing shaders"):
+                self.release.audit(self.app)
+            binary.write_bytes(b"MTLBchanged")
+            record = res/"build.json"
+            manifest = json.loads(record.read_text())
+            manifest["metallib_sha256"][binary.name] = sha256(binary.read_bytes()).hexdigest()
+            record.write_text(json.dumps(manifest))
+            with self.assertRaisesRegex(ValueError, "inventory"):
+                self.release.audit(self.app)

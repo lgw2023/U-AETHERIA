@@ -14,6 +14,27 @@ func snapshot(_ file: URL, _ cap: Int) throws -> Data {
     var info = stat()
     try require(fstat(fd, &info) == 0 && info.st_mode & S_IFMT == S_IFREG &&
                 info.st_size > 0 && info.st_size <= cap, "invalid file type or size")
+    #if NATIVE_LIBRARIES
+    // A file-backed mapping of a mutable sibling would invalidate verification.
+    // Use a private copy whose pages are returned on release, even if the
+    // allocator caches large FileHandle buffers under memory pressure.
+    let size = Int(info.st_size)
+    if size >= 256 * 1024 {
+        guard let address = mmap(nil, size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0),
+              address != MAP_FAILED else { throw Failure("snapshot allocation") }
+        var offset = 0, extra: UInt8 = 0
+        while offset < size {
+            let n = read(fd, address.advanced(by: offset), size - offset)
+            if n < 0 && errno == EINTR { continue }
+            guard n > 0 else { munmap(address, size); throw Failure("short snapshot") }
+            offset += n
+        }
+        var n: Int
+        repeat { n = read(fd, &extra, 1) } while n < 0 && errno == EINTR
+        guard n == 0 else { munmap(address, size); throw Failure("snapshot length") }
+        return Data(bytesNoCopy: address, count: size, deallocator: .unmap)
+    }
+    #endif
     let bytes = try handle.read(upToCount: cap+1) ?? Data()
     try require(bytes.count == info.st_size, "snapshot length")
     return bytes

@@ -70,6 +70,7 @@ def build(args):
     for shader in release.shaders(appearance):
         if shader != "Audit.metal":
             shutil.copyfile(native/shader, res/shader)
+            shutil.copyfile(native/(shader+"lib"), res/(shader+"lib"))
     png = Path(release.output("pkg-config", "--variable=prefix", "libpng"))
     shutil.copyfile(png/"LICENSE", res/"libpng-LICENSE")
     shutil.copyfile(work/"c03.pub", res/"Avatar.p256")
@@ -85,7 +86,8 @@ def build(args):
     info.write_bytes(plistlib.dumps(values))
     record = res/"build.json"
     manifest = json.loads(record.read_text())
-    manifest.update(appearance=appearance, appearance_version="1.0", anchors=pins,
+    manifest.update(metallib_sha256=release.library_hashes(appearance),
+                    appearance=appearance, appearance_version="1.0", anchors=pins,
                     libpng=release.output("pkg-config", "--modversion", "libpng"))
     record.write_text(json.dumps(manifest, indent=2)+"\n")
     release.sign(app)

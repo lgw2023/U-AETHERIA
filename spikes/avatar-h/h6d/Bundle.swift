@@ -67,8 +67,12 @@ final class TurnPass {
     let gpu = stage.queue.device
     gain = Float(art.gain)
     let folder = Bundle.main.resourceURL ?? Bundle.main.executableURL!.deletingLastPathComponent()
+    #if NATIVE_LIBRARIES
+    let lib = try nativeLibrary(gpu,folder.appendingPathComponent("Turn.metal"))
+    #else
     let source = try String(contentsOf:folder.appendingPathComponent("Turn.metal"),encoding:.utf8)
     let lib = try gpu.makeLibrary(source:source,options:nil)
+    #endif
     func pipeline(_ format: MTLPixelFormat) throws -> MTLRenderPipelineState {
       let desc = MTLRenderPipelineDescriptor()
       desc.vertexFunction = lib.makeFunction(name:"turnVertex")
@@ -79,7 +83,11 @@ final class TurnPass {
     display = try pipeline(Renderer.format)
     proof = try pipeline(.rgba8Unorm)
     device = gpu
+    #if NATIVE_SCENES
+    streams = [art.mesh, art.table, coldStorage(art.colors)]
+    #else
     streams = [art.mesh, art.table, art.colors]
+    #endif
     caps = streams.map { Budget.aligned(gpu.heapBufferSizeAndAlign(
       length:$0.count,options:.storageModeShared).size) }
     let total = caps.reduce(Self.uniforms,+)

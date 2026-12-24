@@ -51,7 +51,11 @@ final class StageRenderer {
             else { throw Failure("composition surface") }
         try require(bytes+target.allocatedSize <= 24*MiB, "total texture budget")
         frame = target
+        #if NATIVE_LIBRARIES
+        let lib = try nativeLibrary(device,file)
+        #else
         let lib = try device.makeLibrary(source:String(contentsOf:file,encoding:.utf8),options:nil)
+        #endif
         var states = [String:MTLComputePipelineState]()
         for name in ["clearStage","over","expression","straight"] {
             guard let fn = lib.makeFunction(name:name) else { throw Failure(name) }

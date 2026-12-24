@@ -4,6 +4,7 @@
 
 @interface PerchView : NSView
 - (instancetype)initWithImages:(NSDictionary<NSString *, NSString *> *)images;
+- (instancetype)initWithImages:(NSDictionary<NSString *, NSString *> *)images displayScale:(CGFloat)scale;
 @property(nonatomic, readonly) BOOL dualPose;
 @property(nonatomic, readonly) NSUInteger slotCount;
 - (BOOL)hasSlot:(DockExpressionState)state resting:(BOOL)resting;

@@ -11,8 +11,10 @@ from hashlib import sha256
 from pathlib import Path
 
 if __package__:
+    from .metallib import compile_library
     from .runtime import HERE, ROOT, excluded, install
 else:
+    from metallib import compile_library
     from runtime import HERE, ROOT, excluded, install
 
 VERSION = "0.9.0"
@@ -64,6 +66,11 @@ def shaders(appearance=None):
     return result
 
 
+def library_hashes(appearance=None):
+    return {name+"lib": sha256(compile_library(name, data)).hexdigest()
+            for name, data in sorted(shaders(appearance).items())}
+
+
 def audit(app, icon_sha256=None):
     # H01 copies the signed default app and preserves its build manifest.
     resources = app/"Contents/Resources"
@@ -72,6 +79,9 @@ def audit(app, icon_sha256=None):
     if icon_sha256 is None:
         icon_sha256 = manifest["icon_sha256"]
     expected = shaders(manifest.get("appearance"))
+    pins = library_hashes(manifest.get("appearance"))
+    if manifest.get("metallib_sha256") != pins:
+        raise ValueError("incorrect Metal library inventory")
     icon = app/ICON
     if icon.is_symlink() or not icon.is_file() or sha256(icon.read_bytes()).hexdigest() != icon_sha256:
         raise ValueError("missing or changed application icon")
@@ -86,6 +96,9 @@ def audit(app, icon_sha256=None):
         if name != ICON and (name.lower().endswith(ART_SUFFIXES) or data.startswith(ART_HEADERS)
                              or (data.startswith(b"RIFF") and data[8:12] == b"WEBP")):
             raise ValueError("unexpected artwork or archive: "+name)
+        if path.suffix.lower() == ".metallib" or data.startswith(b"MTLB"):
+            if path.parent != resources or pins.pop(path.name, None) != sha256(data).hexdigest():
+                raise ValueError("unexpected Metal library: "+name)
         if path.suffix.lower() == ".metal":
             if path.parent != resources or expected.pop(path.name, None) != data:
                 raise ValueError("unexpected shader: "+name)
@@ -101,8 +114,8 @@ def audit(app, icon_sha256=None):
                         not dep.startswith(("/System/Library/", "/usr/lib/", "@rpath/", "@loader_path/", "@executable_path/"))):
                     raise ValueError((name, dep))
             native[name] = libraries
-    if manifest.get("appearance") == "qiguang-companion" and expected:
-        raise ValueError("missing companion shaders")
+    if expected or pins:
+        raise ValueError("missing shaders: "+", ".join(sorted([*expected, *pins])))
     if "Contents/MacOS/Aetheria" not in native:
         raise ValueError("missing host")
     return native
@@ -166,7 +179,8 @@ def build(args):
     runtime = res/"Runtime"
     runtime.mkdir(parents=True)
     run("bash", HERE/"build.sh", mac, "-mmacosx-version-min=14.0")
-    (mac/"Audit.metal").rename(res/"Audit.metal")
+    for shader in ("Audit.metal", "Audit.metallib"):
+        (mac/shader).rename(res/shader)
     if key:
         (res/"Avatar.p256").write_bytes(key)
     icons = out/"App.iconset"
@@ -195,7 +209,8 @@ def build(args):
     (res/"PrivacyInfo.xcprivacy").write_bytes(plistlib.dumps(privacy))
     sbom = install(runtime, args.python.resolve(), args.cache.resolve())
     sources(runtime)
-    manifest = dict(commit=head, version=VERSION, runtime=sbom, icon_sha256=icon_sha256)
+    manifest = dict(commit=head, version=VERSION, runtime=sbom, icon_sha256=icon_sha256,
+                    metallib_sha256=library_hashes())
     (res/"build.json").write_text(json.dumps(manifest, indent=2))
     entitlements = out/"node.plist"
     entitlements.write_bytes(plistlib.dumps({"com.apple.security.cs.allow-jit": True}))
