@@ -14,6 +14,7 @@
 #endif
 #endif
 #import "DesktopGeometry.h"
+#import "DesktopAppearance.h"
 #import "Welcome.h"
 #import "Crash.h"
 #import "../pet/QuickChat.h"
@@ -151,8 +152,9 @@ void evidence(NSDictionary *body) {
     NSTimer *_tick;
     NSURL *_preferences, *_soundPreferences;
     NSMenu *_sounds;
-    NSMenu *_sizes;
-    NSInteger _step;
+    NSMenu *_sizes, *_opacities;
+    NSMenuItem *_lockPosition;
+    DesktopAppearance _appearance;
     __weak NSPanel *_panel;
     NSPanel *_badges;
     NSArray<NSMenuItem *> *_commands;
@@ -367,17 +369,7 @@ void evidence(NSDictionary *body) {
 }
 - (void)quit:(id)sender { [NSApp terminate:nil]; }
 #include "Badges.inc"
-- (CGFloat)zoom { return .75 + .25*_step; }
-- (void)chooseZoom:(NSMenuItem *)sender { [self stepZoom:sender.tag-_step]; }
-- (void)stepZoom:(NSInteger)direction {
-    NSInteger next = MAX(0,MIN(3,_step+direction));
-    if (next == _step) return;
-    [_sizes itemAtIndex:_step].state = NSControlStateValueOff;
-    _step = next;
-    [_sizes itemAtIndex:_step].state = NSControlStateValueOn;
-    self.resizePet(self.zoom);
-    [@{@"zoomStep":@(_step)} writeToURL:_preferences error:nil];
-}
+#include "Appearance.inc"
 - (void)start:(NSPanel *)panel {
     NSString *ui = [_root stringByAppendingPathComponent:@"Desktop"];
     socketPath = [_root stringByAppendingPathComponent:@"host.sock"];
@@ -390,23 +382,14 @@ void evidence(NSDictionary *body) {
     }
     [NSFileManager.defaultManager createDirectoryAtPath:ui withIntermediateDirectories:YES attributes:nil error:nil];
     _preferences = [NSURL fileURLWithPath:[ui stringByAppendingPathComponent:@"appearance.plist"]];
-    id saved = [NSDictionary dictionaryWithContentsOfURL:_preferences error:nil][@"zoomStep"];
-    _step = [@[@0,@1,@2,@3] containsObject:saved ?: @""] ? [saved integerValue] : 1;
-    _sizes = [NSMenu new];
-    for (NSString *title in @[@"0.75×",@"1.0×",@"1.25×",@"1.5×"]) {
-        NSMenuItem *size = [_sizes addItemWithTitle:title action:@selector(chooseZoom:) keyEquivalent:@""];
-        size.tag = _sizes.numberOfItems-1;
-        size.target = self;
-        if (size.tag == _step) size.state = NSControlStateValueOn;
-    }
-    [_menu insertItemWithTitle:@"桌宠大小" action:nil keyEquivalent:@"" atIndex:1].submenu = _sizes;
     if (_bundled && _stageRoot && MTLCreateSystemDefaultDevice()) {
         _stages = [NSMenu new];
-        [_menu insertItemWithTitle:@"更换外观（聊天对象不变）" action:nil keyEquivalent:@"" atIndex:2].submenu = _stages;
+        [_menu insertItemWithTitle:@"更换外观（聊天对象不变）" action:nil keyEquivalent:@"" atIndex:1].submenu = _stages;
         [self refreshStages];
     }
     [self installSoundMenu:ui];
     [self installBadges:panel];
+    [self installAppearance];
     _item = [NSStatusBar.systemStatusBar statusItemWithLength:NSSquareStatusItemLength];
     _item.button.image = [NSImage imageWithSystemSymbolName:@"fish.fill" accessibilityDescription:@"U-AETHERIA"];
     if (!_item.button.image) _item.button.title = @"U";
@@ -514,10 +497,26 @@ void evidence(NSDictionary *body) {
 #ifdef AETHERIA_SIDE_DOCK
         [env[@"NATIVE_EXERCISE"] isEqual:@"dock"] ||
 #endif
-        [@[@"invite", @"undrawn", @"desktop", @"audio"] containsObject:env[@"NATIVE_EXERCISE"] ?: @""])
+        [@[@"invite", @"undrawn", @"desktop", @"audio", @"appearance"] containsObject:env[@"NATIVE_EXERCISE"] ?: @""])
         _host.arguments = @[@"-B",@"-S",@"-E",@"-m",@"aetheria_m0",@"--state",_root,@"start",
                             @"--adapter",@"mock",@"--fixture-faults",@"--proactive-test-interval",@"10"];
 #endif
+    NSFileManager *fs = NSFileManager.defaultManager;
+    NSString *helper = [NSBundle.mainBundle.bundlePath stringByAppendingPathComponent:@"Contents/Helpers/IdleState"];
+    if (!_bundled) {
+        helper = env[@"AETHERIA_IDLE_HELPER"];
+        if (!helper.length || ![fs isExecutableFileAtPath:helper])
+            helper = [NSBundle.mainBundle.executablePath.stringByDeletingLastPathComponent
+                      stringByAppendingPathComponent:@"IdleState"];
+    }
+    BOOL directory = NO;
+    if ([fs fileExistsAtPath:helper isDirectory:&directory] && !directory && [fs isExecutableFileAtPath:helper]) {
+        _host.arguments = [_host.arguments arrayByAddingObjectsFromArray:@[@"--idle-helper",helper]];
+#ifdef PET_INSTRUMENTATION
+        if (!_bundled && [env[@"NATIVE_EXERCISE"] isEqual:@"appearance"])
+            _host.arguments = [_host.arguments arrayByAddingObject:@"--synthetic-idle"];
+#endif
+    }
     NSMutableDictionary *child = [NSMutableDictionary new];
     for (NSString *key in @[@"HOME",@"TMPDIR",@"USER",@"LANG",@"AETHERIA_UNIFIED_GATEWAY",
             @"AETHERIA_SCHEMA_PIPELINE",@"AETHERIA_SCHEMA_V2",@"AETHERIA_EMOTION_PROJECTION",@"AETHERIA_PROACTIVE_HINTS"])

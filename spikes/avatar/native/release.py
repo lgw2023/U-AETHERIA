@@ -37,6 +37,7 @@ def sign(path, *options):
 
 # The standalone build generates its only bundled artwork from Icon.m.
 ICON = "Contents/Resources/App.icns"
+IDLE = "Contents/Helpers/IdleState"
 ART_SUFFIXES = (".avatar", ".png", ".jpg", ".jpeg", ".gif", ".webp", ".heic", ".avif",
                 ".bmp", ".tiff", ".tif", ".svg", ".icns", ".ico", ".car", ".psd", ".zip",
                 ".moc3", ".model3.json", ".motion3.json", ".exp3.json", ".mp4", ".mov", ".bin")
@@ -118,6 +119,8 @@ def audit(app, icon_sha256=None):
         raise ValueError("missing shaders: "+", ".join(sorted([*expected, *pins])))
     if "Contents/MacOS/Aetheria" not in native:
         raise ValueError("missing host")
+    if IDLE not in native or not os.access(app/IDLE, os.X_OK):
+        raise ValueError("missing idle helper")
     return native
 
 
@@ -179,6 +182,10 @@ def build(args):
     runtime = res/"Runtime"
     runtime.mkdir(parents=True)
     run("bash", HERE/"build.sh", mac, "-mmacosx-version-min=14.0")
+    (app/IDLE).parent.mkdir()
+    run("xcrun", "clang", "-O2", "-fobjc-arc", "-DAETHERIA_IDLE_ONLY", "-mmacosx-version-min=14.0",
+        "-framework", "AppKit", "-framework", "ApplicationServices", "-framework", "Security",
+        ROOT/"spikes/perception/Provider.m", "-o", app/IDLE)
     for shader in ("Audit.metal", "Audit.metallib"):
         (mac/shader).rename(res/shader)
     if key:

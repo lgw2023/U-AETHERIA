@@ -242,9 +242,16 @@ struct PointerSample {
         } else if (e.type == Input::release) {
             if (!_captured) continue;
             _captured = NO;
+#ifdef NATIVE_DESKTOP
+            if (_moving && !_controls.positionLocked) [_controls petMoved];
+            _moving = NO;
+#endif
         } else if (e.type == Input::move) {
             if (sample->dragging != !!_captured) continue;
             if (_menuName && _captured) {
+#ifdef NATIVE_DESKTOP
+                if (_controls.positionLocked) { _moving = NO; continue; }
+#endif
                 [self movePanel:sample->screen];
                 if (!_moving) continue;
                 e.x = clamp(2*(sample->screen.x - _anchor.x - CGRectGetMinX(_image)) / CGRectGetWidth(_image)-1, -1., 1.);

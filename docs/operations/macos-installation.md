@@ -175,3 +175,16 @@ bash spikes/avatar/native/voice_cloud_probe.sh --suite "$TMPDIR/cloud-suite" --p
 套件指标包含请求→WS open、请求→首个非空 PCM 分片 TTFB、首/末分片、`response.audio.done`、`response.done`、`session.finished` 与播放/图关闭时间、完整 done/归一状态、分片数/大小/字节频数表（仅数字）/到达间隔分布、PCM 时长/峰值/RMS/削波/静音尾、viseme 分布、接收事件名顺序与 `unknown_event_count`、是否回落；normal 通过要求 `response.done` 成功且实播帧与收到的 PCM 一致。`stop`/`replace` 记录触发时实际非零开口/已播/已收/分片数，并分别记录主线程调用耗时、stop 开始至同步零回调延迟、旧 streaming 未 done 断言、旧水位/旧 pose 独立校验、旧渲染静音/口型归零，以及从取消到真实 `NSURLSession` task `didComplete`/session invalidated 客户端回调与离线图停止的独立毫秒数（不以调用耗时代替回调，也不代表服务器确认或物理设备停止）。故障注入方法只在 `AETHERIA_VOICE_PROBE` 编译的探针中存在，产品与普通测试构建不包含；回落指标记录触发时实际开口/已播/已收与未 done 状态、失败到回落时点、未播丢弃帧/毫秒、本机前缀跳过帧/毫秒（`skip==played`）、本地 nonzero 样本/已消费帧及真实渲染输出在回落窗口内的峰值、最大相邻采样跳变、缓冲 RMS 跳变、最长静音段、有声间隔、回落前末样本/本地首样本与边界跳变，均为客观证据，不宣称衔接无缝或无声学突变，若实测发现明显爆音或重复需修正后本地回归。真实云、真麦 TCC 与物理扬声器/硬件缓冲区仍由主控在外部环境复验，自动化测试只覆盖本地 mock、离线图与探针编译。
 
 真实云端、真实麦克风 TCC 授权与物理扬声器听感均不在自动测试中执行，由主控在具备网络与登录会话的外部环境复验并记录未验项。
+
+### 桌宠外观与本机空闲陪伴
+
+菜单栏小鱼和桌宠右键菜单共用大小、不透明度和位置设置。看不清桌宠时，从小鱼选择「恢复 100% 不透明度」。锁定位置后仍可点击、滚轮缩放、拖入文件或用菜单换屏。「移至下一显示器」保留相对位置，单屏时置灰。拔掉外接屏会临时回到主屏。「恢复默认位置与外观显示」清除站位，恢复主屏右下角、1.0×、完全不透明并解除锁定。
+
+「主动陪伴设置…」中的情境陪伴默认关闭。开启主动陪伴后可单独授权 1、4 或 8 小时。已有较短采集授权时沿用较早的到期时间。仅在本机判断空闲状态，可随时暂停、撤销空闲采集或关闭情境模式。发布包在 `Contents/Helpers/IdleState` 内置仅限空闲状态的采集器。
+
+在仓外用全新目录验证，共用现有 C03 测试舞台。以下演练只合成窗口内事件和空闲输入。测试夹具由脚本单独编译，发布包不使用夹具。
+
+```sh
+bash spikes/avatar/native/build.sh "$OUT" -DPET_INSTRUMENTATION
+python3 -B spikes/avatar/native/verify_appearance.py "$OUT/Aetheria" "$C03" "$EVIDENCE"
+```

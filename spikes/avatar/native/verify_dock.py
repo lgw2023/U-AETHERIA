@@ -176,7 +176,8 @@ async def run(args):
             peak = samples[-1][2][j][2] / 2**20
             print(k, "max footprint MiB, lifetime peak MiB, single-core CPU %", high, peak, cpu)
             assert max(high, peak) <= 500
-        assert combined_cpu < 1.5
+        assert max(s[2][0][0] for s in samples) <= 300 * 2**20
+        assert combined_cpu < 1.2
         await request(state, "stop")
         assert await asyncio.to_thread(app.wait, 15) == 0 and not (state / "host.sock").exists()
         for pid in pids:

@@ -33,6 +33,10 @@ class NativeArtAudit(unittest.TestCase):
         host = self.app / "Contents/MacOS/Aetheria"
         host.parent.mkdir()
         host.write_bytes(b"\xcf\xfa\xed\xfe")
+        self.idle = self.app / self.release.IDLE
+        self.idle.parent.mkdir()
+        self.idle.write_bytes(host.read_bytes())
+        self.idle.chmod(0o700)
         mock = patch.object(self.release, "output", return_value="fixture:")
         mock.start()
         self.addCleanup(mock.stop)
@@ -49,6 +53,15 @@ class NativeArtAudit(unittest.TestCase):
             (res/(name+"lib")).write_bytes(self.release.compile_library(name, data))
         (res/"build.json").write_text(json.dumps(dict(icon_sha256=self.digest, appearance=appearance,
                                                        metallib_sha256=self.release.library_hashes(appearance))))
+
+    def test_required_idle_helper(self):
+        self.assertIn(self.release.IDLE, self.release.audit(self.app))
+        self.idle.chmod(0o600)
+        with self.assertRaisesRegex(ValueError, "missing idle helper"):
+            self.release.audit(self.app)
+        self.idle.unlink()
+        with self.assertRaisesRegex(ValueError, "missing idle helper"):
+            self.release.audit(self.app)
 
     def test_only_generated_icon(self):
         self.assertIn("Contents/MacOS/Aetheria", self.release.audit(self.app, self.digest))

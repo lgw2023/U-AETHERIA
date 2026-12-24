@@ -160,21 +160,19 @@ struct PulseFrame {
     _busy = NO;
 }
 #ifdef NATIVE_DESKTOP
-- (void)fitDesktop:(CGFloat)zoom {
+- (void)fitDesktop:(PetLayout)layout {
     if (!_surface || !_engine) return;
-    NSScreen *screen = _window.screen;
-    if (![NSScreen.screens containsObject:screen]) screen = NSScreen.mainScreen;
-    if (!screen || NSIsEmptyRect(screen.visibleFrame)) return;
     auto &r = *_engine;
-    NSRect rect = desktopFrame(screen.visibleFrame,NSMakeSize(r.w,r.h),zoom,
-                               _window.visible ? _window.frame : NSZeroRect);
+    NSRect rect = [desktop frameForPixels:NSMakeSize(r.w,r.h) layout:layout];
+    if (NSIsEmptyRect(rect)) return;
     [self cancelPulse];
     ++_generation;
     _fractionX = 0;
     [_pointer invalidateGeometry];
     [CATransaction begin];
     [CATransaction setDisableActions:YES];
-    [_window setFrame:rect display:NO];
+    BOOL animate = layout == PetReset && _window.visible && !NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion;
+    [_window setFrame:rect display:NO animate:animate];
     NSSize bounds = _window.contentView.bounds.size;
     double scale = min(bounds.width / r.w, bounds.height / r.h);
     double width = r.w * scale, height = r.h * scale;
@@ -183,8 +181,9 @@ struct PulseFrame {
     [CATransaction commit];
     [desktop positionBadges];
 }
-- (void)screenChanged:(NSNotification *)note { [self fitDesktop:desktop.zoom]; }
-- (void)windowDidChangeBackingProperties:(NSNotification *)note { [self screenChanged:note]; }
+- (void)screenChanged:(NSNotification *)note { [self fitDesktop:PetRestore]; }
+// The drawable uses fixed asset pixels. A backing-scale change during a drag
+// must not invalidate the pending release or restore the previous screen.
 #endif
 - (void)open {
     _engine = make_shared<Renderer>();
@@ -226,7 +225,7 @@ struct PulseFrame {
     _surface.pixelFormat = MTLPixelFormatBGRA8Unorm;
     _surface.drawableSize = CGSizeMake(r.w, r.h);
 #ifdef NATIVE_DESKTOP
-    [self fitDesktop:desktop.zoom];
+    [self fitDesktop:_window.visible ? PetResize : PetRestore];
 #else
     if (_desktop) {
         NSRect area = NSScreen.mainScreen.visibleFrame;
@@ -545,7 +544,11 @@ struct PulseFrame {
                 r->pool.resident,p.face,p.salute,p.fin);
     }
 #endif
-    if (_desktop && p.travel) {
+    if (_desktop && p.travel
+#ifdef NATIVE_DESKTOP
+        && !desktop.positionLocked
+#endif
+    ) {
         [self cancelPulse];
         NSRect bounds = (_window.screen ?: NSScreen.mainScreen).visibleFrame;
         NSRect frame = _window.frame;
@@ -1205,7 +1208,11 @@ struct PulseFrame {
     }
 #ifdef NATIVE_DESKTOP
     desktop.health = ^NSDictionary *{
-        return @{@"frames":@(self->_seq), @"poolPeak":@(self->_engine ? self->_engine->pool.peak : 0),
+        return @{
+#ifdef PET_INSTRUMENTATION
+                 @"taps":@(self->_taps),
+#endif
+                 @"frames":@(self->_seq), @"poolPeak":@(self->_engine ? self->_engine->pool.peak : 0),
                  @"desktop":@([self transparentDesktop]), @"visible":@([self visible]),
                  @"pid":@(getpid()), @"updated":@(NSProcessInfo.processInfo.systemUptime * 1000)};
     };
@@ -1338,7 +1345,7 @@ struct PulseFrame {
         [self->_window orderFrontRegardless];
         [desktop positionBadges];
     };
-    desktop.resizePet = ^(CGFloat zoom){ [self fitDesktop:zoom]; };
+    desktop.layoutPet = ^(PetLayout layout){ [self fitDesktop:layout]; };
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(screenChanged:)
         name:NSApplicationDidChangeScreenParametersNotification object:nil];
     [desktop start:(NSPanel *)_window];

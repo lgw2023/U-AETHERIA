@@ -32,3 +32,23 @@ static inline NSRect desktopFrame(NSRect work, NSSize pixels, CGFloat zoom, NSRe
     }
     return {desktopOrigin(work,size,p,NO),size};
 }
+
+static inline NSPoint desktopAnchor(NSRect work, NSRect frame) {
+    CGFloat dx = work.size.width-frame.size.width, dy = work.size.height-frame.size.height;
+    NSPoint p = desktopOrigin(work,frame.size,frame.origin,NO);
+    return NSMakePoint(dx > 0 ? (p.x-NSMinX(work))/dx : 0,
+                       dy > 0 ? (p.y-NSMinY(work))/dy : 0);
+}
+
+static inline NSPoint desktopRestore(NSRect work, NSSize size, NSPoint anchor) {
+    NSPoint p = NSMakePoint(NSMinX(work)+anchor.x*(work.size.width-size.width),
+                            NSMinY(work)+anchor.y*(work.size.height-size.height));
+    return desktopOrigin(work,size,p,NO);
+}
+
+// Keep NSScreen order. A missing display never falls back to an arbitrary index.
+static inline NSNumber *desktopDisplay(NSArray<NSNumber *> *ids, NSNumber *main, NSNumber *current, BOOL next) {
+    NSUInteger i = current ? [ids indexOfObject:current] : NSNotFound;
+    if (i == NSNotFound) return main;
+    return next ? ids[(i+1)%ids.count] : ids[i];
+}

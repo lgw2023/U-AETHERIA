@@ -1,4 +1,5 @@
 // Compile only for local acceptance. No event monitor or desktop capture.
+#include "AppearanceExercise.inc"
 - (void)exercise:(NSPanel *)panel {
     config = @{@"probe":@YES};
     NSString *mode = NSProcessInfo.processInfo.environment[@"NATIVE_EXERCISE"];
@@ -6,6 +7,7 @@
     if ([mode isEqual:@"dock-live"]) [self exerciseLiveDock];
     if ([mode isEqual:@"dock"]) [self exerciseDock];
 #endif
+    if ([mode isEqual:@"appearance"] && !_bundled) [self exerciseAppearance:panel];
     if ([mode isEqual:@"switch"]) {
         NSString *first = _activeStage;
         __block NSString *second;
