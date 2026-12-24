@@ -188,3 +188,24 @@ bash spikes/avatar/native/voice_cloud_probe.sh --suite "$TMPDIR/cloud-suite" --p
 bash spikes/avatar/native/build.sh "$OUT" -DPET_INSTRUMENTATION
 python3 -B spikes/avatar/native/verify_appearance.py "$OUT/Aetheria" "$C03" "$EVIDENCE"
 ```
+
+### 数据体检与备份
+
+从小鱼或桌宠右键打开「数据体检与备份」。运行体检时可以继续聊天。结果只显示检查结论、数据库版本和计数。备份保存在新目录里，包含聊天、记忆、遗忘校验标记（如果存在）和经过筛选的外观、声音设置。请把它放在仅自己可访问的位置。不要把备份作为问题报告附件。
+
+「创建一致性备份…」只收录已提交的事务。数据库仍在使用 WAL 时，工具在私有工作区重建 WAL 索引。在检查点频繁切换、无法取得稳定副本时，请稍后重试。工具不复制凭据文件、服务路由、套接字、锁和缓存。发现可识别的密钥模式会停止导出。聊天正文仍可能包含个人机密。
+
+「校验已有备份归档…」在临时目录还原并核对文件、逐表摘要和业务数据，完成后删除临时副本。摘要用于发现损坏，无法证明归档来源。只打开可信备份。需要保留演练结果时，在应用的 `Contents/Resources/Runtime` 下执行下列命令，路径变量应为绝对路径，输出和恢复目录均须尚未创建。
+
+```sh
+./python/bin/python3.12 -B -S -E -m spikes.avatar.profile_backup health --state "$STATE"
+./python/bin/python3.12 -B -S -E -m spikes.avatar.profile_backup backup --state "$STATE" --output "$ARCHIVE"
+./python/bin/python3.12 -B -S -E -m spikes.avatar.profile_backup verify --archive "$ARCHIVE"
+./python/bin/python3.12 -B -S -E -m spikes.avatar.profile_backup restore --archive "$ARCHIVE" --target "$NEW_DIRECTORY"
+```
+
+恢复不会切换当前资料库。不要用旧备份替换现有资料或遗忘标记。
+
+### 栖光侧栏朗读
+
+在「声音」里开启「朗读回复」，侧栏会用本机语音朗读已成句的流式回复。生成中的内容可能随后被修订。静音、关闭朗读、按 ⌘.、开麦、收起侧栏或切换会话都会终止本轮朗读。快捷聊天仍在回复落库后整段朗读。声卡切换或系统休眠会结束当前音频，设备就绪后发起下一次朗读或按住说话即可。

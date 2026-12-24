@@ -152,6 +152,8 @@ void evidence(NSDictionary *body) {
     NSTimer *_tick;
     NSURL *_preferences, *_soundPreferences;
     NSMenu *_sounds;
+    NSAlert *_profileResult;
+    BOOL _profileBusy;
     NSMenu *_sizes, *_opacities;
     NSMenuItem *_lockPosition;
     DesktopAppearance _appearance;
@@ -370,6 +372,7 @@ void evidence(NSDictionary *body) {
 - (void)quit:(id)sender { [NSApp terminate:nil]; }
 #include "Badges.inc"
 #include "Appearance.inc"
+#include "ProfileMenu.inc"
 - (void)start:(NSPanel *)panel {
     NSString *ui = [_root stringByAppendingPathComponent:@"Desktop"];
     socketPath = [_root stringByAppendingPathComponent:@"host.sock"];
@@ -388,6 +391,7 @@ void evidence(NSDictionary *body) {
         [self refreshStages];
     }
     [self installSoundMenu:ui];
+    [self installProfileMenu];
     [self installBadges:panel];
     [self installAppearance];
     _item = [NSStatusBar.systemStatusBar statusItemWithLength:NSSquareStatusItemLength];

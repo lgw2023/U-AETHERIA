@@ -61,11 +61,11 @@ export AETHERIA_VOICE_MOCK_LOG="$out/requests.jsonl"
 
 xcrun clang++ -std=c++20 -O2 -Wall -Werror -fobjc-arc -mmacosx-version-min=14.0 \
     -DAETHERIA_VOICE_TESTING -DAETHERIA_VOICE_KEY_INJECTION \
-    -framework Foundation -framework AVFoundation -framework CoreAudio -framework Intents \
+    -framework AppKit -framework AVFoundation -framework CoreAudio -framework Intents \
     -framework Security VoiceTests.mm VoiceProvider.mm -o "$out/voice_tests"
 xcrun clang++ -std=c++20 -O2 -Wall -Werror -fobjc-arc -mmacosx-version-min=14.0 \
     -DAETHERIA_VOICE_TESTING \
-    -framework Foundation -framework AVFoundation -framework CoreAudio -framework Intents \
+    -framework AppKit -framework AVFoundation -framework CoreAudio -framework Intents \
     -framework Security -framework Speech VoiceInputTests.mm -o "$out/input_tests"
 
 status=0

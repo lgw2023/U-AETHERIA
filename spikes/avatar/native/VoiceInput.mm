@@ -1,4 +1,5 @@
 #import "VoiceInput.h"
+#include "AudioEvents.hpp"
 #include <atomic>
 #include <cmath>
 #include <memory>
@@ -73,6 +74,7 @@ static NSString *voiceSanitizedASRDomain(NSString *domain) {
     SFSpeechRecognizer *_recognizer;
     id _task;
     AVAudioEngine *_engine;
+    AudioEvents _events;
     std::shared_ptr<std::atomic<bool>> _captureGate;
     uint64_t _generation;
     BOOL _captureActive;
@@ -168,7 +170,7 @@ static NSString *voiceSanitizedASRDomain(NSString *domain) {
 }
 - (BOOL)startCaptureForRequest:(SFSpeechAudioBufferRecognitionRequest *)request error:(NSError **)error {
     @try {
-        AVAudioEngine *engine = [AVAudioEngine new];
+        AVAudioEngine *engine = _engine;
         AVAudioInputNode *input = engine.inputNode;
         AVAudioFormat *format = [input outputFormatForBus:0];
         if (!format || format.channelCount == 0 || !(format.sampleRate > 0)) {
@@ -200,7 +202,6 @@ static NSString *voiceSanitizedASRDomain(NSString *domain) {
             if (error) *error = startError;
             return NO;
         }
-        _engine = engine;
 #ifdef AETHERIA_VOICE_TESTING
         if (self.onCaptureStarted) self.onCaptureStarted();
 #endif
@@ -252,6 +253,7 @@ static NSString *voiceSanitizedASRDomain(NSString *domain) {
     _lastASRErrorDomain = @"none";
 #endif
     uint64_t generation = ++_generation;
+    [self endCaptureEvents];
     _pendingStart = NO;
     _lastError = VoiceInputErrorNone;
     if (![self hasRequiredUsageDescriptions]) {
@@ -293,6 +295,7 @@ static NSString *voiceSanitizedASRDomain(NSString *domain) {
     }
     _task = task;
     _testInputActive = YES;
+    [self watchCapture:generation];
     _state = VoiceInputStateListening;
     if (self.onCaptureStarted) self.onCaptureStarted();
     [self notifyState];
@@ -322,13 +325,35 @@ static NSString *voiceSanitizedASRDomain(NSString *domain) {
 - (BOOL)microphoneAvailable { return [self hasMicrophone]; }
 - (BOOL)onDeviceRecognitionSupported { return [self recognizerSupportsOnDevice]; }
 
+- (void)watchCapture:(uint64_t)generation {
+    __weak VoiceInputController *weak = self;
+    void (^interrupt)(BOOL) = ^(BOOL sleep) {
+        voiceOnMain(^{
+            VoiceInputController *voice = weak;
+            if (!voice || generation != voice->_generation ||
+                !(voice->_pendingStart || voice.isCapturing)) return;
+            if (sleep) [voice cancel];
+            else [voice failGeneration:generation error:VoiceInputErrorCaptureFailed];
+        });
+    };
+    _events.watchSleep(^{ interrupt(YES); });
+    if (_engine) _events.watchDevice(_engine, ^{ interrupt(NO); });
+}
+
+- (void)endCaptureEvents {
+    _events.clear();
+    if (!_captureActive) _engine = nil;
+}
+
 - (void)releaseResources {
+    [self endCaptureEvents];
     if (_captureGate) { _captureGate->store(false); _captureGate.reset(); }
     _pendingStart = NO;
     _testInputActive = NO;
     _testFirstBufferReported = NO;
     if (_captureActive) {
         [self stopCapture];
+        _engine = nil;
         _captureActive = NO;
     }
     id task = _task;
@@ -384,6 +409,7 @@ static NSString *voiceSanitizedASRDomain(NSString *domain) {
     // Failures must interrupt too. Preserve the absolute deadline through preflight.
     if (!requestAccess) [self gatePlayback];
     if (_pendingStart) {
+        [self endCaptureEvents];
         ++_generation;
         _pendingStart = NO;
         _state = VoiceInputStateIdle;
@@ -498,6 +524,8 @@ static NSString *voiceSanitizedASRDomain(NSString *domain) {
     if (generation != _generation) return;
     [self gatePlayback];
     if (generation != _generation) return;
+    _engine = [AVAudioEngine new];
+    [self watchCapture:generation];
     if (_inputProtectionDeadline - voiceMonoSeconds() > .0005) {
         _pendingStart = YES;
         _state = VoiceInputStateIdle;
@@ -588,6 +616,7 @@ static NSString *voiceSanitizedASRDomain(NSString *domain) {
         return;
     }
     if (_pendingStart) {
+        [self endCaptureEvents];
         ++_generation;
         _pendingStart = NO;
         _lastError = VoiceInputErrorNone;
@@ -605,9 +634,11 @@ static NSString *voiceSanitizedASRDomain(NSString *domain) {
     }
     if (_state != VoiceInputStateListening) return;
     uint64_t generation = _generation;
+    [self endCaptureEvents];
     if (_captureGate) _captureGate->store(false);
     if (_captureActive) {
         [self stopCapture];
+        _engine = nil;
         _captureActive = NO;
     }
     _testInputActive = NO;
@@ -633,6 +664,7 @@ static NSString *voiceSanitizedASRDomain(NSString *domain) {
         return;
     }
     if (_pendingStart) {
+        [self endCaptureEvents];
         ++_generation;
         _pendingStart = NO;
         _lastError = VoiceInputErrorNone;
@@ -684,6 +716,7 @@ static NSString *voiceSanitizedASRDomain(NSString *domain) {
 }
 
 - (void)dealloc {
+    _events.clear();
     if (_captureGate) _captureGate->store(false);
     if (_engine) {
         @try { [_engine.inputNode removeTapOnBus:0]; } @catch (NSException *) {}

@@ -42,7 +42,7 @@ app="$builddir/VoiceHost.app"
 mkdir -p "$app/Contents/MacOS"
 xcrun clang++ -std=c++20 -O2 -Wall -Werror -fobjc-arc -mmacosx-version-min=14.0 \
     -DAETHERIA_VOICE_TESTING -DAETHERIA_VOICE_KEY_INJECTION -DAETHERIA_VOICE_SPEAKER_TEST \
-    -framework Foundation -framework AVFoundation -framework CoreAudio -framework AudioToolbox -framework Intents \
+    -framework AppKit -framework AVFoundation -framework CoreAudio -framework AudioToolbox -framework Intents \
     -framework Security -framework Speech \
     VoiceHost.mm Audio.mm VoiceInput.mm VoiceProvider.mm -o "$app/Contents/MacOS/VoiceHost"
 python3 - "$app/Contents/Info.plist" <<'PY'

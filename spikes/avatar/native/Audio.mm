@@ -17,6 +17,8 @@
 #include <vector>
 
 #include "SpeechShape.hpp"
+#include "SpeechClause.hpp"
+#include "AudioEvents.hpp"
 
 namespace {
 template<typename T>
@@ -723,6 +725,8 @@ struct LinearPCMResampler {
 - (void)accept:(AVAudioPCMBuffer *)pcm generation:(uint64_t)generation;
 - (void)acceptLocal:(AVAudioPCMBuffer *)pcm generation:(uint64_t)generation;
 - (void)startLocalSynth:(uint64_t)generation;
+- (void)appendClauses:(NSArray<NSString *> *)clauses rate:(float)rate final:(BOOL)final;
+- (void)pumpClauses;
 - (void)providerFailed:(uint64_t)generation;
 - (void)cancelProvider;
 - (void)cancel;
@@ -748,6 +752,9 @@ struct LinearPCMResampler {
 
 @implementation AudioPlayback {
     AVAudioEngine *_graph;
+    AudioEvents _events;
+    NSMutableArray<NSString *> *_clauses;
+    BOOL _sealed, _producing;
     AVSpeechSynthesizer *_synth;
     id<AudioSpeechProvider> _provider;
     dispatch_source_t _timer;
@@ -802,11 +809,13 @@ struct LinearPCMResampler {
         already = _closed;
         if (!already) {
             _closed = YES;
+            _clauses = nil;
             ++_generation;
             _speechText = nil;
         }
     }
     if (already) return;
+    _events.clear();
     clock->invalidate();
     if (_timer) dispatch_source_cancel(_timer);
     [_graph stop];
@@ -880,6 +889,10 @@ struct LinearPCMResampler {
 }
 
 - (void)cancel {
+    @synchronized (self) {
+        [_clauses removeAllObjects];
+        _sealed = YES;
+    }
     if (![self usesPhysicalOutput]) {
         @synchronized (self) {
             if (_closed) return;
@@ -949,6 +962,15 @@ struct LinearPCMResampler {
         @synchronized (self) {
             if (_closed || clock->cancelled || clock->ended || generation != _generation) return;
             if (!pcm || !pcm.frameLength) {
+                if (_clauses) {
+                    // Retire this callback before letting a later append or
+                    // an already scheduled pump start the next utterance.
+                    ++_generation;
+                    _producing = NO;
+                    _speechText = nil;
+                    dispatch_async(worker, ^{ [self pumpClauses]; });
+                    return;
+                }
                 clock->ended = true;
                 return;
             }
@@ -1002,6 +1024,34 @@ struct LinearPCMResampler {
 }
 #endif
 
+- (void)appendClauses:(NSArray<NSString *> *)clauses rate:(float)rate final:(BOOL)final {
+    @synchronized (self) {
+        if (_closed || _sealed || clock->cancelled) return;
+        if (!_clauses) _clauses = [NSMutableArray array];
+        [_clauses addObjectsFromArray:clauses];
+        _speechRate = rate;
+        _sealed = final;
+    }
+    dispatch_async(worker, ^{ [self pumpClauses]; });
+}
+
+- (void)pumpClauses {
+    uint64_t generation;
+    @synchronized (self) {
+        if (_closed || clock->cancelled || _producing) return;
+        if (!_clauses.count) {
+            if (_sealed) clock->ended = true;
+            return;
+        }
+        _producing = YES;
+        _speechText = _clauses.firstObject;
+        [_clauses removeObjectAtIndex:0];
+        generation = ++_generation;
+    }
+    _progress = mach_absolute_time();
+    [self startLocalSynth:generation];
+}
+
 - (void)startLocalSynth:(uint64_t)generation {
     if (clock->cancelled || clock->ended) return;
     AVSpeechSynthesisVoice *voice = AudioEngine.chineseVoice;
@@ -1017,7 +1067,7 @@ struct LinearPCMResampler {
     AVSpeechUtterance *utterance = [AVSpeechUtterance speechUtteranceWithString:text];
     utterance.voice = voice;
     utterance.rate = rate;
-    _synth = [AVSpeechSynthesizer new];
+    if (!_synth) _synth = [AVSpeechSynthesizer new];
     __weak AudioPlayback *weak = self;
     [_synth writeUtterance:utterance toBufferCallback:^(AVAudioBuffer *buffer) {
         AudioPlayback *playback = weak;
@@ -1138,6 +1188,11 @@ struct LinearPCMResampler {
     return [graph.outputNode outputFormatForBus:0].channelCount ? graph : nil;
 }
 
+- (void)interrupted {
+    clock->invalidate();
+    dispatch_async(worker, ^{ [self close]; });
+}
+
 - (BOOL)startGraph {
     auto state = clock;
     BOOL physical = [self usesPhysicalOutput];
@@ -1187,6 +1242,8 @@ struct LinearPCMResampler {
                 std::clamp(hardwareMs / 1000.0, 0.0, .25) +
                 std::clamp(preQuantumMs / 1000.0, 0.0, .1), std::memory_order_release);
         }
+        __weak AudioPlayback *weak = self;
+        _events.watchDevice(_graph, ^{ [weak interrupted]; });
         state->permissionUntil = mach_absolute_time() + uint64_t(.04 * state->ticksPerSecond);
         return YES;
     } @catch (NSException *) {
@@ -1222,6 +1279,9 @@ struct LinearPCMResampler {
     }
     // Allow the last hardware quantum to drain. Abandon a stalled source.
     bool drained = clock->ended && clock->readableFrames() == 0;
+    @synchronized (self) {
+        if (_clauses && !_sealed && !_producing && !_clauses.count) return;
+    }
     if (now-_progress > (drained ? .08 : 15.) * clock->ticksPerSecond) [self close];
 }
 
@@ -1231,6 +1291,7 @@ struct LinearPCMResampler {
         self->_progress = mach_absolute_time();
         self->_timer = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, self->worker);
         __weak AudioPlayback *weak = self;
+        self->_events.watchSleep(^{ [weak interrupted]; });
         dispatch_source_set_event_handler(self->_timer, ^{ [weak tick]; });
         dispatch_source_set_timer(self->_timer, DISPATCH_TIME_NOW, 10*NSEC_PER_MSEC, NSEC_PER_MSEC);
         dispatch_resume(self->_timer);
@@ -1284,6 +1345,9 @@ struct LinearPCMResampler {
 
 @implementation AudioEngine {
     AudioPlayback *_current;
+    NSString *_streamTurn, *_streamPrefix;
+    SpeechClause _cursor;
+    BOOL _streamClosed, _streamStarted;
     NSTimeInterval _residualUntil;
 #ifdef AETHERIA_VOICE_SPEAKER_TEST
     uint32_t _speakerOutputDeviceID;
@@ -1326,6 +1390,11 @@ struct LinearPCMResampler {
 - (BOOL)reading { return _current && _current->clock->speech; }
 
 - (NSTimeInterval)stopWithResidualBudget {
+    if (_streamTurn) {
+        _streamClosed = YES;
+        _streamPrefix = nil;
+        _cursor = {};
+    }
     AudioPlayback *old = _current;
     _current = nil;
     BOOL speech = old && old->clock->speech;
@@ -1345,7 +1414,7 @@ struct LinearPCMResampler {
 - (void)setMuted:(BOOL)value { _muted = value; if (value) [self stop]; }
 - (void)setReadReplies:(BOOL)value {
     _readReplies = value;
-    if (!value && _current && _current->clock->speech) [self stop];
+    if (!value && (self.reading || (_streamTurn && !_streamClosed))) [self stop];
 }
 - (void)setFeedback:(BOOL)value {
     _feedback = value;
@@ -1409,8 +1478,46 @@ struct LinearPCMResampler {
 }
 
 - (void)playCue:(AudioCue)cue {
+    if (_streamTurn && !_streamClosed) return;
     AudioPlayback *item = [self prepare:NO];
     [item begin:^{ [item accept:chime(cue)]; [item accept:nil]; }];
+}
+
+- (void)streamReplyPrefix:(NSString *)prefix turn:(NSString *)turnKey final:(BOOL)final {
+    if (!turnKey.length || !_readReplies || _quiet || _muted || !_volume) return;
+    BOOL same = [_streamTurn isEqualToString:turnKey];
+    if (same && _streamClosed) return;
+    SpeechClause next = _cursor;
+    BOOL started = same && _streamStarted;
+    auto unchanged = [&](NSUInteger length) {
+        if (length > prefix.length || length > _streamPrefix.length) return false;
+        // Compare literal UTF-16 spans. Canonically equivalent NSStrings
+        // can have different lengths and therefore different cursor offsets.
+        return CFStringCompareWithOptions((__bridge CFStringRef)prefix,
+            (__bridge CFStringRef)(length == _streamPrefix.length ? _streamPrefix :
+                [_streamPrefix substringToIndex:length]), CFRangeMake(0,length), 0) == kCFCompareEqualTo;
+    };
+    if (!same || !unchanged(_streamPrefix.length)) {
+        // Rewriting only the unsent tail must not replay a spoken clause.
+        BOOL keep = started && unchanged(next.consumed);
+        if (!keep && _streamStarted && !_streamClosed) [self stop];
+        started = keep;
+        next = {};
+        if (keep) next.scanned = next.consumed = _cursor.consumed;
+    }
+    NSArray *clauses = next.take(prefix, final);
+    if (!started && clauses.count) {
+        AudioPlayback *item = [self prepare:YES];
+        if (!item) return;
+        [item begin:^{}];
+        started = YES;
+    }
+    _streamTurn = [turnKey copy];
+    _streamPrefix = final ? nil : [prefix copy];
+    _streamClosed = final;
+    _streamStarted = started;
+    _cursor = next;
+    if (started && (clauses.count || final)) [_current appendClauses:clauses rate:_rate final:final];
 }
 
 - (void)readReply:(NSString *)text {

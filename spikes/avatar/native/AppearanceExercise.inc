@@ -47,6 +47,7 @@
 
 - (void)exerciseAppearance:(NSPanel *)panel {
     __block NSInteger step = 0, taps = 0, hits = 0;
+    __block BOOL checked = NO;
     __block NSPoint origin;
     NSView *view = panel.contentView;
     void (^gesture)(BOOL) = ^(BOOL drag) {
@@ -67,6 +68,21 @@
     [NSTimer scheduledTimerWithTimeInterval:.3 repeats:YES block:^(NSTimer *timer) {
         if (!self->_companion.binding.count || !panel.visible || ![self.health()[@"frames"] integerValue]) return;
         NSMenu *menu = view.menu;
+        NSMenu *data = [menu itemWithTitle:@"数据体检与备份"].submenu;
+        NSCAssert(data.numberOfItems == 3 && [data itemAtIndex:2].action == @selector(profileAction:), @"data menu");
+        if (!checked) {
+            checked = YES;
+            [data performActionForItemAtIndex:0];
+            NSCAssert(self->_profileBusy, @"asynchronous health check");
+            return;
+        }
+        if (self->_profileBusy) return;
+        if (self->_profileResult) {
+            NSCAssert([self->_profileResult.messageText isEqual:@"资料库体检通过"] &&
+                      [self->_profileResult.informativeText containsString:@"活跃记忆 1"], @"profile report");
+            [self dismissProfileResult:nil];
+            fprintf(stderr,"PASS online health menu and redacted counts\n");
+        }
         NSMenu *opacity = self->_opacities;
         auto saved = DesktopAppearance::read([NSDictionary dictionaryWithContentsOfURL:self->_preferences error:nil]);
         if (!step && saved.hasSavedPlacement) {

@@ -133,7 +133,7 @@ def sources(runtime):
             shutil.copyfile(src, dest)
     avatar = runtime/"spikes/avatar"
     avatar.mkdir(parents=True)
-    for name in ("quick_chat.py", "workshop_link.py"):
+    for name in ("quick_chat.py", "workshop_link.py", "profile_backup.py"):
         shutil.copyfile(ROOT/"spikes/avatar"/name, avatar/name)
 
 
@@ -227,7 +227,7 @@ def build(args):
             sign(binary, *(["--entitlements", entitlements] if binary == runtime/"node" and IDENTITY else []))
     # Exercise the relocated, isolated interpreter and all live text exports.
     subprocess.run([runtime/"python/bin/python3.12", "-B", "-E", "-S", "-c",
-                    "import aetheria_m0.__main__, spikes.avatar.quick_chat, ssl, sqlite3"], cwd=runtime, check=True)
+                    "import aetheria_m0.__main__, spikes.avatar.quick_chat, spikes.avatar.profile_backup, ssl, sqlite3"], cwd=runtime, check=True)
     subprocess.run([runtime/"node", "--input-type=module", "-e", """
         import { publicPackage } from "./aetheria_m0/dsh_packages.mjs"
         const cli = process.cwd()+"/node_modules/@deepseek-ai/dsh/lib/bin.js"

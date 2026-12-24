@@ -3,6 +3,14 @@
 - (void)exerciseLiveDock {
     verifyDockRoutes();
     __block int step = 0;
+    __block NSUInteger speech = 0;
+    __block BOOL spoke = NO;
+    AudioPose poseCallback = self.audio.onPose;
+    __weak AudioEngine *audio = self.audio;
+    self.audio.onPose = ^(double seconds, float open) {
+        if (poseCallback) poseCallback(seconds, open);
+        if (open && audio.viseme) spoke = YES;
+    };
     __block double began = 0;
     __block BOOL glint = NO;
     [NSTimer scheduledTimerWithTimeInterval:.08 repeats:YES block:^(NSTimer *timer) {
@@ -45,16 +53,27 @@
         }
         case 4:
             if (edge < 10 || edge > 12) return;
+            self.audio.readReplies = YES;
+            speech = self.audio.speechRevision;
+            spoke = NO;
             send(@"我喜欢茉莉花茶");
             break;
         case 5:
-            if (!standing || ![row.text isEqual:@"收到"] || !chat.streaming) return;
-            fprintf(stderr,"PASS stripped prefix\n");
+            if (!standing || ![row.text isEqual:@"收到。"] || !chat.streaming || !spoke) return;
+            self.audio.onPose = poseCallback;
+            NSCAssert(self.audio.speechRevision == speech+1, @"first clause before commit");
+            [self->_sounds performActionForItemAtIndex:0];
+            [self->_sounds performActionForItemAtIndex:0];
+            NSCAssert(!self.audio.muted && !self.audio.reading && !self.audio.viseme && !self.mouthOpen,
+                      @"mute closes the streaming turn");
+            fprintf(stderr,"PASS stripped prefix, first clause before final, mute and unmute\n");
             break;
         case 6:
             if (chat.streaming || !standing || [scene[@"face"] integerValue] != 3 ||
                 view.expression != DockExpressionHappy) return;
-            NSCAssert([row.text isEqual:@"收到啦"] && [view.projectedMood isEqual:@(DockExpressionHappy)]
+            NSCAssert(!self.audio.reading && self.audio.speechRevision == speech+2, @"late final silent");
+            self.audio.readReplies = NO;
+            NSCAssert([row.text isEqual:@"收到。明白啦"] && [view.projectedMood isEqual:@(DockExpressionHappy)]
                 && [[view valueForKey:@"tone"] isEqual:@(DockExpressionHappy)], @"projection and aura");
             fprintf(stderr,"PASS gait stop and warm_laugh\n");
             ((NSSegmentedControl *)[chat valueForKey:@"mode"]).selectedSegment = 1;

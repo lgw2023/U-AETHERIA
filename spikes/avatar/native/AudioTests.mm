@@ -378,8 +378,88 @@ static void exercise() {
     assert(AudioSpeechKeychainDelete(boundAccount, &keyError));
 }
 
+static void clauses() {
+    SpeechClause c;
+    assert(!c.take(@"mock", NO).count);
+    assert([c.take(@"mock", YES) isEqual:@[@"mock"]]);
+    c = {};
+    assert(!c.take(@"价格 3.", NO).count);
+    assert(!c.take(@"价格 3.14...", NO).count);
+    NSArray *mixed = @[@"价格 3.14... 好的。”", @"Next.", @"明天见！"];
+    assert([c.take(@"价格 3.14... 好的。” Next. 明天见！尾巴", NO) isEqual:mixed]);
+    assert([c.take(@"价格 3.14... 好的。” Next. 明天见！尾巴", YES) isEqual:@[@"尾巴"]]);
+    c = {};
+    assert(!c.take(@"你好，今天天气", NO).count);
+    assert([c.take(@"你好，今天天气很好可以散步，稍后", NO) isEqual:@[@"你好，今天天气很好可以散步，"]]);
+    c = {};
+    assert(!c.take(@"！。好？", NO).count);
+    assert([c.take(@"！。好？好的；", NO) isEqual:@[@"！。好？好的；"]]);
+    assert(!c.take(@"！。好？好的；」  ", YES).count);
+    puts("PASS mixed prefix, decimals, ellipsis, soft break and unfinished mock");
+}
+
+static void streaming() {
+    FixtureEngine *audio = [FixtureEngine new];
+    audio.route = 1;
+    audio.readReplies = YES;
+    __block float mouth = 0;
+    audio.onPose = ^(double seconds, float value) { mouth = value; };
+    [audio streamReplyPrefix:@"mock" turn:@"a" final:NO];
+    assert(!audio.last && !audio.speechRevision);
+    [audio streamReplyPrefix:@"早上好。今天" turn:@"a" final:NO];
+    auto first = audio.last;
+    until(^BOOL{ return audio.viseme && mouth > 0; });
+    assert(audio.speechRevision == 1 && audio.reading);
+    until(^BOOL{ return !first->clock->readableFrames(); });
+    uint64_t frames = first->clock->playedFrames();
+    assert(frames && !first->clock->ended);
+    [audio streamReplyPrefix:@"早上好。今天好吗？" turn:@"a" final:NO];
+    [audio streamReplyPrefix:@"早上好。今天好吗？再见" turn:@"a" final:YES];
+    assert(audio.last == first && audio.speechRevision == 1);
+    until(^BOOL{ return !audio.reading; });
+    assert(first->clock->playedFrames() > frames && first->clock->ended);
+    assert(!mouth && !audio.viseme && audio.speechRevision == 2);
+    [audio streamReplyPrefix:@"你好。还有一句。再来。" turn:@"b" final:NO];
+    until(^BOOL{ return audio.viseme && mouth > 0; });
+    [audio stop];
+    [audio streamReplyPrefix:@"你好。还有一句。再来。晚到" turn:@"b" final:YES];
+    assert(!audio.reading && !mouth && !audio.viseme && audio.speechRevision == 4);
+    [audio streamReplyPrefix:@"正确。尾巴" turn:@"c" final:NO];
+    auto original = audio.last;
+    [audio streamReplyPrefix:@"正确。改写" turn:@"c" final:NO];
+    assert(audio.last == original);
+    [audio streamReplyPrefix:@"替换前文。" turn:@"c" final:YES];
+    assert(audio.last != original && original->clock->cancelled);
+    [audio stop];
+    for (NSString *key in @[@"route", @"sleep"]) {
+        [audio streamReplyPrefix:@"你好，世界。" turn:key final:NO];
+        until(^BOOL{ return audio.viseme && mouth > 0; });
+        auto graph = audio.last.offline;
+        [NSNotificationCenter.defaultCenter postNotificationName:AVAudioEngineConfigurationChangeNotification
+                                                          object:first.offline];
+        assert(audio.reading);
+        double start = audioMonoSeconds();
+        if ([key isEqual:@"route"])
+            [NSNotificationCenter.defaultCenter postNotificationName:AVAudioEngineConfigurationChangeNotification
+                                                              object:graph];
+        else
+            [NSWorkspace.sharedWorkspace.notificationCenter postNotificationName:NSWorkspaceWillSleepNotification
+                                                                            object:nil];
+        until(^BOOL{ return !audio.reading && !graph.running; });
+        double ms = (audioMonoSeconds()-start)*1000;
+        printf("output %s recovery %.3f ms\n",key.UTF8String,ms);
+        assert(ms < 50 && !mouth && !audio.viseme);
+    }
+    [audio readReply:@"恢复"];
+    until(^BOOL{ return audio.viseme && mouth > 0; });
+    [audio stop];
+    puts("PASS incremental playback, one graph, +1/+2, rewrite, cancellation and restart");
+}
+
 int main() {
     @autoreleasepool {
+        clauses();
+        streaming();
         curve();
         queue();
         fade();

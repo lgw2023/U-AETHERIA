@@ -4,7 +4,7 @@ cd "$(dirname "$0")"
 out=$(mktemp -d "${TMPDIR:-/tmp}/audio.XXXXXXXX")
 trap 'rm -rf "$out"' EXIT
 xcrun clang++ -std=c++20 -O2 -Wall -Werror -fobjc-arc -mmacosx-version-min=14.0 \
-    -framework Foundation -framework AVFoundation -framework CoreAudio -framework Intents \
+    -framework AppKit -framework AVFoundation -framework CoreAudio -framework Intents \
     -framework Security AudioTests.mm -o "$out/tests"
 status=0
 "$out/tests" > "$out/log" 2>&1 || status=$?
