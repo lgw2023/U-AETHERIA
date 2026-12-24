@@ -666,7 +666,17 @@ struct PulseFrame {
     bool standing = stage.index && stage.stride < 0 && stage.arm < 0 && stage.page < 0 &&
         stage.workReply < 0 && stage.feedbackAt < 0 && stage.blendAt < 0 &&
         stage.salute.tick < 0 && t < stage.nextWalk;
-    if (!first && !_hiddenAt && (poseOnly || standing) && !desktop.audio.reading &&
+    // Only coalesce a neutral float pose. The next input, speech sample,
+    // clip, nod or blink must continue on the normal presentation clock.
+    const auto &q = _motion.floating;
+    bool floatRest = q.rig && !q.hasInsets && !q.clip && q.nod < 0 &&
+        q.replyFace < 0 && q.blendAt < 0 && !_motion.shown.articulating &&
+        !_motion.shown.blink && (!q.reaction || t >= q.tap + 4) &&
+        t < q.blink - .116;
+#ifdef AETHERIA_SIDE_DOCK
+    floatRest = floatRest && _motion.dockAction == Event::normal && !_motion.dockClosing;
+#endif
+    if (!first && !_hiddenAt && (poseOnly || standing || floatRest) && !desktop.audio.reading &&
         !_tap && ![_pointer hasPendingInput] && !_invitation && !_motion.changed &&
         !_motion.waveRequested && _motion.invite == -1 && _event.type == Input::none &&
         _motion.attention.phase == Attention::idle && !_motion.shown.touch && !_motion.shown.face &&
@@ -674,6 +684,7 @@ struct PulseFrame {
         _motion.shown.wave < 0 && (!_motion.active || ([_motion.packet[@"phase"] isEqual:@"idle"] &&
                                                      _motion.expiry() > wall()))) {
         double due = _motion.last + (poseOnly ? .32 : .4);
+        if (floatRest) due = min(due, q.blink - .116);
         if (standing) {
             // Wake for the start and end of the blink even across a long hold.
             double blink = stage.blinkAt;
@@ -681,7 +692,7 @@ struct PulseFrame {
             due = min({due, blink, stage.nextWalk});
         }
         if (t < due) {
-            double wait = min(.05, due-t);
+            double wait = min(floatRest ? .08 : .05, due-t);
             if (standing) stage.swing.heldUntil = t + .1;
             if (!_motion.active && wait > 1./60)
                 _timer.fireDate = [NSDate dateWithTimeIntervalSinceNow:wait];

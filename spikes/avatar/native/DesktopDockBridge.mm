@@ -178,6 +178,9 @@ static DockMessage *message(NSString *text, BOOL user = NO) {
     };
     _panel.openTextService = _openTextService;
     [_panel present];
+    if ([NSProcessInfo.processInfo.environment[@"AETHERIA_Q_AUDIT"] isEqual:@"1"])
+        fprintf(stderr, "Q dock presented dual=%d slots=%lu\n", (int)_view.dualPose,
+                (unsigned long)_view.slotCount);
     _companion.dockPresent = ^BOOL(NSString *text, void (^complete)(NSString *)) {
         DesktopDockBridge *dock = weak;
         if (!dock.available || !dock.deliver) return NO;

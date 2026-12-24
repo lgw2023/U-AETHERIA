@@ -1,0 +1,6 @@
+interface:
+  display_name: "U-AETHERIA Q版角色全自动适配接入"
+  short_description: "参考一张 Q 版人物设计图，全自动生成 R 线签名角色包与侧栏立绘并接入 U-AETHERIA"
+  default_prompt: "参考这个 Q 版人物设计图，帮我将这个 Q 版图适配接入到本项目中"
+policy:
+  allow_implicit_invocation: true
