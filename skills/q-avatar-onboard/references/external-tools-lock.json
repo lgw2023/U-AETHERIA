@@ -1,0 +1,32 @@
+[
+  {
+    "url": "https://github.com/whiteboxlab/whitebox-live2d",
+    "commit": "f2bd32e2672a545585d38eefb4a640015a8bddd5",
+    "license": "MIT",
+    "purpose": "ECC registration and editable PSD"
+  },
+  {
+    "url": "https://github.com/mvrks-inc/image-to-live2d",
+    "commit": "6a9ce3780ba928a23b8ce045a6f6080ae877c7b4",
+    "license": "Apache-2.0",
+    "purpose": "C++17 skin underpaint"
+  },
+  {
+    "url": "https://github.com/zeikar/iki",
+    "commit": "1868b86e7937707c4daf24e3e67ca1295ef4e730",
+    "license": "MIT",
+    "purpose": "eye registration grid and blink validation"
+  },
+  {
+    "url": "https://github.com/shino369/live2d-from-image",
+    "commit": "257ec422a364940b49818238b90725b924375ba3",
+    "license": "MIT",
+    "purpose": "RGBA affine registration"
+  },
+  {
+    "url": "https://github.com/promptwhisper/promptsoul",
+    "commit": "76d3ddbafb9923222c22c73d34e2937af0fefdad",
+    "license": "MIT",
+    "purpose": "motion curve validation"
+  }
+]
