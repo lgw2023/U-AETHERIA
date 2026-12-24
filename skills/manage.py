@@ -37,7 +37,7 @@ def inventory(folder):
         if key.startswith("tests/__pycache__/") and p.suffix == ".pyc":
             continue
         public_guard.check_file(p)
-        require(p.suffix in {".md", ".json", ".yaml", ".py", ".mjs", ".cpp", ".patch"} or key == MARK, p)
+        require(p.suffix in {".md", ".json", ".yaml", ".py", ".mjs", ".cpp"} or key == MARK, p)
         raw = p.read_bytes()
         forbidden = (b"/" + "Users/".encode(), b"/" + "Volumes/".encode(), b"-----BEGIN " + b"PRIVATE KEY")
         require(not any(x in raw for x in forbidden), f"private content: {p}")

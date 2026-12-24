@@ -7,12 +7,12 @@ import re
 import shlex
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 sys.dont_write_bytecode = True
 from ensure_workbench import (
     ENV,
-    HERE,
     KEYS,
     PYTHON,
     ROOT,
@@ -36,38 +36,11 @@ from verify_q_onboarding import (
 
 
 def release(job):
-    # Build from a clean derived commit. The parent checkout is never patched.
-    base = clean()
-    for name in ("host-source", "release"):
-        previous = local(job, name)
-        if previous.exists():
-            import time
-
-            previous.rename(job / f"{name}-incomplete-{time.time_ns()}")
-    patch = HERE.parent / "references/float-idle.patch"
-    src = local(job, "host-source")
-    git = ["git", "-c", "core.hooksPath=/dev/null"]
-    run(*git, "clone", "--shared", "--no-checkout", ROOT, src)
-    git += ["-C", src]
-    run(*git, "remote", "remove", "origin")
-    run(*git, "checkout", "--detach", base)
-    run(*git, "apply", "--index", patch)
-    run(
-        *git,
-        "-c",
-        "user.name=Local Q build",
-        "-c",
-        "user.email=build@localhost",
-        "commit",
-        "--no-gpg-sign",
-        "-m",
-        "Coalesce neutral Q frames and trace dock registration",
-    )
-    derived = subprocess.check_output([*git, "rev-parse", "HEAD"], text=True).strip()
-    record = dict(parent=base, commit=derived, patch=digest(patch))
-    atomic(job / "host-source.json", json.dumps(record, indent=2).encode())
-    run(sys.executable, src / "scripts/checks/metal_guard.py", cwd=src)
-    run(sys.executable, src / "spikes/avatar/public_guard.py", cwd=src)
+    clean()
+    run(sys.executable, ROOT / "scripts/checks/metal_guard.py", cwd=ROOT)
+    previous = local(job, "release")
+    if previous.exists():
+        previous.rename(job / f"release-incomplete-{time.time_ns()}")
     env = dict(os.environ, AETHERIA_BUILD_SIDE_DOCK="1")
     for key in (
         "DEVELOPER_ID_APPLICATION",
@@ -80,7 +53,7 @@ def release(job):
     with (job / "release.log").open("w") as log:
         run(
             sys.executable,
-            src / "spikes/avatar/native/release.py",
+            ROOT / "spikes/avatar/native/release.py",
             "--output",
             job / "release",
             "--cache",
@@ -90,7 +63,7 @@ def release(job):
             "--test-avatar-key",
             KEYS / "Avatar.p256",
             env=env,
-            cwd=src,
+            cwd=ROOT,
             stdout=log,
             stderr=subprocess.STDOUT,
         )
@@ -215,10 +188,11 @@ def main():
         if role["mode"] == "procedural-fallback":
             print("Smoke test only", job)
             return
-        clean()
+        head = clean()
         history = [(outside(p), p.stem) for p in args.previous]
         activate(job, role, history)
-        if not (job / "release/verification.json").exists():
+        record = job / "release/verification.json"
+        if not record.is_file() or json.loads(record.read_bytes()).get("commit") != head:
             release(job)
         verify(job, role)
         launchers(job, role)

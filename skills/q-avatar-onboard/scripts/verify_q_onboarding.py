@@ -18,7 +18,6 @@ from pathlib import Path
 sys.dont_write_bytecode = True
 from ensure_workbench import (
     GLOBAL,
-    HERE,
     NATIVE,
     OUT,
     PYTHON,
@@ -60,7 +59,7 @@ def job_for(slug):
             not any(
                 q.is_symlink()
                 for q in p.rglob("*")
-                if q.relative_to(p).parts[0].split("-incomplete-")[0] not in ("release", "host-source")
+                if q.relative_to(p).parts[0].split("-incomplete-")[0] != "release"
             ),
             "linked job",
         )
@@ -292,27 +291,8 @@ def verify(job, role):
     head = clean()
     binary = executable(job)
     build = json.loads((binary.parents[1] / "Resources/build.json").read_bytes())
-    source = job / "host-source"
-    record = json.loads((job / "host-source.json").read_bytes())
     require(
-        record["parent"] == head and record["patch"] == digest(HERE.parent / "references/float-idle.patch"),
-        "source mismatch",
-    )
-    require(
-        subprocess.check_output(["git", "rev-parse", "HEAD", "HEAD^"], cwd=source, text=True).splitlines()
-        == [record["commit"], head],
-        "derived HEAD",
-    )
-    require(
-        not subprocess.check_output(["git", "status", "--porcelain"], cwd=source), "dirty host checkout"
-    )
-    require(
-        subprocess.check_output(["git", "diff", "--abbrev=8", "HEAD^", "HEAD"], cwd=source)
-        == (HERE.parent / "references/float-idle.patch").read_bytes(),
-        "unrecorded host edits",
-    )
-    require(
-        build["commit"] == record["commit"]
+        build["commit"] == head
         and build["metallib_sha256"]["Audit.metallib"]
         == digest(binary.parents[1] / "Resources/Audit.metallib"),
         "host mismatch",

@@ -1,8 +1,10 @@
-# 3909c15a 宿主接入
+# Q 版宿主接入（基线 3909c15a）
 
 基线为 3909c15a31c17eacbf833372ac6f2ad48d85de0b。原生入口为 `AETHERIA_BUILD_SIDE_DOCK=1 bash spikes/avatar/native/build.sh "$OUT"`。实际组装由同目录 release.py 使用 --output、--cache、--python 和 --test-avatar-key 调用它。metallib.py 预编译 Audit.metallib，编译器注入 AETHERIA_AUDIT_SHA256。release.audit 检查构建记录和资源，成品采用本机 ad-hoc 签名。Atlas 纹理由 StagePool 控制，沿用匿名 mmap 快照和释放机制，不预分配固定堆。
 
-该基线只为无包姿态和普通站立状态合并静息帧。体验版在仓外克隆中应用 [Q 版静息补丁](float-idle.patch)，记录父提交、补丁 SHA-256 与实际构建提交到 host-source.json。补丁仅对无插片的静息 Q 版合并微动作，保留眨眼、输入、语音、动作、邀请和反馈的时钟。审计开关 AETHERIA_Q_AUDIT 记录侧栏实际呈现时的槽位数量。若主线发生冲突，检查代码并重新验收。禁止忽略冲突或将派生应用标成未经修改的主线。
+主线的 `Window.mm` 已原生支持 `FLOATMT1` 静息合帧。`floatRest` 只合并无插片的中性静息帧，眨眼、输入、语音、动作、邀请和反馈仍按原时钟处理。`DesktopDockBridge.mm` 已内置侧栏槽位审计。设置 `AETHERIA_Q_AUDIT=1` 时，侧栏呈现后会记录双姿态状态和实际加载的表情槽数。
+
+体验版直接从干净的仓库根目录构建，无需仓外克隆或派生补丁。组装时若已有发布记录的提交与当前 `HEAD` 不同，则重新构建。验收时核对应用包内 `Contents/Resources/build.json` 的 `commit` 与当前 `HEAD` 完全一致，并校验 `Audit.metallib` 摘要和应用签名。
 
 ## 画面和交互
 
