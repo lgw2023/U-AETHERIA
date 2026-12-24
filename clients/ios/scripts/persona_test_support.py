@@ -119,7 +119,9 @@ async def reflected_seed(store, scope, refs, output, database):
     # The mock Host that serves iOS never gets a model route or credentials.
     with tempfile.TemporaryDirectory(prefix="ios12-reflection-") as folder, provider() as receiver:
         root = Path(folder).resolve()
-        (root / "core.sqlite").symlink_to(database)
+        # The live Core requires a regular file with the Store's identity.
+        # Keep using the open Store for all SQL and isolate the fixture route.
+        (root / "core.sqlite").hardlink_to(database)
         route = configure(root, receiver, calls=1, categories=PERSONA_CATEGORIES)
         config = SimpleNamespace(adapter="live", state=root, node=shutil.which("node"), dsh=fixture_dsh(),
                                  provider_port=None, fixture_faults=False)
