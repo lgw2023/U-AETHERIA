@@ -37,6 +37,7 @@ from .context_reset import ContextReset, EXTRA_FIELDS as RESET_FIELDS, ROUTES as
 from .role_selection import RoleSelection, EXTRA_FIELDS as ROLE_FIELDS, ROUTES as ROLE_ROUTES
 from .memory_center import ZERO as PURPOSE_TABLES, MemoryCenter, EXTRA_FIELDS as MEMORY_FIELDS, ROUTES as MEMORY_ROUTES, REVIEW as MEMORY_REVIEW
 from .persona_center import PersonaCenter, EXTRA_FIELDS as PERSONA_FIELDS, ROUTES as PERSONA_ROUTES, CONTROL as PERSONA_CONTROL
+from .incremental_sync import ACK as SYNC_ACK, EXTRA_FIELDS as SYNC_FIELDS, IncrementalSyncCenter, ROUTES as SYNC_ROUTES
 
 
 PROTOCOL = 1
@@ -51,7 +52,7 @@ OPERATION_ROUTES = {"/ios04/submit", "/ios04/snapshot", "/ios04/cancel"}
 HISTORY_ROUTES = {"/ios04/history", "/ios04/history-status"}
 SEARCH_ROUTES = {"/ios04/history-search", "/ios04/history-locate"}
 CONVERSATION_ROUTES = {"/ios07/conversations", "/ios07/session"}
-POST_ROUTES = OPERATION_ROUTES | HISTORY_ROUTES | SEARCH_ROUTES | CONVERSATION_ROUTES | MANAGEMENT_ROUTES | RESET_ROUTES | ROLE_ROUTES | MEMORY_ROUTES | PERSONA_ROUTES
+POST_ROUTES = OPERATION_ROUTES | HISTORY_ROUTES | SEARCH_ROUTES | CONVERSATION_ROUTES | MANAGEMENT_ROUTES | RESET_ROUTES | ROLE_ROUTES | MEMORY_ROUTES | PERSONA_ROUTES | SYNC_ROUTES
 CONVERSATION_CURSOR_FIELDS = {"owner_id", "character_id", "permission_version", "filter_state", "after"}
 CONVERSATION_ITEM_FIELDS = {"conversation_id", "number", "state", "version", "created_at", "title", "metadata_revision"}
 HISTORY_CURSOR_FIELDS = {"owner_id", "character_id", "conversation_id", "version", "lifecycle",
@@ -118,8 +119,11 @@ class CoreBridge:
                  drop_management_response: bool = False, context_reset: bool = False,
                  drop_reset_response: bool = False, role_selection: bool = False,
                  memory_center: bool = False, drop_memory_response: bool = False,
-                 persona_center: bool = False, drop_persona_response: bool = False):
+                 persona_center: bool = False, drop_persona_response: bool = False,
+                 incremental_sync: bool = False, drop_sync_response: bool = False):
         if (type(drop_submit_response) is not bool or type(multi_conversation) is not bool
+                or type(incremental_sync) is not bool or type(drop_sync_response) is not bool
+                or (drop_sync_response and not incremental_sync)
                 or type(conversation_management) is not bool or type(drop_management_response) is not bool
                 or type(context_reset) is not bool or type(drop_reset_response) is not bool
                 or (conversation_management and not multi_conversation)
@@ -148,6 +152,9 @@ class CoreBridge:
         self._persona = PersonaCenter(self, BridgeError) if persona_center else None
         self._drop_persona_response = drop_persona_response
         self._persona_dropped = False
+        self._sync = IncrementalSyncCenter(self, BridgeError) if incremental_sync else None
+        self._drop_sync_response = drop_sync_response
+        self._sync_dropped = False
         self._drop_memory_response = drop_memory_response
         self._memory_dropped = False
         self._drop_reset_response = drop_reset_response
@@ -291,9 +298,10 @@ class CoreBridge:
                 or (path in RESET_ROUTES and self._context_reset is None)
                 or (path in ROLE_ROUTES and self._roles is None)
                 or (path in MEMORY_ROUTES and self._memory is None)
-                or (path in PERSONA_ROUTES and self._persona is None)):
+                or (path in PERSONA_ROUTES and self._persona is None)
+                or (path in SYNC_ROUTES and self._sync is None)):
             raise BridgeError("not_found", 404)
-        identifiers = SCOPE_INPUT if path in HISTORY_ROUTES | SEARCH_ROUTES | CONVERSATION_ROUTES | MANAGEMENT_ROUTES | RESET_ROUTES | ROLE_ROUTES | MEMORY_ROUTES | PERSONA_ROUTES else COMMON_INPUT
+        identifiers = SCOPE_INPUT if path in HISTORY_ROUTES | SEARCH_ROUTES | CONVERSATION_ROUTES | MANAGEMENT_ROUTES | RESET_ROUTES | ROLE_ROUTES | MEMORY_ROUTES | PERSONA_ROUTES | SYNC_ROUTES else COMMON_INPUT
         if path == "/ios07/session":
             identifiers = SCOPE_INPUT - {"core_generation"}
         expected = identifiers | ({"text"} if path == "/ios04/submit" else set())
@@ -307,6 +315,8 @@ class CoreBridge:
             expected |= MEMORY_FIELDS[path]
         elif path in PERSONA_ROUTES:
             expected |= PERSONA_FIELDS[path]
+        elif path in SYNC_ROUTES:
+            expected |= SYNC_FIELDS[path]
         elif path in ("/ios04/history", "/ios07/conversations"):
             expected |= {"cursor"}
         elif path == "/ios04/history-search":
@@ -334,6 +344,8 @@ class CoreBridge:
             self._memory.check(path, value)
         if path in PERSONA_ROUTES:
             self._persona.check(path, value)
+        if path in SYNC_ROUTES:
+            self._sync.check(path, value)
         if path in MANAGEMENT_ROUTES:
             self._management.check(path, value)
         if path in RESET_ROUTES:
@@ -855,6 +867,8 @@ class CoreBridge:
                 result = {**self._envelope(generation, scope), **self._memory.dispatch(path, value, scope)}
             elif path in PERSONA_ROUTES:
                 result = {**self._envelope(generation, scope), **self._persona.dispatch(path, value, scope)}
+            elif path in SYNC_ROUTES:
+                result = {**self._envelope(generation, scope), **self._sync.dispatch(path, value, scope, generation)}
             elif path in MANAGEMENT_ROUTES:
                 result = {**self._envelope(generation, scope), **self._management.dispatch(path, value, scope)}
             elif path in RESET_ROUTES:
@@ -912,6 +926,11 @@ class CoreBridge:
                     dropped = True
                     self._persona_dropped = True
                 self._persona.record(path, value, scope, result, dropped=dropped)
+            if path in SYNC_ROUTES:
+                if path == SYNC_ACK and self._drop_sync_response and not self._sync_dropped:
+                    dropped = True
+                    self._sync_dropped = True
+                self._sync.record(path, value, scope, result, dropped=dropped)
             if path in HISTORY_ROUTES:
                 self._record_history(path, generation, result)
             elif path in SEARCH_ROUTES:
@@ -1323,6 +1342,9 @@ class CoreBridge:
                               != len(self._persona.reads),
                               persona_replies_truncated=self._request_counts[f"{PERSONA_CONTROL}:200"]
                               != sum(type(row.get("response_dropped")) is bool for row in self._persona.replies))
+            if self._sync is not None:
+                report.update(incremental_sync=True, sync_response_dropped=self._sync_dropped,
+                              **self._sync.audit_summary())
             return report
 
     def copy_sqlite(self, destination):
@@ -1396,6 +1418,9 @@ class CoreBridge:
                 if self._persona is not None:
                     report.update(persona_center=True, persona_receipts_match_ledger=False,
                                   persona_reads_truncated=True, persona_replies_truncated=True)
+                if self._sync is not None:
+                    report.update(incremental_sync=True, sync_read_count=0,
+                                  sync_ack_count=0, sync_persisted_pairings=0)
             finally:
                 if self._temporary is not None:
                     self._temporary.cleanup()
