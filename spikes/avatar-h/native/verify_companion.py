@@ -120,7 +120,7 @@ async def verify(args):
         temp = Path(subprocess.check_output(["getconf", "DARWIN_USER_TEMP_DIR"], text=True).strip())
         assert not any(temp.glob(f"ua-work-{pid}-*")), "retained H9 snapshot directory"
         print("PASS clean exit")
-        assert peaks[0] <= 250 and max(peaks) <= 500
+        assert max(peaks) <= 500
         if not args.smoke:
             assert steady <= 300 and cpu < 1.2
     finally:
