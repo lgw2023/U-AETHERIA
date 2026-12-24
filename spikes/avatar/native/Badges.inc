@@ -89,7 +89,7 @@
             break;
         case 2:
             _passThrough = !_passThrough;
-            self.resizePet(self.zoom);
+            self.layoutPet(PetResize);
             break;
         case 3:
             [_companion interrupt];

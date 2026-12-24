@@ -48,7 +48,8 @@ async def verify(args):
     os.umask(0o077)
     out.mkdir(parents=True)
     release.run("codesign", "--verify", "--deep", "--strict", app)
-    release.audit(app)
+    assert release.IDLE in release.audit(app)
+    release.run("codesign", "--verify", "--strict", app/release.IDLE)
     contents = app/"Contents"
     res = contents/"Resources"
     manifest = json.loads((res/"build.json").read_bytes())
@@ -69,7 +70,8 @@ async def verify(args):
         raise RuntimeError("companion already running")
     # Only this LaunchServices instance sees the fresh store. No app arguments,
     # global launchctl changes or reads of the user's Companion profile.
-    launcher = subprocess.Popen(["/usr/bin/open", "-n", "-W", "--env", f"AETHERIA_STATE={state}", app],
+    launcher = subprocess.Popen(["/usr/bin/open", "-n", "-W", "--env", f"AETHERIA_STATE={state}",
+                                 "--env", f"HOME={out}", "--env", f"CFFIXED_USER_HOME={out}", app],
                                 cwd="/", env={"PATH": "/usr/bin:/bin"})
     pid = None
     try:
@@ -84,6 +86,8 @@ async def verify(args):
                 if cap["C03"] and cap["stage"]["H01"] and cap["stage"]["scene"] and cap["stage"]["H9"] and cap["dock"]:
                     break
         report = await request(state, "status")
+        assert report["adapter"] == "live" and not report["perception_helper_pids"]
+        assert not report["idle_metrics"]["samples"]
         pids = [pid, report["host_pid"], report["core_pid"]]
         (out/"pids.json").write_text(json.dumps(pids))
         print("PASS LaunchServices, C03, H01, SceneSlot, H9, nine slots", flush=True)
@@ -97,6 +101,7 @@ async def verify(args):
                 [out/"sample", *map(str, pids)], text=True).splitlines()]
             now = time.monotonic()
             report = await request(state, "status")
+            assert not report["perception_helper_pids"] and not report["idle_metrics"]["samples"]
             desktop = report["desktop"]
             cap = capabilities(state)
             assert pids == [desktop["pid"], report["host_pid"], report["core_pid"]]
