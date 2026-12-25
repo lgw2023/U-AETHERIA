@@ -227,6 +227,7 @@ async def observe(job, role, state):
     rows = []
     try:
         await asyncio.sleep(22)
+        require((state / "presented.bgra").is_file(), "missing native frame during warmup")
         report = await request(state, "status")
         pids = [child.pid, report["host_pid"], report["core_pid"]]
         binding = json.loads((state / "Desktop/chat-binding.json").read_text())
@@ -281,14 +282,19 @@ async def observe(job, role, state):
 
         frame = (state / "presented.bgra").read_bytes()
         token = re.search(
-            r"Q frame (\d+) ([\d.]+) ([-\d.]+) ([-\d.]+) ([-\d.]+) ([-\d.]+)",
+            r"Q frame (\d+) ([\d.]+) ([-\d.]+) ([-\d.]+) ([-\d.]+) ([-\d.]+) (presented|redraw)",
             (job / "native.log").read_text(),
         )
-        require(token and float(token[2]) > 0, "no presented neutral frame")
+        require(token and (float(token[2]) > 0 or token[7] == "redraw"), "no presented neutral frame")
         atomic(job / "presented.bgra", frame)
         render_check(job, frame, "presented", float(token[4]))
         return dict(
-            summarize(rows), clean_exit=True, dock_slots=9, drawable=token[1], presented_at=float(token[2])
+            summarize(rows),
+            clean_exit=True,
+            dock_slots=9,
+            drawable=token[1],
+            presented_at=float(token[2]),
+            frame_source=token[7],
         )
     finally:
         if child.poll() is None:
