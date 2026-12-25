@@ -10,8 +10,9 @@ import sys
 import time
 from pathlib import Path
 
+# Keep the managed checkout free of bytecode before importing local modules.
 sys.dont_write_bytecode = True
-from ensure_workbench import (
+from ensure_workbench import (  # noqa: E402
     ENV,
     KEYS,
     PYTHON,
@@ -23,7 +24,7 @@ from ensure_workbench import (
     require,
     run,
 )
-from verify_q_onboarding import (
+from verify_q_onboarding import (  # noqa: E402
     activate,
     atomic,
     audit_slots,

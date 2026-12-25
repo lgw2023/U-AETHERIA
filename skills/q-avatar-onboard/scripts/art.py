@@ -55,10 +55,10 @@ def cutout(path):
     occupied = cv2.dilate(alpha.max(axis=0)[None, :], np.ones((1, max(3, im.width // 100)), np.uint8))[0]
     spans = np.flatnonzero(np.diff(np.r_[0, occupied, 0])).reshape(-1, 2)
     boxes = []
-    for l, r in spans:
-        y, x = np.where(alpha[:, l:r])
+    for left, right in spans:
+        y, x = np.where(alpha[:, left:right])
         if x.size:
-            boxes.append((int(l + x.min()), int(y.min()), int(l + x.max() + 1), int(y.max() + 1)))
+            boxes.append((int(left + x.min()), int(y.min()), int(left + x.max() + 1), int(y.max() + 1)))
     require(boxes, "empty seed")
     box = max(boxes, key=lambda b: (round((b[3] - b[1]) / im.height, 1), -b[0]))
     return Image.fromarray(pixels).crop(box), box
@@ -95,9 +95,13 @@ def seed_job(job, seed, role):
         for u, v in dots
         if x < 543 < u and 120 < u - x < 390
     ]
-    _, l, r, y = min(pairs, default=(0, 440, 648, 512))
+    _, left, right, y = min(pairs, default=(0, 440, 648, 512))
     role.update(
-        seed_sha256=digest(seed), box=box, palette=colors, detected=bool(pairs), eyes=[[l, y], [r, y]]
+        seed_sha256=digest(seed),
+        box=box,
+        palette=colors,
+        detected=bool(pairs),
+        eyes=[[left, y], [right, y]],
     )
     anchors = {"eyes": role["eyes"], "size": SIZE}
     if role["mode"] == "codex-hybrid":
@@ -122,9 +126,9 @@ def seed_job(job, seed, role):
 
 
 def fallback(master, role, key):
-    (l, y), (r, _) = role["eyes"]
-    x = np.interp(np.arange(1086), [0, 440, 648, 1085], [0, l, r, 1085])
-    ymap = np.interp(np.arange(1448), [0, 512, 596, 1447], [0, y, y + 0.4 * (r - l), 1447])
+    (left, y), (right, _) = role["eyes"]
+    x = np.interp(np.arange(1086), [0, 440, 648, 1085], [0, left, right, 1085])
+    ymap = np.interp(np.arange(1448), [0, 512, 596, 1447], [0, y, y + 0.4 * (right - left), 1447])
     im = Image.fromarray(
         cv2.remap(np.array(master), *np.meshgrid(x.astype("f"), ymap.astype("f")), cv2.INTER_CUBIC)
     )
@@ -410,9 +414,12 @@ def perch(job):
             source = Image.open(job / f"full/E{slot:02}.png")
             # Preserve the entire silhouette; put the mouth at the slot anchor.
             cx, cy = offset[0] + 546, offset[1] + 596
-            l, t, r, b = source.getbbox()
+            left, t, right, b = source.getbbox()
             scale = min(
-                1, (1590 - cy) / max(1, b - 596), (1310 - cx) / max(1, r - 546), (cx - 10) / max(1, 546 - l)
+                1,
+                (1590 - cy) / max(1, b - 596),
+                (1310 - cx) / max(1, right - 546),
+                (cx - 10) / max(1, 546 - left),
             )
             tile = source.resize(tuple(round(d * scale) for d in SIZE), Image.Resampling.LANCZOS)
             canvas.paste(tile, (round(cx - 546 * scale), round(cy - 596 * scale)))

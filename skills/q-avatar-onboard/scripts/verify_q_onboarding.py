@@ -15,8 +15,9 @@ from contextlib import closing, suppress
 from datetime import datetime
 from pathlib import Path
 
+# Keep the managed checkout free of bytecode before importing local modules.
 sys.dont_write_bytecode = True
-from ensure_workbench import (
+from ensure_workbench import (  # noqa: E402
     GLOBAL,
     NATIVE,
     OUT,
@@ -30,8 +31,8 @@ from ensure_workbench import (
 )
 
 sys.path.insert(0, str(ROOT))
-from aetheria_m0.__main__ import request
-from aetheria_m0.store import Store
+from aetheria_m0.__main__ import request  # noqa: E402
+from aetheria_m0.store import Store  # noqa: E402
 
 
 def snapshot():
