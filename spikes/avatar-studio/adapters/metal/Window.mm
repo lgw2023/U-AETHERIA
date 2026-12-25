@@ -451,6 +451,25 @@ struct PulseFrame {
     auto b = [cmd blitCommandEncoder];
     check(b != nil, "publish");
     [b copyFromTexture:r->full toTexture:drawable.texture];
+#ifdef NATIVE_DESKTOP
+    // Opt-in Q verification samples only this app's own texture, once, before warm-up.
+    // Keep the ordinary presentation path free of readbacks and filesystem work.
+    Buffer evidence = nil;
+    auto capturedPose = p.floating;
+    NSString *capture = nil;
+    if (!_callbacks && r->pool.floating && !p.face && !p.frameKey && !p.blink &&
+        !p.faceBlend && !p.articulating && r->w == 576 && r->h == 768) {
+        NSDictionary *env = NSProcessInfo.processInfo.environment;
+        if ([env[@"AETHERIA_Q_AUDIT"] isEqual:@"1"] && [env[@"AETHERIA_Q_FRAME"] isEqual:@"1"]) {
+            capture = [env[@"AETHERIA_STATE"] stringByAppendingPathComponent:@"presented.bgra"];
+            evidence = [r->dev newBufferWithLength:4*r->w*r->h options:MTLResourceStorageModeShared];
+            if (evidence)
+                [b copyFromTexture:r->full sourceSlice:0 sourceLevel:0 sourceOrigin:MTLOriginMake(0,0,0)
+                        sourceSize:MTLSizeMake(r->w,r->h,1) toBuffer:evidence destinationOffset:0
+                        destinationBytesPerRow:4*r->w destinationBytesPerImage:4*r->w*r->h];
+        }
+    }
+#endif
     shared_ptr<PulseFrame> sample;
     if (pixels) {
         sample = make_shared<PulseFrame>();
@@ -480,6 +499,14 @@ struct PulseFrame {
       dispatch_async(dispatch_get_main_queue(), ^{
         if (success && f.epoch == self->_epoch && f.surface == self->_surface) {
             self->_callbacks++;
+#ifdef NATIVE_DESKTOP
+            if (evidence && capture && timestamp > 0) {
+                NSData *data = [NSData dataWithBytes:evidence.contents length:evidence.length];
+                if ([data writeToFile:capture options:NSDataWritingWithoutOverwriting error:nil])
+                    fprintf(stderr,"Q frame %lu %.9f %.6f %.6f %.6f %.6f\n",
+                            (unsigned long)token,timestamp,capturedPose.x,capturedPose.y,capturedPose.z,capturedPose.w);
+            }
+#endif
             if (sample && sample->presented < 0) {
                 sample->presented = timestamp;
                 [self joinPulse:sample];

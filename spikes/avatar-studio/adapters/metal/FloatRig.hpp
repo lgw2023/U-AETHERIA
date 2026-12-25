@@ -59,13 +59,27 @@ static inline void validateFloatRig(NSDictionary *rig, NSDictionary *images) {
         check(array(a,4) && face(a[0]) && number(a[1],-8,8) && number(a[2],-3,3) &&
               number(a[3],.25,1.25),"float response");
     NSDictionary *tracks=rig[@"tracks"];
-    check(exact(tracks,@[@"primary",@"secondary",@"stroll"]),"float tracks");
+    NSArray *baseTracks=@[@"primary",@"secondary",@"stroll"];
+    NSArray *extended=[baseTracks arrayByAddingObjectsFromArray:@[@"tap",@"left",@"right"]];
+    check(exact(tracks,baseTracks) || exact(tracks,extended),"float tracks");
     for (NSArray *track in tracks.allValues) {
         check([track isKindOfClass:NSArray.class] && track.count && track.count<=64,"float clip");
         for (NSArray *a in track) {
             check(array(a,4) && number(a[1],100,4000) && CFGetTypeID((__bridge CFTypeRef)a[2])==CFBooleanGetTypeID()
                   && number(a[3],-16,16),"float step");
             image(a[0]);
+        }
+    }
+    if (tracks[@"tap"]) {
+        for (NSString *key in @[@"tap",@"left",@"right"]) {
+            NSArray *rows=tracks[key];
+            check(rows.count==([key isEqual:@"tap"] ? 2 : 1),"feedback length");
+            for (NSUInteger i=0;i<rows.count;i++) {
+                NSArray *row=rows[i];
+                NSString *name=rows.count==1 ? key : (i ? @"tap/1" : @"tap/0");
+                check([row[0] isEqual:name] && ![row[2] boolValue] && [row[3] doubleValue]==0,
+                      "feedback route");
+            }
         }
     }
     for (NSString *key in @[@"patches",@"zones"]) {

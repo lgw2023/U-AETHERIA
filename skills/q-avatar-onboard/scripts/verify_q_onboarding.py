@@ -203,6 +203,7 @@ async def observe(job, role, state):
         HOME=str(state),
         TMPDIR=tempfile.gettempdir(),
         AETHERIA_Q_AUDIT="1",
+        AETHERIA_Q_FRAME="1",
         AETHERIA_STATE=str(state),
         AETHERIA_OFFLINE="1",
         AETHERIA_ENABLE_SIDE_DOCK="1",
@@ -276,7 +277,19 @@ async def observe(job, role, state):
             "Q dock presented dual=1 slots=7" in (job / "native.log").read_text(),
             "dock registration failed",
         )
-        return dict(summarize(rows), clean_exit=True, dock_slots=9)
+        from geometry import render_check
+
+        frame = (state / "presented.bgra").read_bytes()
+        token = re.search(
+            r"Q frame (\d+) ([\d.]+) ([-\d.]+) ([-\d.]+) ([-\d.]+) ([-\d.]+)",
+            (job / "native.log").read_text(),
+        )
+        require(token and float(token[2]) > 0, "no presented neutral frame")
+        atomic(job / "presented.bgra", frame)
+        render_check(job, frame, "presented", float(token[4]))
+        return dict(
+            summarize(rows), clean_exit=True, dock_slots=9, drawable=token[1], presented_at=float(token[2])
+        )
     finally:
         if child.poll() is None:
             with suppress(Exception):
@@ -302,6 +315,9 @@ def verify(job, role):
     preflight(job, role)
     with tempfile.TemporaryDirectory(prefix="qa-", dir="/tmp") as temp:
         report = asyncio.run(observe(job, role, Path(temp).resolve()))
+    from geometry import comparison
+
+    comparison(job, role["slug"])
     report.update(
         commit=head,
         host_commit=build["commit"],
