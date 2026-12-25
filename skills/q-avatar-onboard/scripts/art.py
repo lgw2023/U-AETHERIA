@@ -412,7 +412,7 @@ def perch(job):
             cx, cy = offset[0] + 546, offset[1] + 596
             l, t, r, b = source.getbbox()
             scale = min(
-                1, (1596 - cy) / max(1, b - 596), (1316 - cx) / max(1, r - 546), (cx - 4) / max(1, 546 - l)
+                1, (1590 - cy) / max(1, b - 596), (1310 - cx) / max(1, r - 546), (cx - 10) / max(1, 546 - l)
             )
             tile = source.resize(tuple(round(d * scale) for d in SIZE), Image.Resampling.LANCZOS)
             canvas.paste(tile, (round(cx - 546 * scale), round(cy - 596 * scale)))
