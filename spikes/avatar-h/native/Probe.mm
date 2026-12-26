@@ -186,6 +186,32 @@ int main() {
             [slot.stage selectScene:16];
             run(220);
             check(slot.stage.scenePage==0,"undo");
+            [actions update];
+            check([actions itemWithTag:17].enabled && [actions itemWithTag:21].enabled &&
+                  ![actions itemWithTag:18].enabled,"reading menu gating");
+            [slot.stage selectScene:21];
+            run(2);
+            [actions update];
+            check(slot.stage.closingAfterPage && [actions itemWithTag:21].state == NSControlStateValueOn,
+                  "closeAfterPage armed");
+            [slot.stage selectScene:21];
+            run(2);
+            [actions update];
+            check(!slot.stage.closingAfterPage && [actions itemWithTag:21].state == NSControlStateValueOff,
+                  "closeAfterPage disarmed");
+            [slot.stage selectScene:15];
+            run(60);
+            check(slot.stage.scenePage > 0,"mid-turn before call");
+            [slot.stage selectScene:17];
+            for (int i = 0; i < 640 && !slot.stage.canReopenBook; ++i) run(1);
+            [actions update];
+            check(slot.stage.scenePose == 2 && !slot.stage.sceneEdge && slot.stage.hasReadingBookmark &&
+                  slot.stage.canReopenBook && [actions itemWithTag:18].enabled &&
+                  ![actions itemWithTag:17].enabled,"parked reading bookmark");
+            [slot.stage selectScene:18];
+            for (int i = 0; i < 640 && slot.stage.readingRestores < 1; ++i) run(1);
+            check(slot.stage.scenePose == 3 && !slot.stage.sceneEdge && !slot.stage.hasReadingBookmark &&
+                  slot.stage.readingRestores == 1,"bookmark restored after reopen");
             [slot.stage selectScene:10];
             run(640);
             check(!slot.stage.scenePose && !slot.stage.sceneEdge,"standing");

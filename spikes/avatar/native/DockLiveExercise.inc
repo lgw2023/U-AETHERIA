@@ -118,20 +118,31 @@
             break;
         case 14:
             if (edge || pose != 3) return;
-            chat.command(@"/结束专注");
+            [chat toggleVoice:nil];
+            NSCAssert(chat.listening, @"focus voice interruption");
             break;
         case 15:
+            if (edge || pose != 2 || ![scene[@"bookmark"] boolValue] || ![scene[@"autoPaused"] boolValue]) return;
+            NSCAssert([chat handleCommandKey:53] && !chat.listening, @"end focus voice");
+            break;
+        case 16:
+            if (edge || pose != 3 || [scene[@"bookmark"] boolValue] ||
+                [scene[@"restores"] integerValue] != 1 || [scene[@"autoPaused"] boolValue]) return;
+            fprintf(stderr,"PASS reading auto-close and bookmark restore\n");
+            chat.command(@"/结束专注");
+            break;
+        case 17:
             if (!standing) return;
             fprintf(stderr,"PASS early end\n");
             [dock.panel collapse];
             began = NSProcessInfo.processInfo.systemUptime;
             [dock.panel startFocus:62];
             break;
-        case 16:
+        case 18:
             if (edge || pose != 3) return;
             fprintf(stderr,"PASS seated reading\n");
             break;
-        case 17: {
+        case 19: {
             if ([scene[@"page"] doubleValue] <= 0) return;
             double elapsed = NSProcessInfo.processInfo.systemUptime - began;
             if (elapsed < 45 || elapsed > 60) {
@@ -141,11 +152,11 @@
             fprintf(stderr,"PASS page seconds=%.2f\n",elapsed);
             break;
         }
-        case 18:
+        case 20:
             if (edge != 8) return;
             fprintf(stderr,"PASS stretch\n");
             break;
-        case 19:
+        case 21:
             if (!standing) return;
             NSCAssert([scene[@"peak"] unsignedLongValue] <= (19u<<20)+(1u<<19), @"scene charge");
             fprintf(stderr,"PASS return to stand peak=%lu\n",[scene[@"peak"] unsignedLongValue]);

@@ -106,8 +106,31 @@ func posture() {
   }
 }
 
+func seatedBookmarkParkAndResume() {
+  var r = Reader(), m = Movement()
+  m.command(13, &r)
+  advance(&r, &m, 540)
+  let mark = r.cursor
+  precondition(m.squat == 180 && r.entry == 156 && r.canCloseBook)
+  r.receive(.call(5))
+  advance(&r, &m, 90)
+  r.receive(.park)
+  m.sample(.sit, &r)
+  precondition(!r.needPages && r.hasBookmark && r.canReopenBook && m.goal == .sit)
+  advance(&r, &m, 360)
+  precondition(r.saved == mark && r.restores == 0)
+  m.sample(.read, &r)
+  r.receive(.resume)
+  for _ in 0..<240 {
+    advance(&r, &m, 1)
+    if r.restores == 1 { break }
+  }
+  precondition(r.restores == 1 && r.markErrors == 0 && r.cursor == mark && !r.hasBookmark)
+}
+
 posture()
 interruptions()
+seatedBookmarkParkAndResume()
 
 for interrupted in 0...10 {
   var ramp = QuietRamp()

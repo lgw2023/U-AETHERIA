@@ -1,13 +1,16 @@
 --- Hybrid.swift
 +++ Hybrid.swift
-@@ -13,2 +13,6 @@
+@@ -12,4 +12,8 @@
+   static let ceiling = 19*MiB+MiB/2
    let player:StageH6, body:Wardrobe
 +  private let workMedia:WorkMedia?
 +  private var wantsWork = false, collar = false
 +  var hasWork:Bool { workMedia != nil }
 +  var changing:Bool { wantsWork != body.work || collar }
    let movies:[Int:(Stream.Source,Clip)]
-@@ -73,2 +77,7 @@
+   let pageData, stoolData:Data
+@@ -72,10 +76,38 @@
+       clips[i] = (source,meta)
      }
 +    workMedia = try? WorkMedia(dir)
 +    if let workMedia {
@@ -15,21 +18,110 @@
 +      clips.merge(workMedia.clips) { old,_ in old }
 +    }
      movies = clips
-@@ -77,4 +86,7 @@
+   }
+ 
++  private(set) var listeningHold = false
++  private var pendingReopen = false
++  var canCloseBook:Bool { edge == 0 && state == .read && !changing && actor.reader.canCloseBook }
++  var canCloseAfterPage:Bool { edge == 0 && state == .read && !changing && actor.reader.canCloseAfterPage }
++  var closingAfterPage:Bool { state == .read && actor.reader.closeAfterPage }
++  var canReopenBook:Bool { edge == 0 && state == .sit && listeningHold && !changing && actor.reader.canReopenBook }
++
++  private func retireReadingHold() {
++    listeningHold = false
++    pendingReopen = false
++    call = false
++    if actor.reader.hasBookmark || actor.reader.closeAfterPage {
++      actor.reader.receive(.abandon)
++    }
++  }
++
    func command(_ tag:Int) {
 +    if (77...79).contains(tag) && !hasWork { return }
++    if tag == 21 {
++      if canCloseAfterPage || closingAfterPage { actor.reader.receive(.closeAfterPage) }
++      return
++    }
      if tag == 73 { journey.moving.toggle(); return }
      if tag != 64 {
 +      wantsWork = tag == 77 || tag == 79
 +      collar = tag == 79
        journey.touring = tag == 19
-@@ -85,2 +97,5 @@
+       journey.stopping = edge>=8
+@@ -84,25 +116,52 @@
+     }
      switch tag {
 +    case 77...79:
++      retireReadingHold()
 +      target = .stand; queuedTurn = false
 +      if actor.reader.turn>0 { actor.reader.receive(.undo) }
      case 70...72:
-@@ -162,2 +177,7 @@
++      retireReadingHold()
+       target = .stand; queuedTurn = false
+       journey.queued = [8,10,14][tag-70]
+       if actor.reader.turn>0 { actor.reader.receive(.undo) }
+-    case 74: target = .stand; queuedTurn = false
++    case 74:
++      if state == .stand || edge>=8 { retireReadingHold() }
++      target = .stand; queuedTurn = false
+     case 10...14:
+-      target = Destination(rawValue:tag-10)!
++      let next = Destination(rawValue:tag-10)!
++      if next != .read { retireReadingHold() }
++      else { pendingReopen = false }
++      target = next
+       queuedTurn = false
+       if target != .stand { showStool = true }
+       if target != .read && actor.reader.turn>0 { actor.reader.receive(.undo) }
+-    case 15: target = .read; queuedTurn = true; showStool = true
++    case 15: target = .read; queuedTurn = true; pendingReopen = false; showStool = true
+     case 16: queuedTurn = false; actor.reader.receive(.undo)
+     case 17:
+       if edge>=8 || state == .stand { target = .stand; break }
++      queuedTurn = false; pendingReopen = false
++      if state == .read || edge == 3 {
++        actor.reader.receive(.call(5)); call = true; listeningHold = true
++      } else if state == .sit && listeningHold && actor.reader.hasBookmark {
++        actor.reader.receive(.call(5))
++      }
++      target = .sit
++    case 18:
+       queuedTurn = false
+-      if state == .read {
+-        actor.reader.receive(.call(5)); call = true
+-      }
+-      target = .sit
+-    case 18: actor.reader.receive(.end(actor.reader.token))
++      if state == .sit && edge == 0 && listeningHold && actor.reader.hasBookmark {
++        pendingReopen = false
++        target = .read
++        showStool = true
++      } else if edge == 4 && listeningHold {
++        pendingReopen = true
++      } else if state == .read && edge == 0 && listeningHold {
++        listeningHold = false; pendingReopen = false; call = false
++        target = .read; drainTicks = 0
++        actor.reader.receive(.end(actor.reader.token))
++      } else {
++        actor.reader.receive(.end(actor.reader.token))
++      }
+     case 19:
++      retireReadingHold()
+       journey.moving = true; demoStep = 0; done = false; target = .stand; showStool = true; queuedTurn = false
+       if edge == 0 { age = 0 }
+@@ -143,4 +202,10 @@
+     }
+     actor.step(reduced:reduced)
++    if state == .read && edge == 0 && demoStep < 0 && !listeningHold &&
++       actor.reader.interaction && actor.reader.action == .close {
++      call = true
++      listeningHold = true
++      target = .sit
++    }
+     let speaking = demoStep == 6 && state == .sit && edge == 0 && age<792
+     let e = speaking ? min(12,1+age/66) : id
+@@ -161,4 +226,9 @@
+ 
    private func route() -> (Int,Destination)? {
 +    if state == .stand && changing {
 +      showStool = false
@@ -37,14 +129,42 @@
 +      return (20,.stand)
 +    }
      if state == .stand && journey.queued>0 {
-@@ -182,2 +202,5 @@
+       showStool = false
+@@ -181,10 +251,29 @@
+   private func settle(_ dest:Destination) throws {
      stream = nil
 +    if edge == 18 || edge == 19 { body.work = edge == 18 }
 +    if edge == 20 { collar = false }
 +    if dest == .stand && target != .stand { showStool = true }
      state = dest; edge = 0; age = 0; drainTicks = 0
-@@ -275,3 +298,3 @@
+     let selected = try body.select(dest == .stand,fenced:true)
+     try require(selected && body.retired,"destination drain")
++    if dest == .sit && listeningHold && demoStep < 0 {
++      actor.reader.receive(.park)
++    }
+     body.motion.sample(dest,&actor.reader)
+     body.motion.previewPose()
+-    if call {
++    if dest == .sit && listeningHold && demoStep < 0 {
++      call = false
++      if pendingReopen {
++        pendingReopen = false
++        target = .read
++      }
++    } else if dest == .read && listeningHold && demoStep < 0 {
++      if call {
++        actor.reader.receive(.reinterruptAtOpen)
++      } else {
++        listeningHold = false
++        actor.reader.receive(.resume)
++      }
++    } else if call {
+       actor.reader.receive(.end(actor.reader.token))
+       call = false
+@@ -274,5 +363,5 @@
+     let turn = actor.reader.turn
      let withPage = state == .read && turn>0
 -    let withStool = state == .stand && showStool
 +    let withStool = state == .stand && showStool && !body.work
      let stride = pageData.count/14
+     let t = PageTime.location(turn)

@@ -107,8 +107,8 @@ static DockMessage *message(NSString *text, BOOL user = NO) {
     NSString *_lastQuery;
     NSNumber *_bindingGeneration;
     NSUInteger _generation, _archiveGeneration;
-    BOOL _reading, _ended, _refreshPending, _focusing, _activePhase;
-    double _pageAt;
+    BOOL _reading, _ended, _refreshPending, _focusing, _activePhase, _conversing;
+    double _pageAt, _resumeAt;
     NSTimer *_lease;
     NSDictionary *_presentation;
     long long _sequence;
@@ -215,6 +215,8 @@ static DockMessage *message(NSString *text, BOOL user = NO) {
 
 - (void)focus:(BOOL)active completed:(BOOL)completed {
     _focusing = active;
+    _conversing = NO;
+    _resumeAt = 0;
     _pageAt = NSProcessInfo.processInfo.systemUptime + 50;
     if (_stage) _stage(active ? DockStageRead : completed ? DockStageComplete : DockStageEnd);
 }
@@ -244,9 +246,11 @@ static DockMessage *message(NSString *text, BOOL user = NO) {
     _sequence = sequence;
     NSString *phase = packet[@"phase"];
     BOOL active = ![phase isEqual:@"idle"];
-    if (active && !_activePhase && _stage) {
+    if (active) _resumeAt = NSProcessInfo.processInfo.systemUptime + 1.2;
+    if (active && !_activePhase) {
+        _conversing = YES;
         _pageAt = NSProcessInfo.processInfo.systemUptime + 50;
-        _stage(DockStageConversation);
+        if (_stage) _stage(DockStageConversation);
     }
     _activePhase = active;
     static NSDictionary *moods = @{
@@ -289,6 +293,8 @@ static DockMessage *message(NSString *text, BOOL user = NO) {
     [self interruptAudio];
     [_panel endFocus];
     [self resetProjection];
+    _conversing = NO;
+    _resumeAt = 0;
     _ready = NO;
     ++_generation;
     [_turn cancel];
@@ -412,9 +418,22 @@ static DockMessage *message(NSString *text, BOOL user = NO) {
 
 - (void)poll {
     if (_ready && _panel.expanded) [self refresh];
-    if (!_ready || !_focusing) return;
     double now = NSProcessInfo.processInfo.systemUptime;
-    if (_turn || _activePhase || _panel.expanded || _view.chat.streaming || _view.motionPaused || _invitation)
+    BOOL talking = _turn || _activePhase || _view.chat.listening || _view.chat.streaming || _audio.reading;
+    if (_ready && talking) {
+        _resumeAt = now + 1.2;
+        if (!_conversing) {
+            _conversing = YES;
+            _pageAt = now + 50;
+            if (_stage) _stage(DockStageConversation);
+        }
+    } else if (_ready && _conversing && now >= _resumeAt) {
+        _conversing = NO;
+        _pageAt = now + 50;
+        if (_stage) _stage(DockStageResumeReading);
+    }
+    if (!_ready || !_focusing) return;
+    if (talking || _conversing || _panel.expanded || _view.motionPaused || _invitation)
         _pageAt = now + 50;
     else if (now >= _pageAt) {
         _pageAt = now + 50;
@@ -579,6 +598,8 @@ static DockMessage *message(NSString *text, BOOL user = NO) {
             self->_view.chat.routeNotice = notice;
             if (notice) [self finish:turn text:routeMessage(notice)];
             else {
+                self->_conversing = YES;
+                self->_resumeAt = NSProcessInfo.processInfo.systemUptime + 1.2;
                 if (self.stage) self.stage(DockStageConversation);
                 [self submit:turn body:body scope:scope];
             }

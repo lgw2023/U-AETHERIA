@@ -36,6 +36,12 @@ final class SceneSlot {
     private var moving = false
     private var inviting = false
     private var goal = Destination.stand
+    var autoPausedReading = false
+    private(set) var speaking = false
+    var canCloseBook: Bool { hybrid.canCloseBook }
+    var canCloseAfterPage: Bool { hybrid.canCloseAfterPage }
+    var closingAfterPage: Bool { hybrid.closingAfterPage }
+    var canReopenBook: Bool { !speaking && hybrid.canReopenBook }
     private(set) var peak = 0
     private(set) var invitation = 0.0
     private(set) var expression = 1
@@ -130,8 +136,9 @@ final class SceneSlot {
     }
 
     func select(_ tag: Int) {
-        guard [10,12,13,14,15,16,70,71,72,74].contains(tag) ||
+        guard [10,12,13,14,15,16,17,18,21,70,71,72,74].contains(tag) ||
               (hybrid.hasWork && (77...79).contains(tag)) else { return }
+        if tag == 18 && speaking { return }
         command = tag
         next = 0
     }
@@ -147,6 +154,8 @@ final class SceneSlot {
         clock = 0
         fallbackEnergy = 0
         invitation = 0
+        autoPausedReading = false
+        speaking = false
         select(74)
     }
 
@@ -189,16 +198,26 @@ final class SceneSlot {
             lastPulse = seq
             memoryUntil = t + 0.9
         }
+        let sounding = signal.state == .speaking && energy > 0
+        speaking = sounding
         let active = signal.state != .idle
         if (active || reduced) && moving { command = 74 }
+        if signal.state == .touch && command == nil && !reduced && hybrid.canCloseBook {
+            autoPausedReading = false
+            command = 17
+        }
         if let tag = command {
             command = nil
             moving = (70...72).contains(tag) && !reduced && !active
-            if tag != 16 {
-                goal = tag == 15 ? .read : Destination(rawValue:tag-10) ?? .stand
+            switch tag {
+            case 15, 18: goal = .read
+            case 16, 21: break
+            case 17: if hybrid.state == .read || hybrid.state == .rest || hybrid.edge == 3 { goal = .sit }
+            default: goal = Destination(rawValue:tag-10) ?? .stand
             }
             hybrid.command(moving || tag < 70 || tag >= 77 ? tag : 74)
         }
+        if hybrid.listeningHold && hybrid.state == .sit { goal = .sit }
         if hybrid.edge == 9 { moving = false }
         let dt = entering || clock == 0 || t-clock > 1 ? 1.0/60 : max(0,t-clock)
         let ticks = Int((dt*120).rounded())
@@ -206,7 +225,6 @@ final class SceneSlot {
         expression = face(signal.state,packet?["turnExpression"] as? String,t)
         // SpeechShape and Painted.speech share slots 1 (parted), 2...6 (A I U E O).
         // Smooth only the energy fallback. Explicit silence bypasses the filter.
-        let sounding = signal.state == .speaking && energy > 0
         if !sounding || fallbackEnergy == 0 { fallbackEnergy = sounding ? energy : 0 }
         else { fallbackEnergy += (energy - fallbackEnergy) * (1 - exp(-32 * dt)) }
         let voice = !sounding ? 0 : (1...6).contains(viseme) ? viseme : min(6,1+Int(fallbackEnergy*6))

@@ -66,7 +66,66 @@ func runReaderChecks() {
   precondition(r.cursor == start)
   tick(&r, 6000)
   precondition(r.cursor.page > 1 && r.cursor.page == 1 + r.committed)
+  // H10 Step 5.1: closeAfterPage at page boundary and exact next-6-fixations continuation parity.
+  for targetPage in [1, 2] {
+    var s = Reader(), ref = Reader()
+    s.receive(.read)
+    ref.receive(.read)
+    tick(&s, 156)
+    tick(&ref, 156)
+    while s.cursor.page < targetPage {
+      tick(&s, 1)
+      tick(&ref, 1)
+    }
+    tick(&s, 180)
+    tick(&ref, 180)
+    precondition(s.canCloseAfterPage && !s.closeAfterPage)
+    s.receive(.closeAfterPage)
+    precondition(s.closeAfterPage)
+    while !s.hasBookmark {
+      tick(&s, 1)
+      if s.action == .read { tick(&ref, 1) }
+    }
+    precondition(!s.closeAfterPage && s.saved?.page == targetPage && s.saved?.atEnd == true)
+    while s.mode != .hold { tick(&s, 1) }
+    precondition(s.canReopenBook && !s.canCloseBook)
+    s.receive(.end(s.token))
+    while s.restores == 0 { tick(&s, 1) }
+    precondition(s.markErrors == 0 && s.cursor == ref.cursor && s.cursor.atEnd)
+    var sNext = [Bookmark](), refNext = [Bookmark]()
+    var lastS = s.cursor.ordinal, lastRef = ref.cursor.ordinal
+    while sNext.count < 6 {
+      tick(&s, 1)
+      if s.cursor.ordinal != lastS { sNext.append(s.cursor); lastS = s.cursor.ordinal }
+    }
+    while refNext.count < 6 {
+      tick(&ref, 1)
+      if ref.cursor.ordinal != lastRef { refNext.append(ref.cursor); lastRef = ref.cursor.ordinal }
+    }
+    precondition(sNext == refNext && s.committed == targetPage)
+  }
+
+  // H10 Step 5.1: full-body seated park / repeated call while parked / resume / abandon checks.
+  var seated = Reader()
+  seated.receive(.read)
+  tick(&seated, 520)
+  let expectedMark = seated.cursor
+  seated.receive(.call(5))
+  tick(&seated, 84)
+  seated.receive(.park)
+  precondition(!seated.needPages && seated.hasBookmark && seated.canReopenBook)
+  tick(&seated, 600)
+  seated.receive(.call(2))
+  precondition(!seated.needPages && seated.saved == expectedMark && seated.canReopenBook)
+  seated.receive(.resume)
+  precondition(seated.needPages && seated.entry == 156 && seated.action == .seek)
+  while seated.restores == 0 { tick(&seated, 1) }
+  precondition(seated.markErrors == 0 && seated.cursor == expectedMark && !seated.hasBookmark)
+  seated.receive(.call(5))
+  seated.receive(.park)
+  seated.receive(.abandon)
+  precondition(!seated.hasBookmark && !seated.canReopenBook && !seated.interaction)
   print(
-    "reader: recall through step 617, release, single landing, stale tokens, restart, natural reading OK"
+    "reader: recall through step 617, release, single landing, stale tokens, restart, natural reading, H10 park/resume OK"
   )
 }
