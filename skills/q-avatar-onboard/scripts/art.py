@@ -55,10 +55,10 @@ def cutout(path):
     occupied = cv2.dilate(alpha.max(axis=0)[None, :], np.ones((1, max(3, im.width // 100)), np.uint8))[0]
     spans = np.flatnonzero(np.diff(np.r_[0, occupied, 0])).reshape(-1, 2)
     boxes = []
-    for l, r in spans:
-        y, x = np.where(alpha[:, l:r])
+    for left, right in spans:
+        y, x = np.where(alpha[:, left:right])
         if x.size:
-            boxes.append((int(l + x.min()), int(y.min()), int(l + x.max() + 1), int(y.max() + 1)))
+            boxes.append((int(left + x.min()), int(y.min()), int(left + x.max() + 1), int(y.max() + 1)))
     require(boxes, "empty seed")
     box = max(boxes, key=lambda b: (round((b[3] - b[1]) / im.height, 1), -b[0]))
     return Image.fromarray(pixels).crop(box), box
@@ -67,8 +67,16 @@ def cutout(path):
 def seed_job(job, seed, role):
     front, box = cutout(seed)
     master = Image.new("RGBA", SIZE)
-    front = ImageOps.contain(front, (940, 1320), Image.Resampling.LANCZOS)
-    master.paste(front, ((1086 - front.width) // 2, (1448 - front.height) // 2))
+
+    if role["mode"] == "codex-hybrid":
+        from geometry import fit_front
+
+        shutil.copyfile(seed, job / "locked-source")
+        master, lock = fit_front(front, box, role["landmarks"])
+        save(job / "geometry-lock.json", lock)
+    else:
+        front = ImageOps.contain(front, (940, 1320), Image.Resampling.LANCZOS)
+        master.paste(front, ((1086 - front.width) // 2, (1448 - front.height) // 2))
     master.save(job / "seed.png")
     a = np.asarray(master)
     palette = Image.fromarray(a[a[:, :, 3] > 200, :3].reshape(-1, 1, 3)[::25]).quantize(8).getpalette()
@@ -87,10 +95,19 @@ def seed_job(job, seed, role):
         for u, v in dots
         if x < 543 < u and 120 < u - x < 390
     ]
-    _, l, r, y = min(pairs, default=(0, 440, 648, 512))
+    _, left, right, y = min(pairs, default=(0, 440, 648, 512))
     role.update(
-        seed_sha256=digest(seed), box=box, palette=colors, detected=bool(pairs), eyes=[[l, y], [r, y]]
+        seed_sha256=digest(seed),
+        box=box,
+        palette=colors,
+        detected=bool(pairs),
+        eyes=[[left, y], [right, y]],
     )
+    anchors = {"eyes": role["eyes"], "size": SIZE}
+    if role["mode"] == "codex-hybrid":
+        anchors.update(lock["points"])
+        anchors["eyes"] = role["eyes"] = [anchors[k] for k in ("left_eye", "right_eye")]
+        anchors["feet_y"] = lock["canvas"]["box"][3]
     save(job / "role.json", role)
     save(
         job / "art_tasks.json",
@@ -98,7 +115,7 @@ def seed_job(job, seed, role):
             reference="seed.png",
             palette=colors,
             plates=TASKS,
-            anchors={"size": SIZE, "eyes": [[440, 512], [648, 512]], "mouth": [546, 596], "feet_y": 1242},
+            anchors=anchors,
             components={
                 "iris": "eyes/E01..E08.png, transparent RGBA 384x192",
                 "mouth": [f"mouth/{v}.png, transparent RGBA 96x64" for v in VOWELS],
@@ -109,9 +126,9 @@ def seed_job(job, seed, role):
 
 
 def fallback(master, role, key):
-    (l, y), (r, _) = role["eyes"]
-    x = np.interp(np.arange(1086), [0, 440, 648, 1085], [0, l, r, 1085])
-    ymap = np.interp(np.arange(1448), [0, 512, 596, 1447], [0, y, y + 0.4 * (r - l), 1447])
+    (left, y), (right, _) = role["eyes"]
+    x = np.interp(np.arange(1086), [0, 440, 648, 1085], [0, left, right, 1085])
+    ymap = np.interp(np.arange(1448), [0, 512, 596, 1447], [0, y, y + 0.4 * (right - left), 1447])
     im = Image.fromarray(
         cv2.remap(np.array(master), *np.meshgrid(x.astype("f"), ymap.astype("f")), cv2.INTER_CUBIC)
     )
@@ -138,19 +155,49 @@ def fallback(master, role, key):
     return im
 
 
+def plate_keys(job):
+    keys = set(TASKS)
+    path = job / "motion.json"
+    if path.is_file():
+        tracks = json.loads(path.read_text())
+        standard = {"primary", "secondary", "stroll"}
+        require(set(tracks) in (standard, standard | {"tap", "left", "right"}), "motion tracks")
+        extra = {"primary/4", "primary/5", "secondary/4", "secondary/5", "tap/0", "tap/1", "left", "right"}
+        used = {row[0] for track in tracks.values() for row in track}
+        require(used <= keys | extra, "unknown plate")
+        require({f"stroll/{i}" for i in range(8)} <= used, "missing walk direction")
+        for name, rows in tracks.items():
+            for key, ms, flip, dx in rows:
+                require(key == "full/E02" or key.split("/")[0] == name, "wrong clip")
+                if flip:
+                    require(
+                        key in {"stroll/5", "stroll/6", "stroll/7"} and dx > 0, "only mirror west to east"
+                    )
+        keys = {key for key in keys if key.startswith("full/")} | used
+    return sorted(keys)
+
+
 def register(job, role, art):
+    from geometry import master as reference, compare
+
+    locked = reference(job)
     master = Image.open(job / "seed.png")
     ref = None
     scores = {}
-    for key in ["full/E02", *(k for k in TASKS if k != "full/E02")]:
+    for key in ["full/E02", *(k for k in plate_keys(job) if k != "full/E02")]:
         path = art / (key + ".png")
         im = Image.open(path) if path.exists() else fallback(master, role, key)
         require(im.mode == "RGBA" and im.size == SIZE, key)
+        if locked is not None and key.startswith("full"):
+            compare(locked, im, key, key == "full/E02")
         a = np.asarray(im)
         if key.startswith("full"):
             if ref is None:
                 ref = a
-            _, shift = align_layer_to_master(a, ref, max_shift=16)
+            if locked is None:
+                _, shift = align_layer_to_master(a, ref, max_shift=16)
+            else:
+                shift = dict(aligned=False, dx=0, dy=0)
             dx, dy = (shift["dx"], shift["dy"]) if shift["aligned"] else (0, 0)
             if abs(dx) + abs(dy) > 0.1:
                 a = warp_rgba(a, [[1, 0, dx], [0, 1, dy]], SIZE)
@@ -245,7 +292,11 @@ def cached_eyes(folder):
 def lips(job, art, base, curve):
     tile = Image.new("RGBA", (384, 192))
     y, x = np.indices((64, 96))
-    tile.paste(fill(job, base.crop(MOUTH), (abs(x - 48) < 32) & (abs(y - 32) < 13)))
+    blank = art / "neutral_face_blank.png"
+    if blank.is_file():
+        tile.paste(component(blank, SIZE).crop(MOUTH))
+    else:
+        tile.paste(fill(job, base.crop(MOUTH), (abs(x - 48) < 32) & (abs(y - 32) < 13)))
     for i, name in enumerate(VOWELS):
         parts = sorted((art / "P0").glob(f"M*/layers/P0-M?-{i}-*.png"))
         if parts:
@@ -270,6 +321,7 @@ def editable(job, base, layers, opened, mouth):
     back = base.copy()
     back.paste(skin, EYES[:2])
     back.paste(mouth.crop((0, 0, 96, 64)), MOUTH[:2])
+    back.putalpha(base.getchannel("A"))
     back.save(job / "faceless.png")
     rows = [("Underpaint", np.array(back), True)]
     for side, offset in (("L", 0), ("R", 192)):
@@ -320,7 +372,19 @@ def atlases(job, art):
         put(15, brow)
         put_lids(put, lids)
         put(17, mouth)
-        a = np.array(atlas)[:, :, 3]
+        # Restrict extrapolated lid centers to a nonnegative gap outside the open aperture.
+        pixels = np.array(atlas)
+        for k in range(3):
+            upper, lower = pixels[960 + 2 * k : 962 + 2 * k, 384:768, 3]
+            cross = upper > lower
+            require(
+                not pixels[(k + 1) * 192 : (k + 2) * 192, 768:, 3][:, cross].any(),
+                "lid crossing inside aperture",
+            )
+            mid = (upper.astype(int) + lower + 1) // 2
+            upper[cross] = lower[cross] = mid[cross]
+        atlas = Image.fromarray(pixels)
+        a = pixels[:, :, 3]
         for side in (0, 192):
             counts = []
             for k in range(4):
@@ -347,7 +411,18 @@ def perch(job):
 
         def frame(slot):
             canvas = Image.new("RGBA", (1320, 1600))
-            canvas.paste(Image.open(job / f"full/E{slot:02}.png"), offset)
+            source = Image.open(job / f"full/E{slot:02}.png")
+            # Preserve the entire silhouette; put the mouth at the slot anchor.
+            cx, cy = offset[0] + 546, offset[1] + 596
+            left, t, right, b = source.getbbox()
+            scale = min(
+                1,
+                (1590 - cy) / max(1, b - 596),
+                (1310 - cx) / max(1, right - 546),
+                (cx - 10) / max(1, 546 - left),
+            )
+            tile = source.resize(tuple(round(d * scale) for d in SIZE), Image.Resampling.LANCZOS)
+            canvas.paste(tile, (round(cx - 546 * scale), round(cy - 596 * scale)))
             return canvas
 
         base = frame(2)
@@ -379,11 +454,13 @@ def perch(job):
 
 def decompose(job, role, art):
     if role["mode"] == "codex-hybrid":
-        missing = [k for k in TASKS if not (art / (k + ".png")).is_file()]
+        missing = [k for k in plate_keys(job) if not (art / (k + ".png")).is_file()]
         for i in range(1, 9):
             layers = art / ("P0" if i == 2 else f"expressions/E{i:02}")
-            if not (layers / "E1").exists() and not (art / f"eyes/E{i:02}.png").is_file():
+            if not (layers / "E1").exists() or not (layers / "E2").exists():
                 missing.append(f"eyes/E{i:02}")
+        if not (art / "neutral_face_blank.png").is_file():
+            missing.append("neutral_face_blank")
         for i, vowel in enumerate(VOWELS):
             if (
                 len(list((art / "P0").glob(f"M*/layers/P0-M?-{i}-*.png"))) != 4
@@ -396,9 +473,23 @@ def decompose(job, role, art):
         {
             str(p.relative_to(art)): digest(p)
             for p in art.rglob("*.png")
-            if p.parts[len(art.parts)] in {*LABELS, "eyes", "mouth", "P0", "expressions"}
+            if p.parts[len(art.parts)]
+            in {
+                *LABELS,
+                "eyes",
+                "mouth",
+                "P0",
+                "expressions",
+                "left.png",
+                "right.png",
+                "tap",
+                "neutral_face_blank.png",
+            }
         },
     )
     register(job, role, art)
     atlases(job, art)
+    from geometry import audit_front
+
+    audit_front(job)
     perch(job)

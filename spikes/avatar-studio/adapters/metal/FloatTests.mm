@@ -297,6 +297,23 @@ int main(int argc, char **argv) {
         }
         check(!r.pose({.previousFace=8,.faceBlend=.1},false),"bad blend slot");
         puts("PASS float turn expressions, aliases, nod, audio, tap, invitation and return");
+        if (rig[@"tracks"][@"tap"]) {
+            Motion feedback;
+            feedback.floating.rig=rig;
+            double time=0;
+            for (NSArray *row in rig[@"tracks"][@"tap"]) {
+                Pose pose;
+                feedback.next(time,time==0 ? Event{Input::release,0,Event::tapHead} : Event{},pose);
+                check([pose.frameKey isEqual:row[0]],"tap plate");
+                draw(pose);
+                feedback.publish(pose,time);
+                time=feedback.floating.end+.001;
+            }
+            Pose released;
+            feedback.next(time,{},released);
+            check(!released.frameKey,"tap release");
+            for (NSString *key in @[@"left",@"right"]) draw({.frameKey=key});
+        }
         Motion manual;
         manual.floating.rig=rig;
         for (int i=1;i<=8;i++) {

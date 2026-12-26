@@ -66,6 +66,12 @@ struct FloatMotion {
             reaction=event.action==Event::tapBody ? @"manual" : event.action==Event::tapHead ?
                      @"tapHead" : event.action==Event::tapFace ? @"tapFace" : @"greet";
         }
+        if (tapped && !busy && !invited && rig[@"tracks"][@"tap"] &&
+            (event.action==Event::tapHead || event.action==Event::tapHand)) {
+            clip=@"tap";
+            cursor=0;
+            end=0;
+        }
         bool detailed=rig[@"portrait"]!=nil;
         if (detailed) {
             // No vowel guessing from a reply packet or a timer. Zero and
@@ -84,7 +90,7 @@ struct FloatMotion {
             }
             p.lips=lips;
         }
-        if (clip) {
+        if (clip && ![clip isEqual:@"tap"]) {
             NSArray *rows=rig[@"tracks"][clip];
             bool advance=!end || t>=end;
             if (end && advance && ++cursor==rows.count) clip=nil;
@@ -151,6 +157,21 @@ struct FloatMotion {
         double degrees=roll+1.4*sin(u-.8)+2.7*p.h+2.2*rise-3*dip;
         double scale=1+.012*p.b+.034*rise-.014*dip+.009*p.open;
         double flex=.76*sin(2*u-.8)+.18*sin(3*u)+.3*p.g+.42*rise;
+        // Optional fixed cels own their entire face. Preserve speech, manual
+        // expressions and the original tap envelope on both new and old rigs.
+        if ([clip isEqual:@"tap"]) {
+            NSArray *rows=rig[@"tracks"][clip];
+            if (end && t>=end) { ++cursor; end=0; }
+            if (cursor>=rows.count) clip=nil;
+            else {
+                if (!end) end=t+[rows[cursor][1] doubleValue]*.001;
+                p.frameKey=rows[cursor][0];
+                p.faceBlend=0;
+            }
+        } else if (rig[@"tracks"][@"left"] && !busy && !invited && (!reaction || t-tap>=4) && !p.face &&
+                   !p.faceBlend && !p.blink && p.focus && abs(p.g)>.82) {
+            p.frameKey=p.g<0 ? @"left" : @"right";
+        }
         p.floating={float(clamp(y,-25.,21.)),float(clamp(degrees,-5.,5.)),
                     float(clamp(scale,.97,1.045)),float(clamp(flex,-1.,1.))};
     }

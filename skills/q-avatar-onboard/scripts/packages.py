@@ -6,7 +6,7 @@ import struct
 import subprocess
 import sys
 
-from art import SIZE, TASKS
+from art import SIZE, plate_keys
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from ensure_workbench import KEYS, METAL, require, run
@@ -60,7 +60,17 @@ def rig():
 
 def pack(job, portrait):
     model = rig()
-    paths = {key: job / (key + ".png") for key in TASKS}
+    paths = {key: job / (key + ".png") for key in plate_keys(job)}
+    if (job / "geometry-lock.json").exists():
+        marks = json.loads((job / "geometry-lock.json").read_text())["points"]
+        patches = []
+        for side in ("left_eye", "right_eye"):
+            x, y = marks[side]
+            patches.append([round(x / 2) - 35, round(y / 2) - 28, 70, 54])
+        model["patches"] = patches + [[253, 288, 40, 18]]
+    if (job / "motion.json").is_file():
+        clips = json.loads((job / "motion.json").read_text())
+        model["tracks"] = clips
     if portrait:
         model["portrait"] = "portrait/eyes-lips-v1"
         model["eyeAtlases"] = {key: "portrait/" + key for key in model["faces"][1:]}
@@ -72,7 +82,7 @@ def pack(job, portrait):
     images = {}
     for key, path in sorted(paths.items()):
         im = Image.open(path)
-        plate = key in TASKS
+        plate = not key.startswith("portrait/")
         require(im.mode == "RGBA" and im.size == (SIZE if plate else (1152, 1152)), path)
         stream = io.BytesIO()
         if plate:
@@ -105,6 +115,9 @@ def packages(job, slug):
 
 
 def compile_and_sign(job, slug):
+    from geometry import audit_front, verify_package, render_check
+
+    audit_front(job)
     binary = job / "FloatTests"
     run(
         "xcrun",
@@ -126,13 +139,20 @@ def compile_and_sign(job, slug):
     for portrait, path in enumerate(paths):
         dest = job / ("portrait" if portrait else "fp1")
         dest.mkdir(exist_ok=True)
-        path.write_bytes(pack(job, portrait))
+        blob = pack(job, portrait)
+        verify_package(job, blob)
+        path.write_bytes(blob)
         with (dest / "matrix.log").open("w") as log:
             run(binary, path, METAL / "Audit.metal", dest, stdout=log, stderr=subprocess.STDOUT)
+        render_check(job, (dest / "neutral.bgra").read_bytes(), "metal-" + dest.name)
     log = run(
         sys.executable, METAL / "portrait_routes_check.py", binary, paths[1], stdout=subprocess.PIPE
     ).stdout
-    require(b"PASS 272 " in log, "route matrix")
+    tracks = (
+        json.loads((job / "motion.json").read_text()) if (job / "motion.json").exists() else rig()["tracks"]
+    )
+    routes = 8 * (8 + sum(map(len, tracks.values())))
+    require(f"PASS {routes} ".encode() in log, "route matrix")
     (job / "routes.log").write_bytes(log)
     key = serialization.load_pem_private_key((KEYS / "local.pem").read_bytes(), password=None)
     for path in paths:

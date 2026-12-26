@@ -10,8 +10,9 @@ import sys
 import time
 from pathlib import Path
 
+# Keep the managed checkout free of bytecode before importing local modules.
 sys.dont_write_bytecode = True
-from ensure_workbench import (
+from ensure_workbench import (  # noqa: E402
     ENV,
     KEYS,
     PYTHON,
@@ -23,7 +24,7 @@ from ensure_workbench import (
     require,
     run,
 )
-from verify_q_onboarding import (
+from verify_q_onboarding import (  # noqa: E402
     activate,
     atomic,
     audit_slots,
@@ -138,6 +139,7 @@ def main():
         choices=["init-seed", "decompose-and-export", "compile-and-sign", "assemble-and-verify", "build"],
     )
     parser.add_argument("--seed", type=Path)
+    parser.add_argument("--landmarks", type=Path, help="approved source pixel coordinates in JSON")
     parser.add_argument("--slug")
     parser.add_argument("--name")
     parser.add_argument("--art-dir", type=Path)
@@ -163,9 +165,12 @@ def main():
             parser.error("specify --seed")
         name = args.name or args.seed.stem
         require(re.fullmatch(r"[\w .-]{1,48}", name) and name.strip(), "invalid display name")
+        if args.art_mode == "codex-hybrid" and not args.landmarks:
+            parser.error("production needs --landmarks for the original front")
+        landmarks = json.loads(args.landmarks.read_text()) if args.landmarks else {}
         job.mkdir(parents=True)
         save(job / "before.json", snapshot())
-        seed_job(job, args.seed, dict(name=name, slug=args.slug, mode=args.art_mode))
+        seed_job(job, args.seed, dict(name=name, slug=args.slug, mode=args.art_mode, landmarks=landmarks))
         print(job / "art_tasks.json", flush=True)
     role = json.loads((job / "role.json").read_text())
     require(role["slug"] == args.slug, "job identity")
@@ -188,6 +193,12 @@ def main():
         if role["mode"] == "procedural-fallback":
             print("Smoke test only", job)
             return
+        from geometry import audit_front, verify_package
+        from packages import packages
+
+        audit_front(job)
+        for path in packages(job, args.slug):
+            verify_package(job, path.read_bytes())
         head = clean()
         history = [(outside(p), p.stem) for p in args.previous]
         activate(job, role, history)
