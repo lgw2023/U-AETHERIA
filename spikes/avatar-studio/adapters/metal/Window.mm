@@ -1234,7 +1234,7 @@ struct PulseFrame {
     desktop.companionStage = ^NSDictionary *{
         HNativeStage *stage = self->_skins.stage;
         return @{@"H01":@(stage != nil),@"scene":@(stage.fullScene),
-                 @"H9":@(stage.hasWork),@"peak":@(stage.scenePeak)};
+                 @"H9":@(stage.hasWork),@"H10":@(stage.hasHold),@"peak":@(stage.scenePeak)};
     };
 #endif
     desktop.dockStage = ^(DockStageAction action) {
@@ -1307,6 +1307,8 @@ struct PulseFrame {
         return @{@"edge":@(stage.sceneEdge), @"pose":@(stage.scenePose), @"face":@(stage.sceneFace),
                  @"page":@(stage.scenePage), @"peak":@(stage.scenePeak), @"frames":@(self->_seq),
                  @"bookmark":@(stage.hasReadingBookmark), @"restores":@(stage.readingRestores),
+                 @"hasHold":@(stage.hasHold), @"holdingBook":@(stage.holdingBook),
+                 @"canReopen":@(stage.canReopenBook),
                  @"autoPaused":@(stage.autoPausedReading)};
     };
 #endif

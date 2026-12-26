@@ -10,12 +10,13 @@ vertex V actor(uint v [[vertex_id]],uint i [[instance_id]],constant U &u [[buffe
                device const int4 *meta [[buffer(1)]]) {
     int j=order[i];
     float sit=u.pose.x, read=u.pose.y, rest=u.pose.z, t=u.pose.w;
+    float fold=max(0.f,-u.contact.w);
     bool lift=sit<.78f;
     bool on=true;
     if(j==3||j==4)on=!lift;
     if(j==11||j==12||j==15)on=lift;
-    if(j==8)on=!lift&&read<.26f&&rest<.39f;
-    if(j==7||j==5||j==6)on=read>=.26f;
+    if(j==8)on=!lift&&(read<.26f||fold>0)&&rest<.39f;
+    if(j==7||j==5||j==6)on=read>=.26f||fold>0;
     if(j==9||j==10)on=rest>=.39f;
     if(j==14)on=read>=.26f && t>204 && t<960;
     if(u.contact.w>0)on=j<3;
@@ -104,6 +105,7 @@ fragment float4 paint(V v [[stage_in]],constant U &u [[buffer(0)]],
     int j=v.id;
     float2 p=v.p;
     float sit=u.pose.x, read=u.pose.y, rest=u.pose.z, t=u.pose.w;
+    float fold=max(0.f,-u.contact.w);
     float scale=u.screen.z;
     float breath=-1.65f*u.sway.y;
     float2 sway=float2(u.sway.x*.75f*(1-u.contact.y),breath);
@@ -113,6 +115,8 @@ fragment float4 paint(V v [[stage_in]],constant U &u [[buffer(0)]],
     float2 seat=float2(0,-145*(1-descent));
     float2 lean=float2(-99,-164)*(1-rest)+float2(-10,-18)*(1-u.contact.x);
     if(j==13) {
+        // The neck follows the gaze without switching the seated body pose.
+        read*=1-smoothstep(0.f,1.f,fold);
         float2 neck=mix(float2(351,346)+root,float2(275,502)+seat,smoothstep(.65f,.87f,sit));
         neck+=float2(-4,4)*read+float2(99,164)*rest+float2(5,10)*u.contact.x-float2(10,18)*(1-u.contact.x)*rest;
         float roll=mix(-6.4f,-2.f,read)+17.f*rest;
@@ -168,9 +172,11 @@ fragment float4 paint(V v [[stage_in]],constant U &u [[buffer(0)]],
     float2 q=p-sway*(1-smoothstep(590.f,840.f,p.y));
     if(j==8) {
         q-=seat;
+        if(fold>0 && q.y>=760.f)return 0;
         q-=float2(89,146)*rest*(1-smoothstep(566.f,897.f,p.y));
         float edge=smoothstep(38.f,69.f,abs(q.x-270.f));
-        return atlas.sample(q,scale)*smoothstep(490.f+edge*13,494.f+edge*13,q.y);
+        float opacity=fold>0?smoothstep(0.f,.13f,fold):1.f;
+        return atlas.sample(q,scale)*smoothstep(490.f+edge*13,494.f+edge*13,q.y)*opacity;
     }
     if(j==9||j==10) {
         q=p-sway-lean*(1-smoothstep(670.f,922.f,p.y));
@@ -238,11 +244,49 @@ fragment float4 paint(V v [[stage_in]],constant U &u [[buffer(0)]],
     q.x=308.f+(q.x-308.f)*(1+.28f*hold);
     q.y-=52*hold;
     if(j==7) {
+        if(fold>0) {
+            float waist=smoothstep(698.f,740.f,q.y)*smoothstep(177.f,205.f,q.x);
+            float torso=mix(1.f,waist,smoothstep(0.f,.13f,fold));
+            return atlas.sample(q,scale)*torso*smoothstep(490.f,494.f,q.y);
+        }
         // The supporting hand also touches the old bodice cut. Its filtered
         // fringe must not remain behind the lifted wrist.
         if(t>12 && t<966 && q.x>399 && q.y>625 && q.y<690)return 0;
         float edge=smoothstep(38.f,69.f,abs(q.x-270.f));
         return atlas.sample(q,scale)*smoothstep(490.f+edge*13,494.f+edge*13,q.y);
+    }
+    if(fold>0) {
+        // Inverse hinge about the moving spine. Keep the elbows seated.
+        float2 r=q/.75f;
+        float k=smoothstep(.06f,.78f,fold);
+        float handoff=smoothstep(.74f,.80f,fold);
+        float grip=smoothstep(.255f,.325f,fold);
+        if(j==6) {
+            float2 release=float2(-57,70)*smoothstep(.16f,.39f,fold);
+            return atlas.sample((r-release)*.75f,scale)*(1-grip);
+        }
+        float spine=mix(407.f,286.f,k);
+        float side=r.x-spine;
+        float width=side<0 ? mix(1.f,.045f,k) : mix(1.f,1.176f,k);
+        float2 src=float2(407.f+side/width,836.f+(r.y-836.f-39.f*k)/(1+.26f*k));
+        float4 moving=atlas.sample(src*.75f,scale);
+        float replace=smoothstep(.12f,.26f,fold);
+        // The clean board behind the original grip lives in Seat layer 15.
+        if(src.x>462 && src.y>839 && src.y<929) {
+            Sheet cover={meta+15*12+1,map,bank};
+            moving=mix(moving,cover.sample(src*.75f,scale),replace);
+        }
+        float lower=950.f-.21f*abs(src.x-410);
+        float right=550.f-.19f*(src.y-780);
+        float border=min(min(src.x-290.f,right-src.x),lower-src.y);
+        float board=smoothstep(-2.f,2.f,border);
+        // Fill the hand cut only on the blank left board.
+        if(src.x<355 && src.y>824 && src.y<920 && border>0) {
+            float4 cloth=atlas.sample(float2(357+fract(src.x/16)*11,src.y)*.75f,scale);
+            moving=mix(moving,cloth,replace*smoothstep(0.f,6.f,border));
+        }
+        float outer=1-smoothstep(.11f,.31f,fold);
+        return moving*mix(outer,1-handoff,board);
     }
     if(t<=12 || t>=966)return atlas.sample(q,scale);
     float raised=smoothstep(12.f,204.f,t)*(1-smoothstep(736.f,966.f,t));

@@ -55,3 +55,61 @@ fragment float4 page(Quad q [[stage_in]],device const ushort *a [[buffer(0)]],
     float2 r=(float2(v.flow.xy)-128)*.5;
     return mix(patch(a,q.p-t*f),patch(b,q.p-(1-t)*r),smoothstep(.24f,.76f,t));
 }
+
+// H10 shares the transient page/stool slot. Each bilinear tap resolves its
+// own sparse block. Decode in linear light before spatial or mip filtering.
+struct HoldTiles {
+    device const int4 *meta;
+    float4 tap(int4 d,int2 p) const {
+        if(any(p<0)||any(p>=d.yz))return 0;
+        device const ushort *map=(device const ushort*)(meta+53);
+        int id=map[d.x+(p.y>>4)*d.w+(p.x>>4)];
+        if(!id)return 0;
+        device const uchar4 *bank=(device const uchar4*)(meta+512);
+        float4 v=float4(bank[256*(id-1)+16*(p.y&15)+(p.x&15)])/255.f;
+        return float4(min(v.rgb*v.rgb,v.aaa),v.a);
+    }
+    float4 linear(int4 d,float2 uv) const {
+        float2 p=uv*float2(d.yz)-.5f;
+        int2 i=int2(floor(p));
+        float2 f=fract(p);
+        return mix(mix(tap(d,i),tap(d,i+int2(1,0)),f.x),
+                   mix(tap(d,i+int2(0,1)),tap(d,i+1),f.x),f.y);
+    }
+    float4 sample(int layer,float2 p,float lod) const {
+        float4 rect=float4(meta[12*layer]);
+        float2 uv=(p-rect.xy)/rect.zw;
+        if(any(uv<0)||any(uv>1))return 0;
+        int i=12*layer+1+int(lod);
+        return mix(linear(meta[i],uv),linear(meta[i+1],uv),fract(lod));
+    }
+};
+
+fragment float4 hold(Quad q [[stage_in]],device const int4 *meta [[buffer(0)]],
+                     constant float4 &motion [[buffer(1)]]) {
+    float2 p=float2(2*(q.p.x-100),2*q.p.y);
+    if(p.y<704 || p.y>2080)return 0;
+    p-=float2(motion.y,-2.2f*motion.z)*(1-smoothstep(590.f,840.f,p.y*.75f));
+    float k=motion.x, lift=smoothstep(.06f,.78f,k);
+    float transfer=smoothstep(.74f,.80f,k);
+    float reach=smoothstep(.10f,.28f,k);
+    float lod=clamp(-log2(motion.w),0.f,9.f);
+    HoldTiles atlas={meta};
+    float2 spine=float2(meta[48].xy)/16.f;
+    float2 star=float2(meta[52].xy)/16.f;
+    float2 offset=(float2(489,836)-star)*(1-lift);
+    float2 book=p-offset;
+    book.x=spine.x+(book.x-spine.x)/(1-.16f*(1-lift));
+    float2 l=p-float2(-14,-51)*(1-lift)*(1-smoothstep(900.f,1040.f,p.y));
+    float2 r=p-float2(71,-62)*(1-lift)*(1-smoothstep(424.f,506.f,p.x));
+    float4 c=atlas.sample(0,p,lod)*reach;
+    float4 cover=atlas.sample(1,book,lod)*transfer;
+    c=cover+c*(1-cover.a);
+    float4 left=atlas.sample(2,l,lod)*reach;
+    c=left+c*(1-left.a);
+    // Keep the cuff against its lower lining while the grip travels to the
+    // bottom edge. Only the palm waits for the original fingertips to lift.
+    float cuff=max(smoothstep(457.f,489.f,p.x),smoothstep(1018.f,1042.f,p.y));
+    float4 right=atlas.sample(3,r,lod)*mix(smoothstep(.255f,.325f,k),reach,cuff);
+    return right+c*(1-right.a);
+}

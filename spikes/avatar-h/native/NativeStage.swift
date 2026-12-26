@@ -19,6 +19,14 @@ func nativeLibrary(_ device: MTLDevice, _ file: URL) throws -> MTLLibrary {
     // exec replaces the address space without invoking atexit handlers.
     @objc static func retireSnapshots() { WorkMedia.retireProcess() }
     @objc var fullScene: Bool { scene != nil }
+    @objc var hasHold: Bool { scene?.hybrid.hasHold ?? false }
+    @objc var holdLoadFailed: Bool { scene?.hybrid.holdLoadFailed ?? false }
+    @objc var holdingBook: Bool { scene?.hybrid.holdingBook ?? false }
+    @objc var sceneCrossings: Int { scene?.hybrid.crossings ?? 0 }
+    @objc var sceneFold: Double { scene?.hybrid.actor.reader.fold ?? 0 }
+    @objc var sceneBuffer: Int { scene?.hybrid.transientSize ?? 0 }
+    @objc var sceneCharged: Int { scene?.hybrid.charged ?? 0 }
+    @objc var sceneMarkErrors: Int { scene?.hybrid.actor.reader.markErrors ?? 0 }
     @objc var hasWork: Bool { scene?.hybrid.hasWork ?? false }
     @objc var wearingWork: Bool { scene?.hybrid.body.work ?? false }
     @objc var sceneEdge: Int { scene?.hybrid.edge ?? 0 }

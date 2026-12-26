@@ -14,6 +14,7 @@ cp Stage.metal "$out/"
 shaders=(Stage.metal)
 scene_sources=()
 if [[ ${AETHERIA_BUILD_H_SCENES:-0} == 1 ]]; then
+    python3 -B native/hold_pin.py >> "$out/Pin.swift"
     source native/scene-sources.sh
     shaders+=(H6.metal Turn.metal Body.metal Seat.metal Bridge.metal)
 fi

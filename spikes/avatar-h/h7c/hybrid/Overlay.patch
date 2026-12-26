@@ -5,7 +5,7 @@
    }
  
 -  func encode(_ cmd: MTLCommandBuffer, _ out: MTLTexture, _ pose: Pose, _ face: Affect) throws {
-+  func encode(_ cmd: MTLCommandBuffer, _ out: MTLTexture, _ pose: Pose, _ face: Affect, stoolOnly: Bool = false, under: ((MTLRenderCommandEncoder) -> Void)? = nil, over: ((MTLRenderCommandEncoder) -> Void)? = nil) throws {
++  func encode(_ cmd: MTLCommandBuffer, _ out: MTLTexture, _ pose: Pose, _ face: Affect, stoolOnly: Bool = false, foldProgress: Float = 0, under: ((MTLRenderCommandEncoder) -> Void)? = nil, over: ((MTLRenderCommandEncoder) -> Void)? = nil) throws {
      guard let t = target else { throw Failure("draining") }
      try player.encode(cmd,t,pose,face,audit:false)
      guard let mip = cmd.makeBlitCommandEncoder() else { throw Failure("mips") }
@@ -19,7 +19,7 @@
 -    let uniforms = [SIMD4(Float(out.width),Float(out.height),scale,full ? 1:0),
 +    var uniforms = [SIMD4(Float(out.width),Float(out.height),scale,full ? 1:0),
        SIMD4(Float(drape.drift),Float(drape.breath),Float(drape.offset.x),Float(drape.offset.y))] + motion.uniforms
-+    if stoolOnly { uniforms[3].w = 1 }
++    if stoolOnly { uniforms[3].w = 1 } else if foldProgress > 0 { uniforms[3].w = -min(1,foldProgress) }
      uniforms.withUnsafeBytes {
        draw.setVertexBytes($0.baseAddress!,length:$0.count,index:0)
        draw.setFragmentBytes($0.baseAddress!,length:$0.count,index:0)

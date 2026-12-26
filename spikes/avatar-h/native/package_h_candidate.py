@@ -58,6 +58,9 @@ def build(args):
     native = work/"native"
     command = ["bash", HERE/"build.sh", native, work/"h01.pub", "-DAETHERIA_H_CANDIDATE"]
     if args.companion:
+        public = args.trust/"h10.pub"
+        if not os.getenv("H10_PUBLIC_KEY") and (public.exists() or public.is_symlink()):
+            os.environ["H10_PUBLIC_KEY"] = str(public.absolute())
         command = ["env", "AETHERIA_BUILD_SIDE_DOCK=1", "AETHERIA_BUILD_H_SCENES=1",
                    *command, "-DAETHERIA_COMPANION"]
     run(*command)

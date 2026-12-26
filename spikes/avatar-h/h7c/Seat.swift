@@ -3,6 +3,7 @@ import Metal
 import Foundation
 
 struct Seat {
+  static let revision = "36ea76cf0f3c96a328f324b51db8b5e4f2dfbc14d5bb9c3bb45aec18209bdda8"
   let index, colors: Data
   let descriptor: MTLTextureDescriptor
 
@@ -15,7 +16,7 @@ struct Seat {
       snapshot(url.appendingPathExtension("sig"),128))
     let issuer = try P256.Signing.PublicKey(x963Representation:pub)
     try require(digest(pub) == "97ce487387e00854314735ab2cda952def6560d2ae486675296a237178507720" &&
-      digest(bytes) == "36ea76cf0f3c96a328f324b51db8b5e4f2dfbc14d5bb9c3bb45aec18209bdda8" &&
+      digest(bytes) == Self.revision &&
       issuer.isValidSignature(sig,for:bytes),"H7C issuer, signature or revision")
     let f = try JSONDecoder().decode(File.self,from:bytes)
     let order = "rear seat front tail legs reading pinch bodice lap lean palm liftTail lift rearShin support cover turnPinch turnRelease leaf"
