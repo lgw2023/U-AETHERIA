@@ -46,7 +46,7 @@ func ease(_ value: Double) -> Double {
 }
 
 enum Request {
-  case read, leave, turn, undo
+  case read, leave, turn, undo, closeAfterPage, park, resume, reinterruptAtOpen, abandon
   case call(Int)
   case end(Int)
   case voice(Int?, Double)
@@ -74,9 +74,20 @@ struct Reader {
   private(set) var interaction = false, wantsBook = false
   private(set) var expression = 5, phone: Int?, volume = 0.0
   private(set) var markErrors = 0, ticks = 0, lastDrop = 0
+  private(set) var closeAfterPage = false
   private var exitPending = false
   var active: Bool { interaction || saved != nil || action != .read || (entry > 0 && entry < 156) }
   var needPages: Bool { wantsBook || entry > 0 }
+  var hasBookmark: Bool { saved != nil }
+  var canCloseBook: Bool {
+    wantsBook && entry == 156 && !exitPending && (saved == nil || action == .reopen || action == .seek)
+  }
+  var canCloseAfterPage: Bool {
+    wantsBook && entry == 156 && action == .read && saved == nil && !exitPending
+  }
+  var canReopenBook: Bool {
+    saved != nil && (mode == .hold || (!wantsBook && interaction && action == .answer))
+  }
   var looking: Double {
     if action == .seek { return 1 - ease(Double(seek) / 73) }
     return saved == nil ? 0 : ease(Double(gazeAge) / 25)
@@ -106,18 +117,85 @@ struct Reader {
       wantsBook = true
       exitPending = false
     case .leave:
+      closeAfterPage = false
       exitPending = true
       interaction = false
       quiet = 0
       volume = 0
       if action == .turn { stopPage() }
     case .turn:
-      if action == .read && saved == nil && entry == 156 && !exitPending { startPage() }
+      if action == .read && saved == nil && entry == 156 && !exitPending {
+        closeAfterPage = false
+        startPage()
+      }
     case .undo:
       if action == .turn { stopPage() }
-    case .call(let id):
+    case .closeAfterPage:
+      if canCloseAfterPage { closeAfterPage.toggle() }
+    case .park:
+      guard saved != nil else { return }
+      wantsBook = false
+      exitPending = false
+      closeAfterPage = false
+      entry = 0
+      turn = 0
+      fold = 660
+      interaction = true
+      quiet = 0
+      phone = nil
+      volume = 0
+      action = .answer
+    case .resume:
+      guard saved != nil else { return }
       wantsBook = true
       exitPending = false
+      closeAfterPage = false
+      entry = 156
+      turn = 0
+      fold = 0
+      interaction = false
+      quiet = 0
+      phone = nil
+      volume = 0
+      seek = 0
+      action = .seek
+    case .reinterruptAtOpen:
+      guard saved != nil else { return }
+      wantsBook = true
+      exitPending = false
+      closeAfterPage = false
+      entry = 156
+      turn = 0
+      fold = 0
+      gazeAge = 0
+      interaction = true
+      quiet = 0
+      action = .wait
+    case .abandon:
+      closeAfterPage = false
+      saved = nil
+      interaction = false
+      quiet = 0
+      phone = nil
+      volume = 0
+      fold = 0
+      seek = 0
+      opened = 0
+      gazeAge = 0
+      if action != .turn && action != .brake && action != .land {
+        action = .read
+      }
+      if wantsBook {
+        exitPending = true
+        if action == .turn { stopPage() }
+      }
+    case .call(let id):
+      let parked = !wantsBook && saved != nil && action == .answer
+      if !parked {
+        wantsBook = true
+        exitPending = false
+      }
+      closeAfterPage = false
       if saved == nil {
         saved = cursor
         gazeAge = 0
@@ -199,7 +277,20 @@ struct Reader {
     switch action {
     case .read:
       if blink < 0.36 {
-        if cursor.atEnd && automaticPages { startPage() } else { cursor.advance() }
+        if cursor.atEnd && closeAfterPage {
+          closeAfterPage = false
+          saved = cursor
+          gazeAge = 84
+          token += 1
+          calls += 1
+          interaction = true
+          quiet = 0
+          action = .close
+        } else if cursor.atEnd && automaticPages {
+          startPage()
+        } else {
+          cursor.advance()
+        }
       }
     case .brake:
       velocity = min(velocity, reverseRate) - 1.0 / 16

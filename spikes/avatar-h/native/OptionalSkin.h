@@ -46,12 +46,16 @@ static NSArray *skinStamp(NSURL *url) {
     dispatch_queue_t _loader;
 }
 #ifdef AETHERIA_H_SCENES
-- (void)chooseScene:(NSMenuItem *)item { [_stage selectScene:item.tag]; }
+- (void)chooseScene:(NSMenuItem *)item {
+    _stage.autoPausedReading = NO;
+    [_stage selectScene:item.tag];
+}
 - (void)installScenes:(NSMenu *)menu {
     NSMenu *scenes = [NSMenu new];
     [menu addItemWithTitle:@"栖光场景" action:nil keyEquivalent:@""].submenu = scenes;
     for (NSArray *row in @[@[@"站立",@10], @[@"坐下",@12], @[@"阅读",@13], @[@"翻页",@15],
-                           @[@"撤回翻页",@16], @[@"休息",@14], @[@"伸展",@70],
+                           @[@"撤回翻页",@16], @[@"合书倾听",@17], @[@"读完本页合书",@21],
+                           @[@"打开书接读",@18], @[@"休息",@14], @[@"伸展",@70],
                            @[@"向左走",@71], @[@"向右走",@72], @[@"停步",@74],
                            @[@"换工作装",@77], @[@"回日常装",@78], @[@"整理领口",@79]]) {
         NSMenuItem *item = [scenes addItemWithTitle:row[0] action:@selector(chooseScene:) keyEquivalent:@""];
@@ -60,7 +64,13 @@ static NSArray *skinStamp(NSURL *url) {
     }
 }
 - (BOOL)validateMenuItem:(NSMenuItem *)item {
-    return item.action != @selector(chooseScene:) || (_stage.fullScene && (item.tag < 77 || _stage.hasWork));
+    if (item.action != @selector(chooseScene:)) return YES;
+    if (!_stage.fullScene) return NO;
+    item.state = item.tag == 21 && _stage.closingAfterPage ? NSControlStateValueOn : NSControlStateValueOff;
+    if (item.tag == 17) return _stage.canCloseBook;
+    if (item.tag == 18) return _stage.canReopenBook;
+    if (item.tag == 21) return _stage.canCloseAfterPage;
+    return item.tag < 77 || _stage.hasWork;
 }
 #endif
 - (void)detach {

@@ -1247,15 +1247,37 @@ struct PulseFrame {
             if (action == DockStageRead) stage.focusReading = YES;
             if (action == DockStageEnd || action == DockStageComplete) stage.focusReading = NO;
             switch (action) {
-                case DockStageRead: [stage selectScene:13]; break;
+                case DockStageRead:
+                    stage.autoPausedReading = NO;
+                    [stage selectScene:13];
+                    break;
                 case DockStagePage:
                     if (stage.focusReading && !reduced && !desktop.audio.reading && !self->_invitation &&
-                        !stage.sceneEdge && stage.scenePose == 3) [stage selectScene:15];
+                        !stage.sceneEdge && stage.scenePose == 3 && !stage.hasReadingBookmark)
+                        [stage selectScene:15];
                     break;
-                case DockStageEnd: [stage selectScene:10]; break;
-                case DockStageComplete: [stage selectScene:reduced ? 10 : 70]; break;
+                case DockStageEnd:
+                    stage.autoPausedReading = NO;
+                    [stage selectScene:10];
+                    break;
+                case DockStageComplete:
+                    stage.autoPausedReading = NO;
+                    [stage selectScene:reduced ? 10 : 70];
+                    break;
                 case DockStageConversation:
                     if (stage.sceneEdge >= 10 && stage.sceneEdge <= 16) [stage selectScene:74];
+                    else if (stage.canCloseBook || stage.sceneEdge == 3 ||
+                             (stage.autoPausedReading && stage.hasReadingBookmark)) {
+                        stage.autoPausedReading = YES;
+                        [stage selectScene:17];
+                    }
+                    break;
+                case DockStageResumeReading:
+                    if (stage.autoPausedReading) {
+                        stage.autoPausedReading = NO;
+                        if (stage.canReopenBook || stage.sceneEdge == 4 || stage.hasReadingBookmark)
+                            [stage selectScene:18];
+                    }
                     break;
             }
 #endif
@@ -1283,7 +1305,9 @@ struct PulseFrame {
         HNativeStage *stage = self->_skins.stage;
         if (!stage.fullScene) return nil;
         return @{@"edge":@(stage.sceneEdge), @"pose":@(stage.scenePose), @"face":@(stage.sceneFace),
-                 @"page":@(stage.scenePage), @"peak":@(stage.scenePeak), @"frames":@(self->_seq)};
+                 @"page":@(stage.scenePage), @"peak":@(stage.scenePeak), @"frames":@(self->_seq),
+                 @"bookmark":@(stage.hasReadingBookmark), @"restores":@(stage.readingRestores),
+                 @"autoPaused":@(stage.autoPausedReading)};
     };
 #endif
 #endif

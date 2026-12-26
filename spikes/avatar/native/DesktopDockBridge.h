@@ -1,6 +1,7 @@
 #import "../side-dock/DockRuntimeServices.h"
 typedef NS_ENUM(NSInteger, DockStageAction) {
-    DockStageRead, DockStagePage, DockStageEnd, DockStageComplete, DockStageConversation
+    DockStageRead, DockStagePage, DockStageEnd, DockStageComplete,
+    DockStageConversation, DockStageResumeReading
 };
 #ifdef PET_INSTRUMENTATION
 void verifyDockRoutes(void);

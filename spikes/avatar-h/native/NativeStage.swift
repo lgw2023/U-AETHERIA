@@ -34,6 +34,16 @@ func nativeLibrary(_ device: MTLDevice, _ file: URL) throws -> MTLLibrary {
         set { scene?.hybrid.actor.reader.automaticPages = !newValue }
     }
     @objc var scenePage: Double { scene?.hybrid.actor.reader.turn ?? 0 }
+    @objc var canCloseBook: Bool { scene?.canCloseBook ?? false }
+    @objc var canCloseAfterPage: Bool { scene?.canCloseAfterPage ?? false }
+    @objc var closingAfterPage: Bool { scene?.closingAfterPage ?? false }
+    @objc var canReopenBook: Bool { scene?.canReopenBook ?? false }
+    @objc var hasReadingBookmark: Bool { scene?.hybrid.actor.reader.hasBookmark ?? false }
+    @objc var readingRestores: Int { scene?.hybrid.actor.reader.restores ?? 0 }
+    @objc var autoPausedReading: Bool {
+        get { scene?.autoPausedReading ?? false }
+        set { scene?.autoPausedReading = newValue }
+    }
     @objc func selectScene(_ tag: Int) {
         scene?.select(tag)
         nextFrame = 0

@@ -117,6 +117,7 @@ async def exercise(args, endpoint):
         assert (await request(state, "get", **scope, operation=revoked))["turn_state"] == "cancelled"
         assert not any(item["kind"] == "assistant" and item["operation"] in {revoked, operation}
                        for item in await history(state, scope))
+        await marker("reading auto-close and bookmark restore", 35)
         await marker("early end")
         await marker("seated reading")
         await marker("page", 61)
