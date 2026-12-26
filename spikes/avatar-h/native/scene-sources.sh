@@ -31,7 +31,7 @@ cat Stage.metal h6/Face.metal h7/Skin.metal > "$out/H6.metal"
 } > "$out/Turn.metal"
 cat h8a/Body.metal h9/Work.metal > "$out/Body.metal"
 cp h7c/Seat.metal h7c/hybrid/Bridge.metal "$out/"
-scene_sources=(-D NATIVE_SCENES native/SceneSlot.swift native/WorkMedia.swift h9/Work.swift h6/{Expressions,Lid}.swift
+scene_sources=(-D NATIVE_SCENES native/SceneSlot.swift native/WorkMedia.swift native/HoldMedia.swift h9/Work.swift h6/{Expressions,Lid}.swift
     h6d/{Head,Bundle}.swift h7/{Reader,Scene,Acting}.swift h7c/{Seat,Movement}.swift
     h7c/hybrid/{Anchors,Stream}.swift h8b/Journey.swift "$scene"/{StageH6,Painted,Atlas,Hybrid}.swift)
 for option in "$@"; do

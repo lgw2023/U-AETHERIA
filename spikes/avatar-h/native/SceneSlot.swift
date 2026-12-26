@@ -7,17 +7,21 @@ import CryptoKit
 // snapshot, never the mutable sibling file. Fall back to the verified bytes
 // if temporary storage is unavailable.
 func coldStorage(_ parts: Data...) -> Data {
+    coldStorage(parts, minimum: 256*1024) ?? (parts.count == 1 ? parts[0] : parts.reduce(Data(), +))
+}
+
+// Optional overlays can require a read-only mapping even for very sparse art.
+func coldStorage(_ parts: [Data], minimum: Int) -> Data? {
     let size = parts.reduce(0) { $0 + $1.count }
-    func fallback() -> Data { parts.count == 1 ? parts[0] : parts.reduce(Data(), +) }
-    guard size >= 256*1024, let file = tmpfile() else { return fallback() }
+    guard size >= minimum, let file = tmpfile() else { return nil }
     defer { fclose(file) }
     for part in parts {
         let written = part.withUnsafeBytes { fwrite($0.baseAddress, 1, part.count, file) }
-        guard written == part.count else { return fallback() }
+        guard written == part.count else { return nil }
     }
     guard fflush(file) == 0,
           let address = mmap(nil, size, PROT_READ, MAP_PRIVATE, fileno(file), 0),
-          address != MAP_FAILED else { return fallback() }
+          address != MAP_FAILED else { return nil }
     return Data(bytesNoCopy: address, count: size, deallocator: .unmap)
 }
 
@@ -136,7 +140,7 @@ final class SceneSlot {
     }
 
     func select(_ tag: Int) {
-        guard [10,12,13,14,15,16,17,18,21,70,71,72,74].contains(tag) ||
+        guard (hybrid.hasHold && (tag == 11 || tag == 19)) || [10,12,13,14,15,16,17,18,21,70,71,72,74].contains(tag) ||
               (hybrid.hasWork && (77...79).contains(tag)) else { return }
         if tag == 18 && speaking { return }
         command = tag
@@ -212,7 +216,9 @@ final class SceneSlot {
             switch tag {
             case 15, 18: goal = .read
             case 16, 21: break
-            case 17: if hybrid.state == .read || hybrid.state == .rest || hybrid.edge == 3 { goal = .sit }
+            case 17:
+                if hybrid.state == .read || hybrid.edge == 3 { goal = hybrid.hasHold ? .read : .sit }
+                else if hybrid.state == .rest { goal = .sit }
             default: goal = Destination(rawValue:tag-10) ?? .stand
             }
             hybrid.command(moving || tag < 70 || tag >= 77 ? tag : 74)
@@ -234,8 +240,10 @@ final class SceneSlot {
         // No presentation claim while a movie, neutral transition or prior face is visible.
         let shown = hybrid.actor.affect
         invitation = signal.state == .invite && hybrid.edge == 0 && shown.plate == 2 ? shown.amount : 0
+        let resting = hybrid.holdingBook && hybrid.actor.reader.action == .answer &&
+            hybrid.actor.reader.interaction && !speaking && signal.state == .idle
         let still = quiet && !moving && !hybrid.changing && hybrid.state == goal && hybrid.edge == 0 &&
-            !hybrid.actor.reader.active && hybrid.state == .stand && expression == 1
+            expression == 1 && (resting || (!hybrid.actor.reader.active && hybrid.state == .stand))
         next = t + (still ? 0.8 : 0)
     }
 

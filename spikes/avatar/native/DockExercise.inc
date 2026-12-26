@@ -57,6 +57,8 @@
             if (!completed) return;
             NSCAssert(self.audio.speechRevision == revision+1 && self.audio.reading, @"one local reply");
             [dock open];
+            // Keep the fixture open if the panel loses focus during expansion.
+            ((PerchView *)dock.panel.contentView).chat.pinned = YES;
             break;
         case 5: {
             if (!dock.panel.expanded || !self.audio.viseme || !self.mouthOpen) return;
@@ -83,6 +85,7 @@
             [chat selectTab:[chat valueForKey:@"dialogue"]];
             NSCAssert(![chat valueForKey:@"sky"] && ![dock memoriesMatching:@""].count, @"retire archive");
             [self.audio readReply:@"离线收起"];
+            chat.pinned = NO;
             [dock.panel collapse];
             NSCAssert(!self.audio.reading && !self.mouthOpen && !self.audio.viseme, @"collapse stop");
             self.audio.readReplies = NO;

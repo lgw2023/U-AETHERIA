@@ -85,6 +85,9 @@ async def verify(args):
                 pid = cap["pid"]
                 if cap["C03"] and cap["stage"]["H01"] and cap["stage"]["scene"] and cap["stage"]["H9"] and cap["dock"]:
                     break
+        if args.expect_hold:
+            assert cap["stage"]["H10"]
+            print("PASS H10 loaded in companion", flush=True)
         report = await request(state, "status")
         assert report["adapter"] == "live" and not report["perception_helper_pids"]
         assert not report["idle_metrics"]["samples"]
@@ -140,6 +143,7 @@ if __name__ == "__main__":
     parser.add_argument("app", type=Path)
     parser.add_argument("output", type=Path)
     parser.add_argument("--smoke", action="store_true", help="startup and shutdown only, skip the CPU gate")
+    parser.add_argument("--expect-hold", action="store_true", help="require a verified seated hold")
     parser.add_argument("--seconds", type=int, default=180)
     args = parser.parse_args()
     if args.seconds < 180 or args.seconds % 5:

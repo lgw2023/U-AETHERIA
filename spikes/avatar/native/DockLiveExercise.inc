@@ -34,10 +34,11 @@
         case 0:
             NSCAssert([self.menu itemWithTitle:@"文字服务设置…"], @"settings entry");
             [dock open];
+            // Keep the fixture open if the panel loses focus during expansion.
+            view.chat.pinned = YES;
             break;
         case 1:
             if (!chat || view.expansion < .99) return;
-            chat.pinned = YES;
             send(@"缺凭据测试");
             break;
         case 2:
@@ -122,7 +123,10 @@
             NSCAssert(chat.listening, @"focus voice interruption");
             break;
         case 15:
-            if (edge || pose != 2 || ![scene[@"bookmark"] boolValue] || ![scene[@"autoPaused"] boolValue]) return;
+            if (edge || pose != ([scene[@"hasHold"] boolValue] ? 3 : 2) ||
+                ![scene[@"canReopen"] boolValue] || ![scene[@"bookmark"] boolValue] || ![scene[@"autoPaused"] boolValue]) return;
+            NSCAssert([scene[@"holdingBook"] boolValue] == [scene[@"hasHold"] boolValue], @"hold pose");
+            fprintf(stderr,"PASS parked pose=%ld hold=%d\n",(long)pose,[scene[@"holdingBook"] boolValue]);
             NSCAssert([chat handleCommandKey:53] && !chat.listening, @"end focus voice");
             break;
         case 16:

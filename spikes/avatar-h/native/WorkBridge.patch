@@ -1,17 +1,45 @@
 --- Hybrid.swift
 +++ Hybrid.swift
-@@ -12,4 +12,8 @@
+@@ -12,7 +12,18 @@
    static let ceiling = 19*MiB+MiB/2
    let player:StageH6, body:Wardrobe
++  private let holdMedia:HoldMedia?
++  private(set) var holdLoadFailed = false
++  var hasHold:Bool { holdMedia != nil }
++  var holdingBook:Bool {
++    hasHold && state == .read && edge == 0 && listeningHold && actor.reader.mode == .hold
++  }
++  var transientSize:Int { buffer?.allocatedSize ?? 0 }
 +  private let workMedia:WorkMedia?
 +  private var wantsWork = false, collar = false
 +  var hasWork:Bool { workMedia != nil }
 +  var changing:Bool { wantsWork != body.work || collar }
    let movies:[Int:(Stream.Source,Clip)]
    let pageData, stoolData:Data
-@@ -72,10 +76,38 @@
+-  let video, page, stool:MTLRenderPipelineState
++  let video, page, stool, hold:MTLRenderPipelineState
+   var actor = Acting(), tracker = Tracking(), mixer = Mixer()
+   private var stream:Stream?
+@@ -43,5 +54,5 @@
+       let c = d.colorAttachments[0]!
+       c.pixelFormat = Renderer.format
+-      c.isBlendingEnabled = name == "stool"
++      c.isBlendingEnabled = name == "stool" || name == "hold"
+       c.sourceRGBBlendFactor = .one; c.sourceAlphaBlendFactor = .one
+       c.destinationRGBBlendFactor = .oneMinusSourceAlpha
+@@ -72,10 +83,51 @@
        clips[i] = (source,meta)
      }
++    hold = try pipeline("hold")
++    do {
++      switch try HoldMedia.load(dir) {
++      case .absent: holdMedia = nil
++      case .installed(let media): holdMedia = media
++      }
++    } catch {
++      holdMedia = nil
++      holdLoadFailed = true
++    }
 +    workMedia = try? WorkMedia(dir)
 +    if let workMedia {
 +      body.outfit = workMedia.tiles
@@ -25,7 +53,10 @@
 +  var canCloseBook:Bool { edge == 0 && state == .read && !changing && actor.reader.canCloseBook }
 +  var canCloseAfterPage:Bool { edge == 0 && state == .read && !changing && actor.reader.canCloseAfterPage }
 +  var closingAfterPage:Bool { state == .read && actor.reader.closeAfterPage }
-+  var canReopenBook:Bool { edge == 0 && state == .sit && listeningHold && !changing && actor.reader.canReopenBook }
++  var canReopenBook:Bool {
++    edge == 0 && listeningHold && !changing && actor.reader.canReopenBook &&
++      (state == .sit || (hasHold && state == .read))
++  }
 +
 +  private func retireReadingHold() {
 +    listeningHold = false
@@ -48,7 +79,7 @@
 +      collar = tag == 79
        journey.touring = tag == 19
        journey.stopping = edge>=8
-@@ -84,25 +116,52 @@
+@@ -84,25 +136,61 @@
      }
      switch tag {
 +    case 77...79:
@@ -62,7 +93,7 @@
        if actor.reader.turn>0 { actor.reader.receive(.undo) }
 -    case 74: target = .stand; queuedTurn = false
 +    case 74:
-+      if state == .stand || edge>=8 { retireReadingHold() }
++      if hasHold || state == .stand || edge>=8 { retireReadingHold() }
 +      target = .stand; queuedTurn = false
      case 10...14:
 -      target = Destination(rawValue:tag-10)!
@@ -78,20 +109,27 @@
      case 16: queuedTurn = false; actor.reader.receive(.undo)
      case 17:
        if edge>=8 || state == .stand { target = .stand; break }
+-      queuedTurn = false
+-      if state == .read {
+-        actor.reader.receive(.call(5)); call = true
 +      queuedTurn = false; pendingReopen = false
++      if hasHold && ((state == .read && edge == 0) || edge == 3) {
++        if !actor.reader.interaction { actor.reader.receive(.call(5)) }
++        call = false
++        listeningHold = true
++        target = .read
++        break
+       }
++      if hasHold && edge == 4 { break }
 +      if state == .read || edge == 3 {
 +        actor.reader.receive(.call(5)); call = true; listeningHold = true
 +      } else if state == .sit && listeningHold && actor.reader.hasBookmark {
 +        actor.reader.receive(.call(5))
 +      }
-+      target = .sit
-+    case 18:
-       queuedTurn = false
--      if state == .read {
--        actor.reader.receive(.call(5)); call = true
--      }
--      target = .sit
+       target = .sit
 -    case 18: actor.reader.receive(.end(actor.reader.token))
++    case 18:
++      queuedTurn = false
 +      if state == .sit && edge == 0 && listeningHold && actor.reader.hasBookmark {
 +        pendingReopen = false
 +        target = .read
@@ -99,7 +137,8 @@
 +      } else if edge == 4 && listeningHold {
 +        pendingReopen = true
 +      } else if state == .read && edge == 0 && listeningHold {
-+        listeningHold = false; pendingReopen = false; call = false
++        if !hasHold { listeningHold = false }
++        pendingReopen = false; call = false
 +        target = .read; drainTicks = 0
 +        actor.reader.receive(.end(actor.reader.token))
 +      } else {
@@ -109,18 +148,21 @@
 +      retireReadingHold()
        journey.moving = true; demoStep = 0; done = false; target = .stand; showStool = true; queuedTurn = false
        if edge == 0 { age = 0 }
-@@ -143,4 +202,10 @@
+@@ -143,4 +231,13 @@
      }
      actor.step(reduced:reduced)
 +    if state == .read && edge == 0 && demoStep < 0 && !listeningHold &&
 +       actor.reader.interaction && actor.reader.action == .close {
-+      call = true
++      call = !hasHold
 +      listeningHold = true
-+      target = .sit
++      target = hasHold ? .read : .sit
++    }
++    if hasHold && state == .read && listeningHold && !actor.reader.hasBookmark && actor.reader.action == .read {
++      listeningHold = false
 +    }
      let speaking = demoStep == 6 && state == .sit && edge == 0 && age<792
      let e = speaking ? min(12,1+age/66) : id
-@@ -161,4 +226,9 @@
+@@ -161,4 +258,9 @@
  
    private func route() -> (Int,Destination)? {
 +    if state == .stand && changing {
@@ -130,7 +172,7 @@
 +    }
      if state == .stand && journey.queued>0 {
        showStool = false
-@@ -181,10 +251,29 @@
+@@ -181,10 +283,32 @@
    private func settle(_ dest:Destination) throws {
      stream = nil
 +    if edge == 18 || edge == 19 { body.work = edge == 18 }
@@ -152,7 +194,10 @@
 +        target = .read
 +      }
 +    } else if dest == .read && listeningHold && demoStep < 0 {
-+      if call {
++      if hasHold {
++        // The request may have arrived during V03. Keep its live Reader clock.
++        call = false
++      } else if call {
 +        actor.reader.receive(.reinterruptAtOpen)
 +      } else {
 +        listeningHold = false
@@ -161,10 +206,63 @@
 +    } else if call {
        actor.reader.receive(.end(actor.reader.token))
        call = false
-@@ -274,5 +363,5 @@
+@@ -246,5 +370,7 @@
+       drainTicks += ticks
+       if drainTicks>=26 {
+-        if id == 0 || target == .balance { try settle(target == .balance ? .balance : dest) }
++        if id == 0 || (target == .balance && !(hasHold && state == .read)) {
++          try settle(target == .balance ? .balance : dest)
++        }
+         else { try begin(id,dest) }
+       }
+@@ -274,10 +400,13 @@
      let turn = actor.reader.turn
      let withPage = state == .read && turn>0
 -    let withStool = state == .stand && showStool
 +    let withStool = state == .stand && showStool && !body.work
      let stride = pageData.count/14
      let t = PageTime.location(turn)
+     let i = Int(t)
+-    if withPage || withStool {
+-      let n = withStool ? stoolData.count : 2*stride
++    let withHold = state == .read && hasHold && turn == 0 && actor.reader.fold > 0
++    precondition(!(withPage && withHold) && !(withStool && withHold))
++    let fold = withHold ? actor.reader.cue.fold : 0
++    if withPage || withStool || withHold {
++      let n = withStool ? stoolData.count : (withHold ? holdMedia!.tiles.count : 2*stride)
+       if buffer?.length != n {
+         buffer = nil; loaded = -1
+@@ -287,13 +416,15 @@
+         buffer = b
+       }
+-      if loaded != i {
+-        (withStool ? stoolData : pageData).withUnsafeBytes {
+-          buffer!.contents().copyMemory(from:$0.baseAddress!+(withStool ? 0 : i*stride),byteCount:n)
++      let key = withStool ? -2 : (withHold ? -3 : i)
++      if loaded != key {
++        let data = withStool ? stoolData : (withHold ? holdMedia!.tiles : pageData)
++        data.withUnsafeBytes {
++          buffer!.contents().copyMemory(from:$0.baseAddress!+(withPage ? i*stride : 0),byteCount:n)
+         }
+-        loaded = i
++        loaded = key
+       }
+     } else { buffer = nil; loaded = -1 }
+     charged = body.live+(buffer?.allocatedSize ?? 0)
+-    try body.encode(cmd,out,actor.pose,actor.affect,under:{ [self] draw in
++    try body.encode(cmd,out,actor.pose,actor.affect,foldProgress:fold,under:{ [self] draw in
+       if withStool {
+         quad(draw,stool,out,SIMD4(160,656,208,320))
+@@ -302,5 +433,11 @@
+       }
+     },over:{ [self] draw in
+-      if withPage {
++      if withHold {
++        quad(draw,hold,out,SIMD4(0,0,600,1040))
++        var motion = SIMD4(fold,Float(body.drape.drift),Float(body.drape.breath),Float(out.height)/2080)
++        draw.setFragmentBuffer(buffer,offset:0,index:0)
++        draw.setFragmentBytes(&motion,length:16,index:1)
++        draw.drawPrimitives(type:.triangleStrip,vertexStart:0,vertexCount:4)
++      } else if withPage {
+         quad(draw,page,out,SIMD4(128,336,240,256))
+         var f = Float(t-Double(i))

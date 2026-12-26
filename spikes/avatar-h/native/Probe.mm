@@ -29,6 +29,11 @@ int main() {
 #endif
 #ifdef AETHERIA_H_SCENES
         NSDictionary *env = NSProcessInfo.processInfo.environment;
+        if (env[@"EXPECT_HOLD"]) {
+            check(slot.stage.hasHold == [env[@"EXPECT_HOLD"] boolValue],"optional H10 selection");
+            check(slot.stage.holdLoadFailed == [env[@"EXPECT_HOLD_FAILED"] boolValue],"H10 failure classification");
+            printf("H10 enabled=%d rejected=%d\n",slot.stage.hasHold,slot.stage.holdLoadFailed);
+        }
         if (env[@"EXPECT_WORK"])
             check(slot.stage.hasWork == [env[@"EXPECT_WORK"] boolValue],"optional H9 selection");
         NSMenu *actions = [menu itemWithTitle:@"栖光场景"].submenu;
@@ -202,19 +207,105 @@ int main() {
             [slot.stage selectScene:15];
             run(60);
             check(slot.stage.scenePage > 0,"mid-turn before call");
+            BOOL hold = slot.stage.hasHold;
+            NSInteger before = slot.stage.sceneCrossings;
+            printf("V05 buffer=%ld charged=%ld\n",(long)slot.stage.sceneBuffer,(long)slot.stage.sceneCharged);
             [slot.stage selectScene:17];
-            for (int i = 0; i < 640 && !slot.stage.canReopenBook; ++i) run(1);
+            int capture = 0;
+            if (hold && env[@"HOLD_READBACK"]) interval = 1./120;
+            for (int i = 0; i < 1280 && !slot.stage.canReopenBook; ++i) {
+                run(1);
+                if (!hold) continue;
+                check(!slot.stage.sceneEdge && slot.stage.sceneCrossings == before,"in-place close");
+                if (!env[@"HOLD_READBACK"] || slot.stage.scenePage || slot.stage.sceneFold != capture) continue;
+                @autoreleasepool {
+                    NSUInteger row = r.w*4, size = row*r.h;
+                    auto data = [r.dev newBufferWithLength:size options:MTLResourceStorageModeShared];
+                    Command cmd = [r.queue commandBuffer];
+                    auto blit = [cmd blitCommandEncoder];
+                    [blit copyFromTexture:r.full sourceSlice:0 sourceLevel:0 sourceOrigin:MTLOriginMake(0,0,0)
+                        sourceSize:MTLSizeMake(r.w,r.h,1) toBuffer:data destinationOffset:0
+                        destinationBytesPerRow:row destinationBytesPerImage:size];
+                    [blit endEncoding];
+                    [cmd commit];
+                    [cmd waitUntilCompleted];
+                    NSString *name = [NSString stringWithFormat:@"fold-%d.bgra",capture];
+                    NSString *file = [env[@"HOLD_READBACK"] stringByAppendingPathComponent:name];
+                    check(cmd.status == MTLCommandBufferStatusCompleted &&
+                          [[NSData dataWithBytes:data.contents length:size] writeToFile:file atomically:YES],"readback");
+                }
+                capture += 165;
+            }
+            if (hold && env[@"HOLD_READBACK"]) check(capture == 825,"five exact fold ticks");
+            interval = 1./60;
             [actions update];
-            check(slot.stage.scenePose == 2 && !slot.stage.sceneEdge && slot.stage.hasReadingBookmark &&
-                  slot.stage.canReopenBook && [actions itemWithTag:18].enabled &&
-                  ![actions itemWithTag:17].enabled,"parked reading bookmark");
+            check(slot.stage.scenePose == (hold ? 3 : 2) && !slot.stage.sceneEdge && slot.stage.hasReadingBookmark &&
+                  slot.stage.holdingBook == hold && slot.stage.canReopenBook && [actions itemWithTag:18].enabled &&
+                  ![actions itemWithTag:17].enabled && ![actions itemWithTag:21].enabled,"parked reading bookmark");
+            printf("park pose=%ld holdingBook=%d crossings=%ld buffer=%ld charged=%ld\n",
+                   (long)slot.stage.scenePose,slot.stage.holdingBook,(long)(slot.stage.sceneCrossings-before),
+                   (long)slot.stage.sceneBuffer,(long)slot.stage.sceneCharged);
             [slot.stage selectScene:18];
-            for (int i = 0; i < 640 && slot.stage.readingRestores < 1; ++i) run(1);
+            if (hold) {
+                for (int i=0; i<200 && slot.stage.sceneFold==660; ++i) run(1);
+                check(slot.stage.sceneFold>600 && slot.stage.sceneFold<660,"opening");
+                [slot.stage selectScene:17];
+                run(10);
+                double startFold = slot.stage.sceneFold;
+                run(40);
+                double speed = (startFold-slot.stage.sceneFold)/80;
+                check(std::abs(speed-.68)<.0001,"interrupted opening rate");
+                for (int i=0; i<800 && !slot.stage.canReopenBook; ++i) run(1);
+                check(slot.stage.holdingBook && slot.stage.canReopenBook && !slot.stage.readingRestores,
+                      "reinterrupted bookmark");
+                printf("PASS reinterrupt rate=%.2f\n",speed);
+                [slot.stage selectScene:18];
+            }
+            for (int i = 0; i < 720 && slot.stage.readingRestores < 1; ++i) run(1);
             check(slot.stage.scenePose == 3 && !slot.stage.sceneEdge && !slot.stage.hasReadingBookmark &&
-                  slot.stage.readingRestores == 1,"bookmark restored after reopen");
+                  slot.stage.readingRestores == 1 && !slot.stage.sceneMarkErrors && slot.stage.canCloseBook &&
+                  slot.stage.canCloseAfterPage,"bookmark restored after reopen");
+            printf("resume pose=%ld holdingBook=%d crossings=%ld readingRestores=%ld\n",
+                   (long)slot.stage.scenePose,slot.stage.holdingBook,(long)(slot.stage.sceneCrossings-before),
+                   (long)slot.stage.readingRestores);
+            if (hold) {
+                check(slot.stage.sceneCrossings == before && !slot.stage.sceneBuffer,"in-place resume");
+                [slot.stage selectScene:21];
+                interval = 1./12;
+                for (int i=0; i<600 && !slot.stage.holdingBook; ++i) run(1);
+                check(slot.stage.holdingBook && slot.stage.hasReadingBookmark && slot.stage.sceneCrossings == before,
+                      "page-end hold");
+                interval = 1./60;
+            }
             [slot.stage selectScene:10];
-            run(640);
+            run(1);
+            check(!slot.stage.hasReadingBookmark,"leave clears bookmark");
+            run(639);
             check(!slot.stage.scenePose && !slot.stage.sceneEdge,"standing");
+            if (hold) {
+                [slot.stage selectScene:13];
+                for (int i=0; i<600 && slot.stage.sceneEdge!=3; ++i) run(1);
+                check(slot.stage.sceneEdge==3,"V03 entry");
+                [slot.stage selectScene:17];
+                run(620);
+                check(slot.stage.holdingBook && slot.stage.canReopenBook,"hold requested during V03");
+                [slot.stage selectScene:18];
+                run(610);
+                check(slot.stage.readingRestores==2 && !slot.stage.hasReadingBookmark,"resume after entry");
+                accept(@"idle");
+                frame(@"touch",{Input::release,0,Event::tapBody});
+                // NativeSignals holds touch for 1.1 seconds. Step across that boundary.
+                for (int i=0; i<64; ++i) frame(@"touch");
+                interval = .05;
+                run(1);
+                interval = 1./60;
+                run(420);
+                check(slot.stage.holdingBook && slot.stage.hasReadingBookmark,"tap hold");
+                [slot.stage selectScene:10];
+                run(640);
+                check(!slot.stage.scenePose && !slot.stage.hasReadingBookmark,"tap exit");
+                puts("PASS V03 interruption, page-end close, tap and explicit exit");
+            }
             for (int tag : {71,72}) {
                 [slot.stage selectScene:tag];
                 run(260);

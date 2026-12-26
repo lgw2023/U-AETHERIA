@@ -36,3 +36,11 @@ python3 -B spikes/avatar-h/native/verify_companion.py "$DELIVERY/U-AETHERIA Comp
 - `perch/` 放置 `qiguang-perch-peek.png` 和 `qiguang-dock-rest.png`。其 `expressions/` 包含 perch 的 curious、happy、blink 与 rest 的 listening、thinking、happy、blink，文件名形如 `rest-thinking.png`。两张基础图与七张表情全部载入后，已绑定的会话自动挂载侧栏。缺图或校验失败时用快捷聊天。菜单可选「使用栖光侧栏」或「切回快捷聊天」，选择跨启动保留。切换前先保存草稿。
 - 原有 V01–V17 沿用同一摘要。可选 `H9.bin`、V18、V19、V20 的 mov 与 json 共七份，按 WorkMedia 中独立 SHA-256 全部通过才启用换工作装、回日常装和整理领口。任一缺件或摘要错误仅停用这三个动作。整理领口会先切到工作装，坐读和步态会先回日常装。开发探针增加 `EXPECT_WORK=1 WORK_STRESS=1` 可运行 60 轮换装、整理、返回。旧媒体目录可用 `EXPECT_WORK=0 EXPECT_SCENE=1` 验证。
 - 开发覆盖按命令行、环境变量、同级目录的顺序选择。`-hAvatar` 对应 `AETHERIA_H_AVATAR`，`-c03Avatar` 对应 `AETHERIA_PACKAGE`，`-sceneRoot` 对应 `AETHERIA_H_SCENE_ROOT`，`-perchRoot` 对应 `AETHERIA_PERCH_ROOT`。侧栏单项路径沿用 `-avatarImage`、`-expandedAvatarImage` 和 `-expressionDir`。可用 `AETHERIA_ENABLE_SIDE_DOCK=0` 或 `AETHERIA_ENABLE_H_STAGE=0` 临时关闭对应能力。
+
+### 可选坐姿抱书
+
+将独立签发的 `H10.bin`、`H10.bin.sig` 和 `pin/6` 一起放在 `scene/` 下。构建机通过 `H10_PUBLIC_KEY` 或伴侣打包器的 `--trust` 目录下的 `h10.pub` 固定独立公钥摘要。未指定时默认不信任任何 H10 签发者。三件全缺沿用放书和取书视频，残缺、验签或结构校验失败仅停用抱书。通过校验后合书保留坐读姿态，共用翻页和凳子的瞬态缓冲。选其他姿态会清除书签。
+
+离线编译器使用 NumPy、OpenCV 和 cryptography。`python3 spikes/avatar-h/h10/compile_h10.py --input "$CROPS" "$SCENE"` 接受四张 RGBA8 裁片和 `registration.json`。按脚本的 `LAYERS` 给出每张同名 PNG 的左上角，按 `POINTS` 给出四角和金星中心，均为 800 × 2080 画布像素坐标。可指定 `--key` 传入外部 P-256 PEM，默认一次性签发。用 `--synthetic` 替换 `--input "$CROPS"` 可生成几何夹具。用 `--verify "$PUBLIC_KEY"` 和场景目录复验。
+
+原生探针用 `EXPECT_SCENE=1 EXPECT_HOLD=1` 验证原位合书、再次打断、读完本页与书签恢复，另设 `HOLD_READBACK` 指向已有的仓外目录可导出五个时刻的 448 × 776 BGRA8 读回。缺省路径用 `EXPECT_HOLD=0`，损坏包再加 `EXPECT_HOLD_FAILED=1`。伴侣验证可加 `--expect-hold` 检查候选应用实际加载状态。
