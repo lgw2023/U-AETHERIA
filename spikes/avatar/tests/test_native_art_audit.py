@@ -59,6 +59,8 @@ class NativeArtAudit(unittest.TestCase):
         self.release.sources(runtime)
         module = runtime/"spikes/avatar/profile_backup.py"
         self.assertEqual(module.read_bytes(), (NATIVE.parent/"profile_backup.py").read_bytes())
+        sbx = runtime/"spikes/avatar/tool_sandbox/process_executor.py"
+        self.assertEqual(sbx.read_bytes(), (NATIVE.parent/"tool_sandbox/process_executor.py").read_bytes())
         self.release.audit(self.app)
         module.write_bytes(b"-----BEGIN " + b"PRIVATE KEY-----")
         with self.assertRaisesRegex(ValueError, "private content"):
